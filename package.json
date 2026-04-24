@@ -1,0 +1,38 @@
+{
+  "name": "spider-solitaire-electron",
+  "version": "1.0.0",
+  "description": "Spider Solitaire v1 desktop app",
+  "main": "src/main/main.js",
+  "author": "",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron .",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "package:dir": "electron-builder --win dir",
+    "package": "electron-builder --win"
+  },
+  "build": {
+    "appId": "com.local.spiderapp",
+    "productName": "Spider Solitaire",
+    "files": [
+      "src/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        "nsis"
+      ]
+    }
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.17.0",
+    "electron": "^31.7.7",
+    "electron-builder": "^24.13.3",
+    "eslint": "^9.17.0",
+    "vitest": "^2.1.8"
+  }
+}

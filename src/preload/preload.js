@@ -1,0 +1,37 @@
+const { contextBridge, ipcRenderer } = require("electron");
+const { IPC_CHANNELS } = require("../shared/ipc-contracts");
+const engine = require("../engine");
+const progression = require("../shared/progression");
+const interaction = require("../shared/interaction");
+
+const api = {
+  saveGame: (payload) => ipcRenderer.invoke(IPC_CHANNELS.SAVE_GAME, payload),
+  loadGame: () => ipcRenderer.invoke(IPC_CHANNELS.LOAD_GAME),
+  saveStats: (payload) => ipcRenderer.invoke(IPC_CHANNELS.SAVE_STATS, payload),
+  loadStats: () => ipcRenderer.invoke(IPC_CHANNELS.LOAD_STATS),
+  saveAchievements: (payload) => ipcRenderer.invoke(IPC_CHANNELS.SAVE_ACHIEVEMENTS, payload),
+  loadAchievements: () => ipcRenderer.invoke(IPC_CHANNELS.LOAD_ACHIEVEMENTS)
+};
+
+contextBridge.exposeInMainWorld("spiderApi", api);
+
+contextBridge.exposeInMainWorld("spiderEngine", {
+  createInitialState: engine.createInitialState,
+  applyCommand: engine.applyCommand,
+  enumerateLegalMoves: engine.enumerateLegalMoves,
+  stateHash: engine.stateHash,
+  legalStockDeal: engine.legalStockDeal,
+  getRankedMoves: engine.getRankedMoves,
+  getBestHint: engine.getBestHint
+});
+
+contextBridge.exposeInMainWorld("spiderProgression", {
+  createDefaultProgression: progression.createDefaultProgression,
+  recordGameResult: progression.recordGameResult
+});
+
+contextBridge.exposeInMainWorld("spiderInteraction", {
+  classifyPointerAction: interaction.classifyPointerAction,
+  resolveCycledMove: interaction.resolveCycledMove,
+  keyboardActionFromEvent: interaction.keyboardActionFromEvent
+});

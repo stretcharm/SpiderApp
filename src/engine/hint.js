@@ -1,0 +1,66 @@
+const { enumerateLegalMoves } = require("./rules");
+
+function evaluateMove(state, move) {
+  const source = state.columns[move.sourceColumn];
+  const destination = state.columns[move.targetColumn];
+  const movingHead = source.up[move.startIndex];
+
+  let score = 0;
+
+  const destinationTop = destination.up[destination.up.length - 1] || null;
+  if (destinationTop && destinationTop.suit === movingHead.suit) {
+    score += 100;
+  }
+
+  const movesEntireUpStack = move.startIndex === 0;
+  if (movesEntireUpStack && source.down.length > 0) {
+    score += 70;
+  }
+
+  const targetIsEmpty = destination.up.length === 0 && destination.down.length === 0;
+  if (targetIsEmpty) {
+    if (source.down.length > 0 && movesEntireUpStack) {
+      score += 30;
+    } else {
+      score -= 10;
+    }
+  }
+
+  const runLength = source.up.length - move.startIndex;
+  score += Math.min(runLength, 13);
+
+  return score;
+}
+
+function getRankedMoves(state) {
+  return enumerateLegalMoves(state)
+    .map((move) => ({
+      ...move,
+      rankScore: evaluateMove(state, move)
+    }))
+    .sort((a, b) => {
+      if (b.rankScore !== a.rankScore) {
+        return b.rankScore - a.rankScore;
+      }
+
+      if (a.sourceColumn !== b.sourceColumn) {
+        return a.sourceColumn - b.sourceColumn;
+      }
+
+      if (a.startIndex !== b.startIndex) {
+        return a.startIndex - b.startIndex;
+      }
+
+      return a.targetColumn - b.targetColumn;
+    });
+}
+
+function getBestHint(state) {
+  const ranked = getRankedMoves(state);
+  return ranked.length > 0 ? ranked[0] : null;
+}
+
+module.exports = {
+  getRankedMoves,
+  getBestHint
+};

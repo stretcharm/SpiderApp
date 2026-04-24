@@ -1,0 +1,47 @@
+const {
+  classifyPointerAction,
+  resolveCycledMove,
+  keyboardActionFromEvent
+} = require("../src/shared/interaction");
+
+describe("interaction helpers", () => {
+  it("classifies click vs drag consistently for pointer inputs", () => {
+    expect(
+      classifyPointerAction({ startX: 10, startY: 10, endX: 14, endY: 12, threshold: 8 })
+    ).toBe("click");
+    expect(
+      classifyPointerAction({ startX: 10, startY: 10, endX: 30, endY: 12, threshold: 8 })
+    ).toBe("drag");
+  });
+
+  it("cycles destinations deterministically for repeated selection", () => {
+    const rankedMoves = [
+      { sourceColumn: 0, startIndex: 0, targetColumn: 1, rankScore: 100 },
+      { sourceColumn: 0, startIndex: 0, targetColumn: 3, rankScore: 95 }
+    ];
+
+    const first = resolveCycledMove({
+      rankedMoves,
+      sourceColumn: 0,
+      startIndex: 0,
+      boardHash: "abc",
+      priorCycle: null
+    });
+    const second = resolveCycledMove({
+      rankedMoves,
+      sourceColumn: 0,
+      startIndex: 0,
+      boardHash: "abc",
+      priorCycle: first.cycle
+    });
+
+    expect(first.move.targetColumn).toBe(1);
+    expect(second.move.targetColumn).toBe(3);
+  });
+
+  it("maps keyboard shortcuts to canonical actions", () => {
+    expect(keyboardActionFromEvent({ key: "z", ctrlKey: true, metaKey: false })).toBe("undo");
+    expect(keyboardActionFromEvent({ key: "Y", ctrlKey: true, metaKey: false })).toBe("redo");
+    expect(keyboardActionFromEvent({ key: "h", ctrlKey: false, metaKey: false })).toBe("hint");
+  });
+});
