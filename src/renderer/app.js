@@ -1,5 +1,10 @@
 const boardEl = document.getElementById("board");
 const statusEl = document.getElementById("status");
+const stockPileEl = document.getElementById("stockPile");
+const stockStackEl = document.getElementById("stockStack");
+const stockCountEl = document.getElementById("stockCount");
+const completeRunSlotsEl = document.getElementById("completeRunSlots");
+const helpDialogEl = document.getElementById("helpDialog");
 const modeSelectEl = document.getElementById("modeSelect");
 const themeSelectEl = document.getElementById("themeSelect");
 const newGameButtonEl = document.getElementById("newGameButton");
@@ -8,6 +13,7 @@ const dealButtonEl = document.getElementById("dealButton");
 const undoButtonEl = document.getElementById("undoButton");
 const redoButtonEl = document.getElementById("redoButton");
 const hintButtonEl = document.getElementById("hintButton");
+const helpButtonEl = document.getElementById("helpButton");
 
 let state = null;
 let activeSeed = "";
@@ -79,6 +85,22 @@ function cardSuitColor(card) {
   return card.suit === "H" || card.suit === "D" ? "#b11717" : "#121212";
 }
 
+function getPipPositions(rank) {
+  const map = {
+    1: [[90, 126]],
+    2: [[90, 78], [90, 174]],
+    3: [[90, 70], [90, 126], [90, 182]],
+    4: [[62, 74], [118, 74], [62, 178], [118, 178]],
+    5: [[62, 74], [118, 74], [90, 126], [62, 178], [118, 178]],
+    6: [[62, 70], [118, 70], [62, 126], [118, 126], [62, 182], [118, 182]],
+    7: [[62, 66], [118, 66], [62, 112], [118, 112], [90, 146], [62, 188], [118, 188]],
+    8: [[62, 64], [118, 64], [62, 104], [118, 104], [62, 146], [118, 146], [62, 188], [118, 188]],
+    9: [[62, 60], [118, 60], [62, 98], [118, 98], [90, 126], [62, 154], [118, 154], [62, 192], [118, 192]],
+    10: [[62, 56], [118, 56], [62, 90], [118, 90], [62, 124], [118, 124], [62, 158], [118, 158], [62, 192], [118, 192]]
+  };
+  return map[rank] || [];
+}
+
 function cardSvgMarkup(card, isFaceDown) {
   if (isFaceDown) {
     return `
@@ -101,6 +123,31 @@ function cardSvgMarkup(card, isFaceDown) {
   const rank = cardLabel(card);
   const suit = cardSuitSymbol(card);
   const suitColor = cardSuitColor(card);
+  const pips = getPipPositions(card.rank);
+  const pipMarkup = pips
+    .map(([x, y]) => {
+      return `<text x="${x}" y="${y}" text-anchor="middle" font-size="26" font-family="'Trebuchet MS', 'Segoe UI', sans-serif" fill="${suitColor}">${suit}</text>`;
+    })
+    .join("");
+
+  if (card.rank >= 11) {
+    return `
+      <svg class="card-art" viewBox="0 0 180 250" preserveAspectRatio="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="frontGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="var(--card-front-a)" />
+            <stop offset="100%" stop-color="var(--card-front-b)" />
+          </linearGradient>
+        </defs>
+        <rect x="4" y="4" width="172" height="242" rx="14" fill="url(#frontGrad)" />
+        <rect x="14" y="14" width="152" height="30" rx="8" fill="rgba(0,0,0,0.04)" />
+        <text x="26" y="35" font-size="24" font-family="'Trebuchet MS', 'Segoe UI', sans-serif" font-weight="700" fill="${suitColor}">${rank}${suit}</text>
+        <text x="90" y="146" text-anchor="middle" font-size="82" font-family="'Trebuchet MS', 'Segoe UI', sans-serif" font-weight="700" fill="${suitColor}">${rank}</text>
+        <text x="90" y="198" text-anchor="middle" font-size="34" font-family="'Trebuchet MS', 'Segoe UI', sans-serif" fill="${suitColor}">${suit}</text>
+        <text x="154" y="222" text-anchor="end" font-size="24" font-family="'Trebuchet MS', 'Segoe UI', sans-serif" font-weight="700" fill="${suitColor}">${rank}${suit}</text>
+      </svg>
+    `;
+  }
 
   return `
     <svg class="card-art" viewBox="0 0 180 250" preserveAspectRatio="none" aria-hidden="true">
@@ -113,7 +160,7 @@ function cardSvgMarkup(card, isFaceDown) {
       <rect x="4" y="4" width="172" height="242" rx="14" fill="url(#frontGrad)" />
       <rect x="14" y="14" width="152" height="30" rx="8" fill="rgba(0,0,0,0.04)" />
       <text x="26" y="35" font-size="24" font-family="'Trebuchet MS', 'Segoe UI', sans-serif" font-weight="700" fill="${suitColor}">${rank}${suit}</text>
-      <text x="90" y="145" text-anchor="middle" font-size="72" font-family="'Trebuchet MS', 'Segoe UI', sans-serif" fill="${suitColor}">${suit}</text>
+      ${pipMarkup}
       <text x="154" y="222" text-anchor="end" font-size="24" font-family="'Trebuchet MS', 'Segoe UI', sans-serif" font-weight="700" fill="${suitColor}">${rank}${suit}</text>
     </svg>
   `;
@@ -468,6 +515,7 @@ function bindKeyboard() {
 
 function render() {
   boardEl.innerHTML = "";
+  renderTopLane();
 
   document.body.classList.toggle("celebrate", state.status === "won");
 
@@ -517,7 +565,35 @@ function render() {
   statusEl.textContent = `Seed: ${activeSeed} | Mode: ${state.mode} | Score: ${state.score} | Moves: ${state.moves} | Time: ${formatElapsed(elapsedMs())} | Runs: ${state.completedRuns} | Status: ${state.status}`;
 }
 
+function renderTopLane() {
+  stockStackEl.innerHTML = "";
+  const dealCount = state.stockDeals.length;
+  const stackVisible = Math.min(dealCount, 5);
+  for (let i = 0; i < stackVisible; i += 1) {
+    const back = document.createElement("div");
+    back.className = "card-back-mini";
+    back.style.left = `${i * 6}px`;
+    back.style.top = `${i * 2}px`;
+    stockStackEl.appendChild(back);
+  }
+  stockCountEl.textContent = `${dealCount} deal${dealCount === 1 ? "" : "s"} left`;
+
+  completeRunSlotsEl.innerHTML = "";
+  for (let i = 0; i < 8; i += 1) {
+    const slot = document.createElement("div");
+    slot.className = "run-slot";
+    if (i < state.completedRuns) {
+      slot.classList.add("complete");
+      slot.textContent = "K-A";
+    }
+    completeRunSlotsEl.appendChild(slot);
+  }
+}
+
 function wireControls() {
+  modeSelectEl.addEventListener("change", () => {
+    startNewGame(randomSeed());
+  });
   themeSelectEl.addEventListener("change", () => {
     document.documentElement.dataset.theme = themeSelectEl.value;
   });
@@ -533,6 +609,16 @@ function wireControls() {
   undoButtonEl.addEventListener("click", undoMove);
   redoButtonEl.addEventListener("click", redoMove);
   hintButtonEl.addEventListener("click", showHint);
+  stockPileEl.addEventListener("click", () => {
+    try {
+      applyMove({ type: "DEAL_STOCK" });
+    } catch {
+      statusEl.textContent = "Cannot deal stock right now.";
+    }
+  });
+  helpButtonEl.addEventListener("click", () => {
+    helpDialogEl.showModal();
+  });
 }
 
 function wirePointer() {

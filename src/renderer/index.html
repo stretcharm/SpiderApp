@@ -34,12 +34,44 @@
             <button id="undoButton" type="button">Undo</button>
             <button id="redoButton" type="button">Redo</button>
             <button id="hintButton" type="button">Hint</button>
+            <button id="helpButton" type="button">Help</button>
           </div>
         </div>
         <p id="status">Ready.</p>
       </header>
+
+      <section class="top-lane" aria-label="Stock and completed runs">
+        <button id="stockPile" class="stock-pile" type="button" aria-label="Deal stock">
+          <div class="stock-stack" id="stockStack"></div>
+          <span class="stock-label" id="stockCount">0 deals left</span>
+        </button>
+        <div class="complete-run-slots" id="completeRunSlots" aria-label="Completed suit runs"></div>
+      </section>
+
       <section class="board" id="board"></section>
     </main>
+
+    <dialog id="helpDialog" class="help-dialog">
+      <form method="dialog" class="help-panel">
+        <h2>How To Play</h2>
+        <p>Build descending sequences. Same-suit runs from King to Ace are removed automatically.</p>
+        <p>You can move a stack only when it is descending and same suit. Any card or legal stack can move to an empty column.</p>
+        <p>Stock deals one card to each column and is blocked while any column is empty.</p>
+        <h3>Shortcuts</h3>
+        <ul>
+          <li>N: New Game</li>
+          <li>R: Restart Seed</li>
+          <li>H: Hint</li>
+          <li>D: Deal Stock</li>
+          <li>Ctrl+Z: Undo</li>
+          <li>Ctrl+Y: Redo</li>
+        </ul>
+        <menu>
+          <button value="close" type="submit">Close</button>
+        </menu>
+      </form>
+    </dialog>
+
     <script src="./app.js"></script>
   </body>
 </html>
