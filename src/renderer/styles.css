@@ -522,3 +522,49 @@ body.celebrate::before {
     animation: none !important;
   }
 }
+
+/* ── Drag and drop ─────────────────────────────────────────── */
+
+.card[data-face="up"] {
+  cursor: grab;
+}
+
+body.is-dragging,
+body.is-dragging * {
+  cursor: grabbing !important;
+}
+
+.drag-ghost {
+  position: fixed;
+  pointer-events: none;
+  z-index: 1000;
+  width: var(--card-display-width);
+  display: flex;
+  flex-direction: column;
+  transform: rotate(3deg);
+  filter: drop-shadow(0 12px 28px rgba(0, 0, 0, 0.65));
+  opacity: 0.93;
+}
+
+.drag-ghost .card {
+  animation: none;
+}
+
+.card.dragging-source {
+  opacity: 0.25;
+  filter: brightness(0.6);
+}
+
+.column.drop-target-valid {
+  border-color: rgba(255, 225, 122, 0.9);
+  background: rgba(255, 225, 122, 0.12);
+  box-shadow: 0 0 0 2px rgba(255, 225, 122, 0.45);
+  transition: background 0.1s, border-color 0.1s, box-shadow 0.1s;
+}
+
+.column.drop-target-invalid {
+  border-color: rgba(240, 80, 80, 0.7);
+  background: rgba(240, 80, 80, 0.1);
+  box-shadow: 0 0 0 2px rgba(240, 80, 80, 0.35);
+  transition: background 0.1s, border-color 0.1s, box-shadow 0.1s;
+}

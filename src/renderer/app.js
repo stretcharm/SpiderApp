@@ -116,6 +116,7 @@ let activeSeed = "";
 let selection = null;
 let clickCycle = null;
 let pointerContext = null;
+let dragState = null;
 let historyPast = [];
 let historyFuture = [];
 let hintCount = 0;
@@ -527,12 +528,17 @@ function onPointerDown(event) {
     return;
   }
 
+  event.preventDefault(); // prevent native drag-and-drop interference
+
+  const rect = cardEl.getBoundingClientRect();
   pointerContext = {
     pointerId: event.pointerId,
     sourceColumn: Number(cardEl.dataset.column),
     startIndex: Number(cardEl.dataset.index),
     startX: event.clientX,
     startY: event.clientY,
+    grabOffsetX: event.clientX - rect.left,
+    grabOffsetY: event.clientY - rect.top,
     moved: false
   };
 
@@ -544,6 +550,7 @@ function onPointerMove(event) {
     return;
   }
 
+  const wasDragging = pointerContext.moved;
   pointerContext.moved =
     pointerContext.moved ||
     window.spiderInteraction.classifyPointerAction({
@@ -553,6 +560,14 @@ function onPointerMove(event) {
       endY: event.clientY,
       threshold: 8
     }) === "drag";
+
+  if (pointerContext.moved) {
+    if (!wasDragging) {
+      startDragVisual(pointerContext.sourceColumn, pointerContext.startIndex, event.clientX, event.clientY);
+    }
+    positionDragGhost(event.clientX, event.clientY);
+    updateDragHighlight(event.clientX, event.clientY);
+  }
 }
 
 function onPointerUp(event) {
@@ -560,10 +575,10 @@ function onPointerUp(event) {
     return;
   }
 
-  let handled = false;
   const release = pointerContext;
   pointerContext = null;
   boardEl.releasePointerCapture(event.pointerId);
+  endDragVisual();
 
   if (release.moved) {
     const element = document.elementFromPoint(event.clientX, event.clientY);
@@ -577,16 +592,22 @@ function onPointerUp(event) {
       };
       try {
         applyMove(move);
-        handled = true;
       } catch {
         statusEl.textContent = "Illegal drag target.";
       }
     }
+    return;
   }
 
-  if (!handled) {
-    onCardActivate(release.sourceColumn, release.startIndex);
+  onCardActivate(release.sourceColumn, release.startIndex);
+}
+
+function onPointerCancel(event) {
+  if (!pointerContext || event.pointerId !== pointerContext.pointerId) {
+    return;
   }
+  pointerContext = null;
+  endDragVisual();
 }
 
 function bindKeyboard() {
@@ -794,10 +815,85 @@ function wireControls() {
   });
 }
 
+function createDragGhost(sourceColumn, startIndex) {
+  const col = state.columns[sourceColumn];
+  const cards = col.up.slice(startIndex);
+  const ghost = document.createElement('div');
+  ghost.className = 'drag-ghost';
+  cards.forEach((card) => {
+    const cardEl = document.createElement('div');
+    cardEl.className = 'card';
+    cardEl.dataset.face = 'up';
+    cardEl.innerHTML = cardSvgMarkup(card, false);
+    ghost.appendChild(cardEl);
+    applyCardArt(cardEl, card, false);
+  });
+  document.body.appendChild(ghost);
+  return ghost;
+}
+
+function startDragVisual(sourceColumn, startIndex, x, y) {
+  const ghostEl = createDragGhost(sourceColumn, startIndex);
+  dragState = {
+    ghostEl,
+    sourceColumn,
+    startIndex,
+    grabOffsetX: pointerContext.grabOffsetX,
+    grabOffsetY: pointerContext.grabOffsetY,
+    lastTargetColEl: null
+  };
+  positionDragGhost(x, y);
+  boardEl.querySelectorAll(`.card[data-face="up"][data-column="${sourceColumn}"]`).forEach((el) => {
+    if (Number(el.dataset.index) >= startIndex) {
+      el.classList.add('dragging-source');
+    }
+  });
+  document.body.classList.add('is-dragging');
+}
+
+function positionDragGhost(x, y) {
+  if (!dragState || !dragState.ghostEl) return;
+  dragState.ghostEl.style.left = `${x - dragState.grabOffsetX}px`;
+  dragState.ghostEl.style.top  = `${y - dragState.grabOffsetY}px`;
+}
+
+function updateDragHighlight(x, y) {
+  if (!dragState) return;
+  const el = document.elementFromPoint(x, y);
+  const colEl = el?.closest('.column');
+  const colIdx = colEl ? Number(colEl.dataset.column) : null;
+
+  if (dragState.lastTargetColEl) {
+    dragState.lastTargetColEl.classList.remove('drop-target-valid', 'drop-target-invalid');
+    dragState.lastTargetColEl = null;
+  }
+
+  if (colEl && colIdx !== dragState.sourceColumn) {
+    const legalMoves = legalMovesForSource(dragState.sourceColumn, dragState.startIndex);
+    const isLegal = legalMoves.some((m) => m.targetColumn === colIdx);
+    colEl.classList.add(isLegal ? 'drop-target-valid' : 'drop-target-invalid');
+    dragState.lastTargetColEl = colEl;
+  }
+}
+
+function endDragVisual() {
+  if (!dragState) return;
+  dragState.ghostEl?.remove();
+  boardEl.querySelectorAll('.dragging-source').forEach((el) => el.classList.remove('dragging-source'));
+  boardEl.querySelectorAll('.drop-target-valid, .drop-target-invalid').forEach((el) => {
+    el.classList.remove('drop-target-valid', 'drop-target-invalid');
+  });
+  document.body.classList.remove('is-dragging');
+  dragState = null;
+}
+
 function wirePointer() {
   boardEl.addEventListener("pointerdown", onPointerDown);
   boardEl.addEventListener("pointermove", onPointerMove);
   boardEl.addEventListener("pointerup", onPointerUp);
+  boardEl.addEventListener("pointercancel", onPointerCancel);
+  // Suppress native HTML drag-and-drop so it doesn't show the "no entry" cursor.
+  boardEl.addEventListener("dragstart", (e) => e.preventDefault());
 }
 
 function wireSettings() {
