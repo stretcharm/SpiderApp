@@ -3,6 +3,10 @@ const { app, BrowserWindow } = require("electron");
 const { registerIpcHandlers } = require("./ipc");
 const { makeStorePaths } = require("./persistence");
 
+if (process.env.SPIDER_USER_DATA_DIR) {
+  app.setPath("userData", process.env.SPIDER_USER_DATA_DIR);
+}
+
 function createWindow() {
   const mainWindow = new BrowserWindow({
     width: 1366,
@@ -10,10 +14,12 @@ function createWindow() {
     minWidth: 1024,
     minHeight: 720,
     backgroundColor: "#133229",
+    icon: path.join(__dirname, "../../assets/icon.png"),
     webPreferences: {
       preload: path.join(__dirname, "../preload/preload.js"),
       contextIsolation: true,
-      nodeIntegration: false
+      nodeIntegration: false,
+      sandbox: false
     }
   });
 

@@ -19,9 +19,24 @@ let historyFuture = [];
 let hintCount = 0;
 let elapsedBaseMs = 0;
 let elapsedStartedAtMs = Date.now();
-let progressionState = window.spiderProgression.createDefaultProgression();
+let progressionState = {
+  byMode: {
+    1: { completedGames: 0, wins: 0, losses: 0, totalPoints: 0, totalMoves: 0, totalElapsedMs: 0, highScores: { bestPoints: [], fastestTime: [], leastMoves: [] } },
+    2: { completedGames: 0, wins: 0, losses: 0, totalPoints: 0, totalMoves: 0, totalElapsedMs: 0, highScores: { bestPoints: [], fastestTime: [], leastMoves: [] } },
+    4: { completedGames: 0, wins: 0, losses: 0, totalPoints: 0, totalMoves: 0, totalElapsedMs: 0, highScores: { bestPoints: [], fastestTime: [], leastMoves: [] } }
+  },
+  achievements: {
+    wins10: false,
+    wins100: false,
+    elite95After20: false
+  }
+};
 let completionRecorded = false;
 let saveTimeout = null;
+
+if (window.spiderProgression && window.spiderProgression.createDefaultProgression) {
+  progressionState = window.spiderProgression.createDefaultProgression();
+}
 
 function randomSeed() {
   return `${Date.now()}-${Math.floor(Math.random() * 1_000_000)}`;
@@ -152,6 +167,9 @@ function showHint() {
 }
 
 function persistProgression() {
+  if (!window.spiderApi) {
+    return;
+  }
   window.spiderApi.saveStats(progressionState.byMode);
   window.spiderApi.saveAchievements(progressionState.achievements);
 }
@@ -161,6 +179,11 @@ function handleCompletion(previousStatus) {
     return;
   }
   if (state.status === "in_progress" || completionRecorded) {
+    return;
+  }
+
+  if (!window.spiderProgression || !window.spiderProgression.recordGameResult) {
+    completionRecorded = true;
     return;
   }
 
@@ -194,6 +217,9 @@ function buildSnapshot() {
 }
 
 function queueSave() {
+  if (!window.spiderApi) {
+    return;
+  }
   if (saveTimeout) {
     window.clearTimeout(saveTimeout);
   }
@@ -203,13 +229,18 @@ function queueSave() {
 }
 
 async function restoreFromPersistence() {
+  if (!window.spiderApi) {
+    return false;
+  }
   const [savedGame, savedStats, savedAchievements] = await Promise.all([
     window.spiderApi.loadGame(),
     window.spiderApi.loadStats(),
     window.spiderApi.loadAchievements()
   ]);
 
-  progressionState = window.spiderProgression.createDefaultProgression();
+  if (window.spiderProgression && window.spiderProgression.createDefaultProgression) {
+    progressionState = window.spiderProgression.createDefaultProgression();
+  }
   if (savedStats) {
     progressionState.byMode = savedStats;
   }
@@ -445,16 +476,22 @@ async function bootstrap() {
   wirePointer();
   bindKeyboard();
   document.documentElement.dataset.theme = themeSelectEl.value;
-  const restored = await restoreFromPersistence();
-  if (!restored) {
+  try {
+    const restored = await restoreFromPersistence();
+    if (!restored) {
+      startNewGame(randomSeed());
+    } else {
+      document.documentElement.dataset.theme = themeSelectEl.value;
+      render();
+    }
+  } catch {
     startNewGame(randomSeed());
-  } else {
-    document.documentElement.dataset.theme = themeSelectEl.value;
-    render();
   }
 
   window.addEventListener("beforeunload", () => {
-    window.spiderApi.saveGame(buildSnapshot());
+    if (window.spiderApi) {
+      window.spiderApi.saveGame(buildSnapshot());
+    }
     persistProgression();
   });
 }
