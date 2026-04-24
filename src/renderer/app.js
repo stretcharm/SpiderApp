@@ -618,51 +618,57 @@ function bindKeyboard() {
 }
 
 /**
- * Adjusts --card-overlap based on actual DOM measurements so deep stacks
- * fit in the visible board area. Only overrides the CSS default when the
- * stack is too tall; otherwise lets the CSS media-query values win.
+ * Measures the actual rendered card dimensions and computes the optimal
+ * card overlap so the tallest column fits within the board without scrolling.
+ * Also syncs --card-display-width so stock/completion slots match board cards.
  */
 function optimizeCardSizing() {
   if (!state || !state.columns) return;
 
-  // Measure the actual rendered column width from the DOM
-  const firstCol = boardEl.querySelector('.column');
-  if (!firstCol) return;
-  const colWidth = firstCol.getBoundingClientRect().width;
-  if (colWidth <= 0) return;
-
-  // Card height from the 180:250 aspect ratio
-  const cardHeight = colWidth * (250 / 180);
-
-  // Deepest stack in the current layout
-  let maxStack = 0;
-  state.columns.forEach((col) => {
-    maxStack = Math.max(maxStack, col.down.length + col.up.length);
-  });
-
-  if (maxStack <= 1) {
-    document.documentElement.style.removeProperty('--card-overlap');
-    return;
+  // --- Card width ---
+  // Prefer measured width from a rendered card; fall back to estimating from
+  // the board's inner width so we can call this before the first render too.
+  const firstCard = boardEl.querySelector('.column .card');
+  let cardWidth = 0;
+  if (firstCard) {
+    cardWidth = firstCard.getBoundingClientRect().width;
+  }
+  if (cardWidth <= 0) {
+    const numCols = state.columns.length || 10;
+    const boardInner = boardEl.clientWidth - 28; // subtract 14px padding each side
+    const gaps = (numCols - 1) * 10;
+    cardWidth = Math.max(60, (boardInner - gaps) / numCols);
   }
 
-  // Available board height (subtract a little margin)
-  const boardRect = boardEl.getBoundingClientRect();
-  const availHeight = boardRect.height * 0.92;
+  document.documentElement.style.setProperty('--card-display-width', `${Math.round(cardWidth)}px`);
 
-  // Solve: cardHeight + (n-1) * (cardHeight - overlap) = availHeight
-  //   → overlap = cardHeight - (availHeight - cardHeight) / (n-1)
-  const visiblePerCard = (availHeight - cardHeight) / (maxStack - 1);
-  const neededOverlap  = cardHeight - visiblePerCard;
+  // Card height from the SVG viewBox aspect ratio (180 × 250).
+  const cardHeight = cardWidth * (250 / 180);
 
-  // Default overlap is ~28px (25-30% of card height); only tighten if the stack is too tall
-  const defaultOverlap = cardHeight * 0.28;
-  if (neededOverlap <= defaultOverlap) {
-    document.documentElement.style.removeProperty('--card-overlap');
-    return;
-  }
+  // --- Available column height inside the board ---
+  // clientHeight respects the flex-grown height after layout.
+  const boardPad = 28; // 14px top + 14px bottom padding
+  const availableHeight = boardEl.clientHeight - boardPad;
 
-  const clampedOverlap = Math.min(neededOverlap, cardHeight * 0.88);
-  document.documentElement.style.setProperty('--card-overlap', `${Math.round(clampedOverlap)}px`);
+  // Maximum number of cards in any single column.
+  const maxCards = Math.max(1, ...state.columns.map(col => col.down.length + col.up.length));
+
+  if (maxCards <= 1 || availableHeight <= cardHeight) return;
+
+  // Solve for the overlap that makes the tallest column exactly fill the board:
+  //   availableHeight = cardHeight + (maxCards - 1) × (cardHeight - overlap)
+  //   => overlap = cardHeight − (availableHeight − cardHeight) / (maxCards − 1)
+  const idealVisible = (availableHeight - cardHeight) / (maxCards - 1);
+
+  // Clamp visible range:
+  //   • At least max(22px, 15 % of card height) so rank/suit labels are readable.
+  //   • At most 55 % of card height (no need to show most of each card).
+  const minVisible = Math.max(22, cardHeight * 0.15);
+  const maxVisible = cardHeight * 0.55;
+  const clampedVisible = Math.max(minVisible, Math.min(maxVisible, idealVisible));
+  const overlap = Math.round(cardHeight - clampedVisible);
+
+  document.documentElement.style.setProperty('--card-overlap', `${Math.max(0, overlap)}px`);
 }
 
 let resizeTimeout = null;
@@ -671,11 +677,7 @@ function handleWindowResize() {
   if (resizeTimeout) {
     clearTimeout(resizeTimeout);
   }
-  
-  // Debounce resize calculations (150ms)
-  resizeTimeout = setTimeout(() => {
-    optimizeCardSizing();
-  }, 150);
+  resizeTimeout = setTimeout(optimizeCardSizing, 150);
 }
 
 
@@ -718,7 +720,7 @@ function render() {
       if (
         selection &&
         selection.sourceColumn === columnIndex &&
-        selection.startIndex === upIndex
+        upIndex >= selection.startIndex
       ) {
         cardEl.classList.add("selected");
       }
@@ -731,9 +733,9 @@ function render() {
   });
 
   statusEl.textContent = `Seed: ${activeSeed} | Mode: ${state.mode} | Score: ${state.score} | Moves: ${state.moves} | Time: ${formatElapsed(elapsedMs())} | Runs: ${state.completedRuns} | Status: ${state.status}`;
-  
-  // Optimize card sizing after render
-  optimizeCardSizing();
+
+  // Compute sizing after the browser has laid out the new DOM.
+  requestAnimationFrame(optimizeCardSizing);
 }
 
 function renderTopLane() {

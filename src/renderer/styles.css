@@ -11,9 +11,11 @@
   /* Responsive layout variables */
   --board-columns: 10;
   --card-min-width: 84px;
+  --card-display-width: var(--card-min-width);
   --card-aspect-ratio: calc(180 / 250);
-  --card-overlap: 28px;
-  --card-overlap-percent: 0.25;
+  /* --card-overlap is computed dynamically by JS; this proportional fallback
+     shows ~25 % of the card height until JS overrides it on first render. */
+  --card-overlap: calc(var(--card-min-width) * 1.04);
   --stock-width: 92px;
   --complete-columns: 8;
 }
@@ -54,11 +56,17 @@ body {
 }
 
 .table-shell {
-  min-height: 100vh;
+  height: 100vh;
+  overflow: hidden;
   padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-sizing: border-box;
 }
 
 .topbar {
+  flex-shrink: 0;
   border: 1px solid color-mix(in srgb, var(--line) 45%, transparent);
   background: rgba(5, 19, 15, 0.35);
   border-radius: 14px;
@@ -110,21 +118,21 @@ body {
 }
 
 .board {
-  margin-top: 16px;
+  flex: 1;
+  min-height: 0;
   border: 1px dashed color-mix(in srgb, var(--line) 35%, transparent);
   border-radius: 16px;
   padding: 14px;
   display: grid;
   grid-template-columns: repeat(var(--board-columns), minmax(var(--card-min-width), 1fr));
+  align-content: start;
   gap: 10px;
-  min-height: 0;
-  max-height: calc(100vh - 290px);
   overflow-y: auto;
   overflow-x: hidden;
 }
 
 .top-lane {
-  margin-top: 16px;
+  flex-shrink: 0;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -142,13 +150,13 @@ body {
   gap: 8px;
   align-items: flex-start;
   flex-shrink: 0;
+  width: var(--card-display-width);
 }
 
 .stock-stack {
-  width: 100%;
+  width: var(--card-display-width);
   aspect-ratio: var(--card-aspect-ratio);
   position: relative;
-  max-width: var(--card-min-width);
 }
 
 .stock-stack .card-back-mini {
@@ -167,12 +175,14 @@ body {
 
 .complete-run-slots {
   display: grid;
-  grid-template-columns: repeat(var(--complete-columns), minmax(var(--card-min-width), 1fr));
+  grid-template-columns: repeat(var(--complete-columns), var(--card-display-width));
   gap: 12px;
   flex: 1;
+  justify-content: space-between;
 }
 
 .run-slot {
+  width: var(--card-display-width);
   aspect-ratio: var(--card-aspect-ratio);
   border-radius: 10px;
   border: 2px solid rgba(226, 248, 237, 0.55);
@@ -260,7 +270,11 @@ body.celebrate::before {
 }
 
 .card.selected {
-  outline: 2px solid #ffe17a;
+  outline: 3px solid #ffe17a;
+  outline-offset: -2px;
+  box-shadow: 0 0 0 4px rgba(255, 225, 122, 0.4), 0 3px 10px rgba(0, 0, 0, 0.28);
+  z-index: 1;
+  position: relative;
 }
 /* Responsive breakpoints with optimized card sizing */
 
@@ -270,7 +284,6 @@ body.celebrate::before {
     --board-columns: 10;
     --card-min-width: 120px;
     --complete-columns: 8;
-    --card-overlap: 30px;
   }
 }
 
@@ -280,7 +293,6 @@ body.celebrate::before {
     --board-columns: 10;
     --card-min-width: 100px;
     --complete-columns: 8;
-    --card-overlap: 30px;
   }
 }
 
@@ -290,7 +302,6 @@ body.celebrate::before {
     --board-columns: 10;
     --card-min-width: 90px;
     --complete-columns: 8;
-    --card-overlap: 28px;
   }
 }
 
@@ -300,7 +311,6 @@ body.celebrate::before {
     --board-columns: 10;
     --card-min-width: 84px;
     --complete-columns: 8;
-    --card-overlap: 28px;
   }
 }
 
@@ -310,7 +320,6 @@ body.celebrate::before {
     --board-columns: 6;
     --card-min-width: 100px;
     --complete-columns: 6;
-    --card-overlap: 30px;
   }
 
   .top-lane {
@@ -325,7 +334,6 @@ body.celebrate::before {
     --board-columns: 5;
     --card-min-width: 110px;
     --complete-columns: 5;
-    --card-overlap: 32px;
   }
 
   .top-lane {
@@ -340,7 +348,6 @@ body.celebrate::before {
     --board-columns: 4;
     --card-min-width: 120px;
     --complete-columns: 4;
-    --card-overlap: 35px;
   }
 
   .top-lane {
@@ -355,7 +362,6 @@ body.celebrate::before {
     --board-columns: 3;
     --card-min-width: 130px;
     --complete-columns: 3;
-    --card-overlap: 38px;
   }
 
   .top-lane {
