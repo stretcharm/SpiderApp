@@ -10,6 +10,7 @@
     "dev": "electron .",
     "lint": "eslint .",
     "test": "vitest run",
+    "import-cards:hayeah": "node scripts/fetch-hayeah.js",
     "test:e2e": "playwright test --config playwright.e2e.config.js",
     "test:watch": "vitest",
     "package:dir": "electron-builder --win dir",

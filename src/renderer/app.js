@@ -15,6 +15,54 @@ const redoButtonEl = document.getElementById("redoButton");
 const hintButtonEl = document.getElementById("hintButton");
 const helpButtonEl = document.getElementById("helpButton");
 
+// External card assets: set this to a folder name under `/assets/cards/` to enable
+// external SVG card art. Example: 'hayeah' expects files at
+// `/assets/cards/hayeah/svg-cards/<rank>_of_<suit>.svg` (e.g. ace_of_spades.svg).
+// Set to `null` to always use the built-in vector rendering.
+const CARD_ASSET_SET = 'hayeah';
+
+function rankToName(rank) {
+  if (rank === 1) return 'ace';
+  if (rank === 11) return 'jack';
+  if (rank === 12) return 'queen';
+  if (rank === 13) return 'king';
+  return String(rank);
+}
+
+function suitToName(suit) {
+  return { S: 'spades', H: 'hearts', C: 'clubs', D: 'diamonds' }[suit] || suit;
+}
+
+function hayeahFilenameForCard(card) {
+  const rankName = rankToName(card.rank);
+  const suitName = suitToName(card.suit);
+  return `${rankName}_of_${suitName}.svg`;
+}
+
+// Try to replace the inline SVG with an external SVG/image from the selected set.
+function tryLoadExternalArt(cardEl, card, isFaceDown) {
+  if (!CARD_ASSET_SET) return;
+  if (isFaceDown) return; // currently keep built-in back design
+  try {
+    const base = `/assets/cards/${CARD_ASSET_SET}/svg-cards`;
+    const filename = hayeahFilenameForCard(card);
+    const url = `${base}/${filename}`;
+    const img = new Image();
+    img.className = 'card-art';
+    img.alt = cardFullLabel(card);
+    img.onload = function () {
+      cardEl.innerHTML = '';
+      cardEl.appendChild(img);
+    };
+    img.onerror = function () {
+      // keep the built-in inline SVG if external asset isn't available
+    };
+    img.src = url;
+  } catch (err) {
+    // ignore failures and keep the inline SVG
+  }
+}
+
 let state = null;
 let activeSeed = "";
 let selection = null;
@@ -513,6 +561,83 @@ function bindKeyboard() {
   });
 }
 
+/**
+ * Optimizes card sizing for responsive layout based on available space and stack heights
+ * Maintains proportions and overlap while maximizing card size
+ */
+function optimizeCardSizing() {
+  const windowWidth = window.innerWidth;
+  const windowHeight = window.innerHeight;
+  const boardEl = document.getElementById("board");
+  
+  // Calculate available space (accounting for UI elements)
+  const availableWidth = windowWidth - 32; // padding
+  const availableHeight = windowHeight - 290; // header + margins
+  
+  // Get current grid settings
+  const boardColumns = parseInt(getComputedStyle(document.documentElement).getPropertyValue("--board-columns") || "10");
+  const boardGap = 10;
+  
+  // Calculate theoretical column width based on available space
+  const totalGapWidth = (boardColumns - 1) * boardGap + 28; // 14px padding on each side
+  const availableColumnsWidth = availableWidth - totalGapWidth;
+  const columnWidth = availableColumnsWidth / boardColumns;
+  
+  // Calculate card height based on 180:250 aspect ratio (0.72)
+  const cardHeight = columnWidth / (180 / 250);
+  
+  // Get the longest stack to ensure most content is visible without scrolling
+  let maxStackHeight = 0;
+  if (state && state.columns) {
+    state.columns.forEach((column) => {
+      const stackSize = column.down.length + column.up.length;
+      maxStackHeight = Math.max(maxStackHeight, stackSize);
+    });
+  }
+  
+  // Calculate overlap based on column width and available height
+  // Default overlap is ~72% of card height, adjust based on stack depth
+  let overlapPercent = 0.73;
+  
+  if (maxStackHeight > 0) {
+    // For very deep stacks, reduce overlap to fit more cards in viewport
+    // Common max stack: ~15-20 cards; target ~3-4 full heights of content max
+    const targetVisibleHeight = availableHeight * 0.85; // Use 85% of available height
+    const cardHeightWithOverlap = cardHeight * (1 - overlapPercent);
+    const estimatedStackHeight = cardHeight + (maxStackHeight - 1) * cardHeightWithOverlap;
+    
+    // If stack is too tall, increase overlap to compress vertically
+    if (estimatedStackHeight > targetVisibleHeight && maxStackHeight > 8) {
+      // Progressive increase in overlap for deeper stacks
+      // At 15 cards with 80px cards: each additional depth costs ~22px with 73% overlap
+      // Target: fit in available height
+      const needToFit = (cardHeight + (maxStackHeight - 1) * cardHeightWithOverlap) / targetVisibleHeight;
+      if (needToFit > 1) {
+        overlapPercent = Math.min(0.88, 0.73 + (needToFit - 1) * 0.15);
+      }
+    }
+  }
+  
+  // Update CSS variables for responsive scaling
+  const overlapPixels = Math.round(cardHeight * overlapPercent);
+  document.documentElement.style.setProperty("--card-overlap", `${overlapPixels}px`);
+  document.documentElement.style.setProperty("--card-overlap-percent", String(overlapPercent));
+}
+
+let resizeTimeout = null;
+
+function handleWindowResize() {
+  if (resizeTimeout) {
+    clearTimeout(resizeTimeout);
+  }
+  
+  // Debounce resize calculations (150ms)
+  resizeTimeout = setTimeout(() => {
+    optimizeCardSizing();
+  }, 150);
+}
+
+
 function render() {
   boardEl.innerHTML = "";
   renderTopLane();
@@ -535,6 +660,7 @@ function render() {
       cardEl.dataset.label = cardFullLabel(card);
       cardEl.innerHTML = cardSvgMarkup(card, true);
       columnEl.appendChild(cardEl);
+      tryLoadExternalArt(cardEl, card, true);
     });
 
     column.up.forEach((card, upIndex) => {
@@ -557,12 +683,16 @@ function render() {
       }
 
       columnEl.appendChild(cardEl);
+      tryLoadExternalArt(cardEl, card, false);
     });
 
     boardEl.appendChild(columnEl);
   });
 
   statusEl.textContent = `Seed: ${activeSeed} | Mode: ${state.mode} | Score: ${state.score} | Moves: ${state.moves} | Time: ${formatElapsed(elapsedMs())} | Runs: ${state.completedRuns} | Status: ${state.status}`;
+  
+  // Optimize card sizing after render
+  optimizeCardSizing();
 }
 
 function renderTopLane() {
@@ -627,10 +757,20 @@ function wirePointer() {
   boardEl.addEventListener("pointerup", onPointerUp);
 }
 
-async function bootstrap() {
-  wireControls();
-  wirePointer();
+function wireResize() {
+  // Initial optimization on page load
+  optimizeCardSizing();
+  wireResize();
   bindKeyboard();
+  document.documentElement.dataset.theme = themeSelectEl.value;
+  try {
+    const restored = await restoreFromPersistence();
+    if (!restored) {
+      startNewGame(randomSeed());
+    } else {
+      document.documentElement.dataset.theme = themeSelectEl.value;
+      render();
+      optimizeCardSizing(); // Re-optimize after render);
   document.documentElement.dataset.theme = themeSelectEl.value;
   try {
     const restored = await restoreFromPersistence();
