@@ -15,92 +15,100 @@ const redoButtonEl = document.getElementById("redoButton");
 const hintButtonEl = document.getElementById("hintButton");
 const helpButtonEl = document.getElementById("helpButton");
 
-// Card asset set (can be changed at runtime by the chooser).
-// Supported values: 'builtin' (or null), 'hayeah', 'external-vectorcards', 'htdebeer'
+// Asset configuration — changeable at runtime via the Settings dialog.
+// Use relative paths from src/renderer/ so Electron's file:// protocol works.
 let CARD_ASSET_SET = 'hayeah';
+let CARD_BACK_SET  = 'builtin';
 
-function rankToName(rank) {
-  if (rank === 1) return 'ace';
+const ASSET_BASE = '../../assets/cards';
+
+// Rank name used by hayeah/mattcain filenames: ace, 2-10 (numeric), jack, queen, king
+function rankToFileName(rank) {
+  if (rank === 1)  return 'ace';
   if (rank === 11) return 'jack';
   if (rank === 12) return 'queen';
   if (rank === 13) return 'king';
   return String(rank);
 }
 
-function suitToName(suit) {
-  return { S: 'spades', H: 'hearts', C: 'clubs', D: 'diamonds' }[suit] || suit;
-}
+// Word-form ranks for external-vectorcards (ace, two, three … ten, jack, queen, king)
+const RANK_WORDS = ['','ace','two','three','four','five','six','seven','eight','nine','ten','jack','queen','king'];
 
-function hayeahFilenameForCard(card) {
-  const rankName = rankToName(card.rank);
-  const suitName = suitToName(card.suit);
-  return `${rankName}_of_${suitName}.svg`;
-}
+const SUIT_NAMES    = { S: 'spades', H: 'hearts', C: 'clubs', D: 'diamonds' };
+const SUIT_INITIALS = { S: 's',      H: 'h',      C: 'c',     D: 'd'        };
 
-function externalVectorFilenameForCard(card) {
-  // external-vectorcards uses filenames like 'spades-ace.svg' and 'clubs-10.svg'
-  const suit = suitToName(card.suit); // 'spades', 'hearts', 'clubs', 'diamonds'
-  const rankName = rankToName(card.rank);
-  return `${suit}-${rankName}.svg`;
-}
+function getCardFrontUrl(card) {
+  const suit     = SUIT_NAMES[card.suit]    || card.suit;
+  const suitInit = SUIT_INITIALS[card.suit] || card.suit;
+  const rank     = card.rank;
 
-function htdebeerIdForCard(card) {
-  // htdebeer/svg-cards.svg exposes ids like 'spade_10', 'diamond_queen', 'club_1'
-  const suitMap = { S: 'spade', H: 'heart', C: 'club', D: 'diamond' };
-  const suit = suitMap[card.suit] || card.suit;
-  let rankPart;
-  if (card.rank === 1) rankPart = '1';
-  else if (card.rank === 11) rankPart = 'jack';
-  else if (card.rank === 12) rankPart = 'queen';
-  else if (card.rank === 13) rankPart = 'king';
-  else rankPart = String(card.rank);
-  return `${suit}_${rankPart}`;
-}
-
-// Try to replace the inline SVG with an external SVG/image from the selected set.
-function tryLoadExternalArt(cardEl, card, isFaceDown) {
-  if (!CARD_ASSET_SET || CARD_ASSET_SET === 'builtin') return;
-  if (isFaceDown) return; // keep built-in back design for now
-
-  try {
-    if (CARD_ASSET_SET === 'hayeah') {
-      const base = `/assets/cards/hayeah/svg-cards`;
-      const filename = hayeahFilenameForCard(card);
-      const url = `${base}/${filename}`;
-      const img = new Image();
-      img.className = 'card-art';
-      img.alt = cardFullLabel(card);
-      img.onload = function () {
-        cardEl.innerHTML = '';
-        cardEl.appendChild(img);
-      };
-      img.onerror = function () {
-        // fallback to built-in
-      };
-      img.src = url;
-    } else if (CARD_ASSET_SET === 'external-vectorcards') {
-      const base = `/assets/cards/external-vectorcards/svg`;
-      const filename = externalVectorFilenameForCard(card);
-      const url = `${base}/${filename}`;
-      const img = new Image();
-      img.className = 'card-art';
-      img.alt = cardFullLabel(card);
-      img.onload = function () {
-        cardEl.innerHTML = '';
-        cardEl.appendChild(img);
-      };
-      img.onerror = function () {
-        // fallback to built-in
-      };
-      img.src = url;
-    } else if (CARD_ASSET_SET === 'htdebeer') {
-      const id = htdebeerIdForCard(card);
-      const svg = `<svg class="card-art" viewBox="0 0 169 244" preserveAspectRatio="none" aria-hidden="true"><use href="/assets/cards/htdebeer/svg-cards.svg#${id}"></use></svg>`;
-      cardEl.innerHTML = svg;
+  switch (CARD_ASSET_SET) {
+    case 'hayeah':
+    case 'mattcain': {
+      const r       = rankToFileName(rank);
+      const subdir  = CARD_ASSET_SET === 'hayeah' ? 'svg-cards' : 'imgs';
+      return `${ASSET_BASE}/${CARD_ASSET_SET}/${subdir}/${r}_of_${suit}.svg`;
     }
-  } catch (err) {
-    // ignore and keep builtin
+    case 'external-vectorcards': {
+      const r = RANK_WORDS[rank];
+      return `${ASSET_BASE}/external-vectorcards/svg/${suit}-${r}.svg`;
+    }
+    case 'digitaldesignlabs': {
+      let r;
+      if (rank === 1)       r = '1';
+      else if (rank === 11) r = 'j';
+      else if (rank === 12) r = 'q';
+      else if (rank === 13) r = 'k';
+      else                  r = String(rank);
+      return `${ASSET_BASE}/digitaldesignlabs/unminified/${suit}/${r}${suitInit}.svg`;
+    }
+    default:
+      return null;
   }
+}
+
+function getCardBackUrl() {
+  if (CARD_BACK_SET === 'mattcain') return `${ASSET_BASE}/mattcain/imgs/back.svg`;
+  return null;
+}
+
+function applyCardArt(cardEl, card, isFaceDown) {
+  if (isFaceDown) {
+    const backUrl = getCardBackUrl();
+    if (!backUrl) return;
+    const img = new Image();
+    img.className = 'card-art';
+    img.alt = 'card back';
+    img.onload = () => { cardEl.innerHTML = ''; cardEl.appendChild(img); };
+    img.onerror = () => {};
+    img.src = backUrl;
+    return;
+  }
+
+  if (!CARD_ASSET_SET || CARD_ASSET_SET === 'builtin') return;
+
+  // htdebeer is a single combined SVG file — render via inline <use> reference
+  if (CARD_ASSET_SET === 'htdebeer') {
+    const suitMap = { S: 'spade', H: 'heart', C: 'club', D: 'diamond' };
+    const s  = suitMap[card.suit] || card.suit;
+    let r;
+    if (card.rank === 11)      r = 'jack';
+    else if (card.rank === 12) r = 'queen';
+    else if (card.rank === 13) r = 'king';
+    else                       r = String(card.rank);
+    cardEl.innerHTML = `<svg class="card-art" viewBox="0 0 169 245" preserveAspectRatio="none" aria-hidden="true"><use href="${ASSET_BASE}/htdebeer/svg-cards.svg#${s}_${r}"></use></svg>`;
+    return;
+  }
+
+  const url = getCardFrontUrl(card);
+  if (!url) return;
+
+  const img = new Image();
+  img.className = 'card-art';
+  img.alt = cardFullLabel(card);
+  img.onload = () => { cardEl.innerHTML = ''; cardEl.appendChild(img); };
+  img.onerror = () => {};
+  img.src = url;
 }
 
 let state = null;
@@ -411,7 +419,9 @@ function buildSnapshot() {
     historyFuture,
     hintCount,
     elapsedMs: elapsedMs(),
-    theme: themeSelectEl.value
+    theme: themeSelectEl.value,
+    cardFrontSet: CARD_ASSET_SET || 'builtin',
+    cardBackSet: CARD_BACK_SET || 'builtin'
   };
 }
 
@@ -463,6 +473,12 @@ async function restoreFromPersistence() {
   completionRecorded = state.status !== "in_progress";
   if (savedGame.theme) {
     themeSelectEl.value = savedGame.theme;
+  }
+  if (savedGame.cardFrontSet !== undefined) {
+    CARD_ASSET_SET = savedGame.cardFrontSet === 'builtin' ? null : savedGame.cardFrontSet;
+  }
+  if (savedGame.cardBackSet !== undefined) {
+    CARD_BACK_SET = savedGame.cardBackSet || 'builtin';
   }
   modeSelectEl.value = String(state.mode);
   return true;
@@ -602,66 +618,51 @@ function bindKeyboard() {
 }
 
 /**
- * Optimizes card sizing for responsive layout based on available space and stack heights
- * Maintains proportions and overlap while maximizing card size
+ * Adjusts --card-overlap based on actual DOM measurements so deep stacks
+ * fit in the visible board area. Only overrides the CSS default when the
+ * stack is too tall; otherwise lets the CSS media-query values win.
  */
 function optimizeCardSizing() {
-  const windowWidth = window.innerWidth;
-  const windowHeight = window.innerHeight;
-  const boardEl = document.getElementById("board");
-  
-  // Calculate available space (accounting for UI elements)
-  const availableWidth = windowWidth - 32; // padding
-  const availableHeight = windowHeight - 290; // header + margins
-  
-  // Get current grid settings
-  const boardColumns = parseInt(getComputedStyle(document.documentElement).getPropertyValue("--board-columns") || "10");
-  const boardGap = 10;
-  
-  // Calculate theoretical column width based on available space
-  const totalGapWidth = (boardColumns - 1) * boardGap + 28; // 14px padding on each side
-  const availableColumnsWidth = availableWidth - totalGapWidth;
-  const columnWidth = availableColumnsWidth / boardColumns;
-  
-  // Calculate card height based on 180:250 aspect ratio (0.72)
-  const cardHeight = columnWidth / (180 / 250);
-  
-  // Get the longest stack to ensure most content is visible without scrolling
-  let maxStackHeight = 0;
-  if (state && state.columns) {
-    state.columns.forEach((column) => {
-      const stackSize = column.down.length + column.up.length;
-      maxStackHeight = Math.max(maxStackHeight, stackSize);
-    });
+  if (!state || !state.columns) return;
+
+  // Measure the actual rendered column width from the DOM
+  const firstCol = boardEl.querySelector('.column');
+  if (!firstCol) return;
+  const colWidth = firstCol.getBoundingClientRect().width;
+  if (colWidth <= 0) return;
+
+  // Card height from the 180:250 aspect ratio
+  const cardHeight = colWidth * (250 / 180);
+
+  // Deepest stack in the current layout
+  let maxStack = 0;
+  state.columns.forEach((col) => {
+    maxStack = Math.max(maxStack, col.down.length + col.up.length);
+  });
+
+  if (maxStack <= 1) {
+    document.documentElement.style.removeProperty('--card-overlap');
+    return;
   }
-  
-  // Calculate overlap based on column width and available height
-  // Default overlap is ~72% of card height, adjust based on stack depth
-  let overlapPercent = 0.73;
-  
-  if (maxStackHeight > 0) {
-    // For very deep stacks, reduce overlap to fit more cards in viewport
-    // Common max stack: ~15-20 cards; target ~3-4 full heights of content max
-    const targetVisibleHeight = availableHeight * 0.85; // Use 85% of available height
-    const cardHeightWithOverlap = cardHeight * (1 - overlapPercent);
-    const estimatedStackHeight = cardHeight + (maxStackHeight - 1) * cardHeightWithOverlap;
-    
-    // If stack is too tall, increase overlap to compress vertically
-    if (estimatedStackHeight > targetVisibleHeight && maxStackHeight > 8) {
-      // Progressive increase in overlap for deeper stacks
-      // At 15 cards with 80px cards: each additional depth costs ~22px with 73% overlap
-      // Target: fit in available height
-      const needToFit = (cardHeight + (maxStackHeight - 1) * cardHeightWithOverlap) / targetVisibleHeight;
-      if (needToFit > 1) {
-        overlapPercent = Math.min(0.88, 0.73 + (needToFit - 1) * 0.15);
-      }
-    }
+
+  // Available board height (subtract a little margin)
+  const boardRect = boardEl.getBoundingClientRect();
+  const availHeight = boardRect.height * 0.92;
+
+  // Solve: cardHeight + (n-1) * (cardHeight - overlap) = availHeight
+  //   → overlap = cardHeight - (availHeight - cardHeight) / (n-1)
+  const visiblePerCard = (availHeight - cardHeight) / (maxStack - 1);
+  const neededOverlap  = cardHeight - visiblePerCard;
+
+  // Default overlap is ~72% of card height; only tighten if the stack is too tall
+  const defaultOverlap = cardHeight * 0.72;
+  if (neededOverlap <= defaultOverlap) {
+    document.documentElement.style.removeProperty('--card-overlap');
+    return;
   }
-  
-  // Update CSS variables for responsive scaling
-  const overlapPixels = Math.round(cardHeight * overlapPercent);
-  document.documentElement.style.setProperty("--card-overlap", `${overlapPixels}px`);
-  document.documentElement.style.setProperty("--card-overlap-percent", String(overlapPercent));
+
+  const clampedOverlap = Math.min(neededOverlap, cardHeight * 0.88);
+  document.documentElement.style.setProperty('--card-overlap', `${Math.round(clampedOverlap)}px`);
 }
 
 let resizeTimeout = null;
@@ -700,7 +701,7 @@ function render() {
       cardEl.dataset.label = cardFullLabel(card);
       cardEl.innerHTML = cardSvgMarkup(card, true);
       columnEl.appendChild(cardEl);
-      tryLoadExternalArt(cardEl, card, true);
+      applyCardArt(cardEl, card, true);
     });
 
     column.up.forEach((card, upIndex) => {
@@ -723,7 +724,7 @@ function render() {
       }
 
       columnEl.appendChild(cardEl);
-      tryLoadExternalArt(cardEl, card, false);
+      applyCardArt(cardEl, card, false);
     });
 
     boardEl.appendChild(columnEl);
@@ -797,6 +798,50 @@ function wirePointer() {
   boardEl.addEventListener("pointerup", onPointerUp);
 }
 
+function wireSettings() {
+  const settingsDialogEl   = document.getElementById('settingsDialog');
+  const settingsButtonEl   = document.getElementById('settingsButton');
+  const settingsThemeEl    = document.getElementById('settingsTheme');
+  const settingsFrontSetEl = document.getElementById('settingsFrontSet');
+  const settingsBackSetEl  = document.getElementById('settingsBackSet');
+  const settingsModeEl     = document.getElementById('settingsMode');
+
+  if (!settingsDialogEl || !settingsButtonEl) return;
+
+  settingsButtonEl.addEventListener('click', () => {
+    // Sync current values into the dialog before opening
+    settingsThemeEl.value    = themeSelectEl.value || 'classic';
+    settingsFrontSetEl.value = CARD_ASSET_SET || 'builtin';
+    settingsBackSetEl.value  = CARD_BACK_SET  || 'builtin';
+    settingsModeEl.value     = String(modeSelectEl.value);
+    settingsDialogEl.showModal();
+  });
+
+  settingsThemeEl.addEventListener('change', () => {
+    const theme = settingsThemeEl.value;
+    document.documentElement.dataset.theme = theme;
+    themeSelectEl.value = theme;
+    queueSave();
+  });
+
+  settingsFrontSetEl.addEventListener('change', () => {
+    CARD_ASSET_SET = settingsFrontSetEl.value === 'builtin' ? null : settingsFrontSetEl.value;
+    queueSave();
+    render();
+  });
+
+  settingsBackSetEl.addEventListener('change', () => {
+    CARD_BACK_SET = settingsBackSetEl.value || 'builtin';
+    queueSave();
+    render();
+  });
+
+  settingsModeEl.addEventListener('change', () => {
+    modeSelectEl.value = settingsModeEl.value;
+    startNewGame(randomSeed());
+  });
+}
+
 function wireResize() {
   // Initial optimization on page load and attach resize handler
   optimizeCardSizing();
@@ -823,6 +868,7 @@ async function bootstrap() {
   wirePointer();
   wireResize();
   bindKeyboard();
+  wireSettings();
   document.documentElement.dataset.theme = themeSelectEl.value;
 
   try {
