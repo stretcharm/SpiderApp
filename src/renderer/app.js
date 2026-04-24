@@ -654,8 +654,8 @@ function optimizeCardSizing() {
   const visiblePerCard = (availHeight - cardHeight) / (maxStack - 1);
   const neededOverlap  = cardHeight - visiblePerCard;
 
-  // Default overlap is ~72% of card height; only tighten if the stack is too tall
-  const defaultOverlap = cardHeight * 0.72;
+  // Default overlap is ~28px (25-30% of card height); only tighten if the stack is too tall
+  const defaultOverlap = cardHeight * 0.28;
   if (neededOverlap <= defaultOverlap) {
     document.documentElement.style.removeProperty('--card-overlap');
     return;
