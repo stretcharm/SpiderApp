@@ -11,6 +11,8 @@
     "lint": "eslint .",
     "test": "vitest run",
     "import-cards:hayeah": "node scripts/fetch-hayeah.js",
+    "import-cards:external-vectorcards": "node scripts/fetch-external-vectorcards.js",
+    "import-cards:htdebeer": "node scripts/fetch-htdebeer.js",
     "test:e2e": "playwright test --config playwright.e2e.config.js",
     "test:watch": "vitest",
     "package:dir": "electron-builder --win dir",

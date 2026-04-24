@@ -15,11 +15,9 @@ const redoButtonEl = document.getElementById("redoButton");
 const hintButtonEl = document.getElementById("hintButton");
 const helpButtonEl = document.getElementById("helpButton");
 
-// External card assets: set this to a folder name under `/assets/cards/` to enable
-// external SVG card art. Example: 'hayeah' expects files at
-// `/assets/cards/hayeah/svg-cards/<rank>_of_<suit>.svg` (e.g. ace_of_spades.svg).
-// Set to `null` to always use the built-in vector rendering.
-const CARD_ASSET_SET = 'hayeah';
+// Card asset set (can be changed at runtime by the chooser).
+// Supported values: 'builtin' (or null), 'hayeah', 'external-vectorcards', 'htdebeer'
+let CARD_ASSET_SET = 'hayeah';
 
 function rankToName(rank) {
   if (rank === 1) return 'ace';
@@ -39,27 +37,69 @@ function hayeahFilenameForCard(card) {
   return `${rankName}_of_${suitName}.svg`;
 }
 
+function externalVectorFilenameForCard(card) {
+  // external-vectorcards uses filenames like 'spades-ace.svg' and 'clubs-10.svg'
+  const suit = suitToName(card.suit); // 'spades', 'hearts', 'clubs', 'diamonds'
+  const rankName = rankToName(card.rank);
+  return `${suit}-${rankName}.svg`;
+}
+
+function htdebeerIdForCard(card) {
+  // htdebeer/svg-cards.svg exposes ids like 'spade_10', 'diamond_queen', 'club_1'
+  const suitMap = { S: 'spade', H: 'heart', C: 'club', D: 'diamond' };
+  const suit = suitMap[card.suit] || card.suit;
+  let rankPart;
+  if (card.rank === 1) rankPart = '1';
+  else if (card.rank === 11) rankPart = 'jack';
+  else if (card.rank === 12) rankPart = 'queen';
+  else if (card.rank === 13) rankPart = 'king';
+  else rankPart = String(card.rank);
+  return `${suit}_${rankPart}`;
+}
+
 // Try to replace the inline SVG with an external SVG/image from the selected set.
 function tryLoadExternalArt(cardEl, card, isFaceDown) {
-  if (!CARD_ASSET_SET) return;
-  if (isFaceDown) return; // currently keep built-in back design
+  if (!CARD_ASSET_SET || CARD_ASSET_SET === 'builtin') return;
+  if (isFaceDown) return; // keep built-in back design for now
+
   try {
-    const base = `/assets/cards/${CARD_ASSET_SET}/svg-cards`;
-    const filename = hayeahFilenameForCard(card);
-    const url = `${base}/${filename}`;
-    const img = new Image();
-    img.className = 'card-art';
-    img.alt = cardFullLabel(card);
-    img.onload = function () {
-      cardEl.innerHTML = '';
-      cardEl.appendChild(img);
-    };
-    img.onerror = function () {
-      // keep the built-in inline SVG if external asset isn't available
-    };
-    img.src = url;
+    if (CARD_ASSET_SET === 'hayeah') {
+      const base = `/assets/cards/hayeah/svg-cards`;
+      const filename = hayeahFilenameForCard(card);
+      const url = `${base}/${filename}`;
+      const img = new Image();
+      img.className = 'card-art';
+      img.alt = cardFullLabel(card);
+      img.onload = function () {
+        cardEl.innerHTML = '';
+        cardEl.appendChild(img);
+      };
+      img.onerror = function () {
+        // fallback to built-in
+      };
+      img.src = url;
+    } else if (CARD_ASSET_SET === 'external-vectorcards') {
+      const base = `/assets/cards/external-vectorcards/svg`;
+      const filename = externalVectorFilenameForCard(card);
+      const url = `${base}/${filename}`;
+      const img = new Image();
+      img.className = 'card-art';
+      img.alt = cardFullLabel(card);
+      img.onload = function () {
+        cardEl.innerHTML = '';
+        cardEl.appendChild(img);
+      };
+      img.onerror = function () {
+        // fallback to built-in
+      };
+      img.src = url;
+    } else if (CARD_ASSET_SET === 'htdebeer') {
+      const id = htdebeerIdForCard(card);
+      const svg = `<svg class="card-art" viewBox="0 0 169 244" preserveAspectRatio="none" aria-hidden="true"><use href="/assets/cards/htdebeer/svg-cards.svg#${id}"></use></svg>`;
+      cardEl.innerHTML = svg;
+    }
   } catch (err) {
-    // ignore failures and keep the inline SVG
+    // ignore and keep builtin
   }
 }
 
@@ -758,33 +798,45 @@ function wirePointer() {
 }
 
 function wireResize() {
-  // Initial optimization on page load
+  // Initial optimization on page load and attach resize handler
   optimizeCardSizing();
+  window.addEventListener('resize', handleWindowResize);
+}
+
+async function bootstrap() {
+  // Card set chooser hookup (if present in the DOM)
+  const cardSetSelectEl = document.getElementById('cardSetSelect');
+  if (cardSetSelectEl) {
+    cardSetSelectEl.value = CARD_ASSET_SET || 'builtin';
+    cardSetSelectEl.addEventListener('change', () => {
+      const v = cardSetSelectEl.value;
+      if (v === 'builtin' || v === 'none') {
+        CARD_ASSET_SET = null;
+      } else {
+        CARD_ASSET_SET = v;
+      }
+      render();
+    });
+  }
+
+  wireControls();
+  wirePointer();
   wireResize();
   bindKeyboard();
   document.documentElement.dataset.theme = themeSelectEl.value;
+
   try {
     const restored = await restoreFromPersistence();
     if (!restored) {
       startNewGame(randomSeed());
     } else {
-      document.documentElement.dataset.theme = themeSelectEl.value;
-      render();
-      optimizeCardSizing(); // Re-optimize after render);
-  document.documentElement.dataset.theme = themeSelectEl.value;
-  try {
-    const restored = await restoreFromPersistence();
-    if (!restored) {
-      startNewGame(randomSeed());
-    } else {
-      document.documentElement.dataset.theme = themeSelectEl.value;
       render();
     }
-  } catch {
+  } catch (e) {
     startNewGame(randomSeed());
   }
 
-  window.addEventListener("beforeunload", () => {
+  window.addEventListener('beforeunload', () => {
     if (window.spiderApi) {
       window.spiderApi.saveGame(buildSnapshot());
     }
