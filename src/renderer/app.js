@@ -62,6 +62,70 @@ function cardLabel(card) {
     12: "Q",
     13: "K"
   };
+  return rankMap[card.rank] || String(card.rank);
+}
+
+function cardSuitSymbol(card) {
+  const suitMap = {
+    S: "♠",
+    H: "♥",
+    C: "♣",
+    D: "♦"
+  };
+  return suitMap[card.suit];
+}
+
+function cardSuitColor(card) {
+  return card.suit === "H" || card.suit === "D" ? "#b11717" : "#121212";
+}
+
+function cardSvgMarkup(card, isFaceDown) {
+  if (isFaceDown) {
+    return `
+      <svg class="card-art" viewBox="0 0 180 250" preserveAspectRatio="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="backGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="var(--card-back-a)" />
+            <stop offset="100%" stop-color="var(--card-back-b)" />
+          </linearGradient>
+          <pattern id="cross" width="18" height="18" patternUnits="userSpaceOnUse">
+            <path d="M0 0 L18 18 M18 0 L0 18" stroke="rgba(255,255,255,0.22)" stroke-width="2" />
+          </pattern>
+        </defs>
+        <rect x="4" y="4" width="172" height="242" rx="14" fill="url(#backGrad)" />
+        <rect x="14" y="14" width="152" height="222" rx="10" fill="url(#cross)" />
+      </svg>
+    `;
+  }
+
+  const rank = cardLabel(card);
+  const suit = cardSuitSymbol(card);
+  const suitColor = cardSuitColor(card);
+
+  return `
+    <svg class="card-art" viewBox="0 0 180 250" preserveAspectRatio="none" aria-hidden="true">
+      <defs>
+        <linearGradient id="frontGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="var(--card-front-a)" />
+          <stop offset="100%" stop-color="var(--card-front-b)" />
+        </linearGradient>
+      </defs>
+      <rect x="4" y="4" width="172" height="242" rx="14" fill="url(#frontGrad)" />
+      <rect x="14" y="14" width="152" height="30" rx="8" fill="rgba(0,0,0,0.04)" />
+      <text x="26" y="35" font-size="24" font-family="'Trebuchet MS', 'Segoe UI', sans-serif" font-weight="700" fill="${suitColor}">${rank}${suit}</text>
+      <text x="90" y="145" text-anchor="middle" font-size="72" font-family="'Trebuchet MS', 'Segoe UI', sans-serif" fill="${suitColor}">${suit}</text>
+      <text x="154" y="222" text-anchor="end" font-size="24" font-family="'Trebuchet MS', 'Segoe UI', sans-serif" font-weight="700" fill="${suitColor}">${rank}${suit}</text>
+    </svg>
+  `;
+}
+
+function cardFullLabel(card) {
+  const rankMap = {
+    1: "A",
+    11: "J",
+    12: "Q",
+    13: "K"
+  };
   const suitMap = {
     S: "♠",
     H: "♥",
@@ -418,7 +482,10 @@ function render() {
       cardEl.dataset.face = "down";
       cardEl.dataset.column = String(columnIndex);
       cardEl.dataset.index = String(downIndex);
-      cardEl.textContent = cardLabel(card);
+      cardEl.dataset.rank = String(card.rank);
+      cardEl.dataset.suit = card.suit;
+      cardEl.dataset.label = cardFullLabel(card);
+      cardEl.innerHTML = cardSvgMarkup(card, true);
       columnEl.appendChild(cardEl);
     });
 
@@ -428,7 +495,10 @@ function render() {
       cardEl.dataset.face = "up";
       cardEl.dataset.column = String(columnIndex);
       cardEl.dataset.index = String(upIndex);
-      cardEl.textContent = cardLabel(card);
+      cardEl.dataset.rank = String(card.rank);
+      cardEl.dataset.suit = card.suit;
+      cardEl.dataset.label = cardFullLabel(card);
+      cardEl.innerHTML = cardSvgMarkup(card, false);
 
       if (
         selection &&

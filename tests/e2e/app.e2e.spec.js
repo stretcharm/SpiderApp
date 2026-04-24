@@ -21,21 +21,6 @@ async function getStatusMetrics(windowPage) {
 
 async function findLegalSingleCardMove(windowPage) {
   return windowPage.evaluate(() => {
-    const rankMap = {
-      A: 1,
-      J: 11,
-      Q: 12,
-      K: 13
-    };
-
-    function parseRank(text) {
-      const rankToken = text.trim().slice(0, -1);
-      if (rankMap[rankToken]) {
-        return rankMap[rankToken];
-      }
-      return Number(rankToken);
-    }
-
     const columns = Array.from(document.querySelectorAll(".column"));
     const topCards = columns.map((column) => {
       const upCards = Array.from(column.querySelectorAll(".card[data-face='up']"));
@@ -44,8 +29,7 @@ async function findLegalSingleCardMove(windowPage) {
       }
       const cardEl = upCards[upCards.length - 1];
       return {
-        text: cardEl.textContent,
-        rank: parseRank(cardEl.textContent)
+        rank: Number(cardEl.dataset.rank)
       };
     });
 
