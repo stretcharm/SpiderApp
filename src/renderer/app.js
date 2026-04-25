@@ -164,6 +164,7 @@ let progressionState = {
 };
 let completionRecorded = false;
 let saveTimeout = null;
+let stackingMode = 'compact';
 
 if (window.spiderProgression && window.spiderProgression.createDefaultProgression) {
   progressionState = window.spiderProgression.createDefaultProgression();
@@ -356,15 +357,34 @@ function describeHintMove(hint) {
   return `${prefix}move ${movingLabel} from column ${hint.sourceColumn + 1} ${destinationLabel}.`;
 }
 
+function getCardDimensions() {
+  const widthCss = getComputedStyle(document.documentElement).getPropertyValue('--card-display-width') || '';
+  let cardWidth = parseFloat(widthCss);
+  if (!cardWidth || Number.isNaN(cardWidth) || cardWidth <= 0) {
+    const sample = boardEl.querySelector('.column .card');
+    if (sample) {
+      cardWidth = sample.getBoundingClientRect().width;
+    } else {
+      cardWidth = 84; // sensible fallback
+    }
+  }
+  const cardHeight = cardWidth * (250 / 180);
+  return { cardWidth, cardHeight };
+}
+
 function createCompletedRunPreview(card) {
   const stackEl = document.createElement("div");
   stackEl.className = "run-slot-stack";
 
+  const { cardWidth, cardHeight } = getCardDimensions();
+  const verticalOffset = Math.round(cardHeight * 0.2); // 1/5 of card height
+  const horizontalOffset = Math.round(cardWidth * 0.07);
+
   for (let i = 0; i < 2; i += 1) {
     const backEl = document.createElement("div");
     backEl.className = "run-slot-back";
-    backEl.style.left = `${i * 6}px`;
-    backEl.style.top = `${i * 3}px`;
+    backEl.style.left = `${i * horizontalOffset}px`;
+    backEl.style.top = `${i * verticalOffset}px`;
     stackEl.appendChild(backEl);
   }
 
@@ -713,7 +733,8 @@ function buildSnapshot() {
     elapsedMs: elapsedMs(),
     theme: themeSelectEl.value,
     cardFrontSet: CARD_ASSET_SET || 'builtin',
-    cardBackSet: CARD_BACK_SET || 'builtin'
+    cardBackSet: CARD_BACK_SET || 'builtin',
+    stackingMode
   };
 }
 
@@ -773,6 +794,9 @@ async function restoreFromPersistence() {
   }
   if (savedGame.cardBackSet !== undefined) {
     CARD_BACK_SET = savedGame.cardBackSet || 'builtin';
+  }
+  if (savedGame.stackingMode !== undefined) {
+    stackingMode = savedGame.stackingMode || 'compact';
   }
   modeSelectEl.value = String(state.mode);
   setStatusDetail("");
@@ -991,25 +1015,27 @@ function optimizeCardSizing() {
   // clientHeight respects the flex-grown height after layout.
   const boardPad = 28; // 14px top + 14px bottom padding
   const availableHeight = boardEl.clientHeight - boardPad;
-
   // Maximum number of cards in any single column.
   const maxCards = Math.max(1, ...state.columns.map(col => col.down.length + col.up.length));
 
+  // If there's nothing to stack or no extra space, leave default sizing.
   if (maxCards <= 1 || availableHeight <= cardHeight) return;
 
-  // Solve for the overlap that makes the tallest column exactly fill the board:
-  //   availableHeight = cardHeight + (maxCards - 1) × (cardHeight - overlap)
-  //   => overlap = cardHeight − (availableHeight − cardHeight) / (maxCards − 1)
-  const idealVisible = (availableHeight - cardHeight) / (maxCards - 1);
+  // Determine visible portion between stacked cards based on the chosen mode.
+  let visible;
+  if (stackingMode === 'compact') {
+    // Compact: show 1/5 of card height.
+    visible = cardHeight * 0.2;
+  } else {
+    // Expanded: auto-fit the tallest column into the available height,
+    // clamped to a readable range (same rules as before).
+    const idealVisible = (availableHeight - cardHeight) / (maxCards - 1);
+    const minVisible = Math.max(22, cardHeight * 0.15);
+    const maxVisible = cardHeight * 0.55;
+    visible = Math.max(minVisible, Math.min(maxVisible, idealVisible));
+  }
 
-  // Clamp visible range:
-  //   • At least max(22px, 15 % of card height) so rank/suit labels are readable.
-  //   • At most 55 % of card height (no need to show most of each card).
-  const minVisible = Math.max(22, cardHeight * 0.15);
-  const maxVisible = cardHeight * 0.55;
-  const clampedVisible = Math.max(minVisible, Math.min(maxVisible, idealVisible));
-  const overlap = Math.round(cardHeight - clampedVisible);
-
+  const overlap = Math.round(cardHeight - visible);
   document.documentElement.style.setProperty('--card-overlap', `${Math.max(0, overlap)}px`);
 }
 
@@ -1278,6 +1304,7 @@ function wireSettings() {
   const settingsFrontSetEl = document.getElementById('settingsFrontSet');
   const settingsBackSetEl  = document.getElementById('settingsBackSet');
   const settingsModeEl     = document.getElementById('settingsMode');
+  const settingsStackingEl = document.getElementById('settingsStackingMode');
 
   if (!settingsDialogEl || !settingsButtonEl) return;
 
@@ -1287,6 +1314,7 @@ function wireSettings() {
     settingsFrontSetEl.value = CARD_ASSET_SET || 'builtin';
     settingsBackSetEl.value  = CARD_BACK_SET  || 'builtin';
     settingsModeEl.value     = String(modeSelectEl.value);
+    if (settingsStackingEl) settingsStackingEl.value = stackingMode || 'compact';
     settingsDialogEl.showModal();
   });
 
@@ -1313,6 +1341,13 @@ function wireSettings() {
     modeSelectEl.value = settingsModeEl.value;
     startNewGame(randomSeed());
   });
+  if (settingsStackingEl) {
+    settingsStackingEl.addEventListener('change', () => {
+      stackingMode = settingsStackingEl.value || 'compact';
+      queueSave();
+      render();
+    });
+  }
 }
 
 function wireResize() {
