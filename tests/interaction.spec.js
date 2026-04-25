@@ -1,6 +1,7 @@
 const {
   classifyPointerAction,
   resolveCycledMove,
+  resolveCycledHint,
   keyboardActionFromEvent
 } = require("../src/shared/interaction");
 
@@ -37,6 +38,28 @@ describe("interaction helpers", () => {
 
     expect(first.move.targetColumn).toBe(1);
     expect(second.move.targetColumn).toBe(3);
+  });
+
+  it("cycles ranked hint options across repeated hint requests", () => {
+    const rankedMoves = [
+      { sourceColumn: 0, startIndex: 0, targetColumn: 1, rankScore: 100 },
+      { sourceColumn: 4, startIndex: 2, targetColumn: 7, rankScore: 92 }
+    ];
+
+    const first = resolveCycledHint({
+      rankedMoves,
+      boardHash: "board-1",
+      priorCycle: null
+    });
+    const second = resolveCycledHint({
+      rankedMoves,
+      boardHash: "board-1",
+      priorCycle: first.cycle
+    });
+
+    expect(first.move.targetColumn).toBe(1);
+    expect(first.cycle.totalOptions).toBe(2);
+    expect(second.move.targetColumn).toBe(7);
   });
 
   it("maps keyboard shortcuts to canonical actions", () => {

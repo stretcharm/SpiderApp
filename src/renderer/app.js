@@ -1,5 +1,6 @@
 const boardEl = document.getElementById("board");
 const statusEl = document.getElementById("status");
+const statusDetailEl = document.getElementById("statusDetail");
 const stockPileEl = document.getElementById("stockPile");
 const stockStackEl = document.getElementById("stockStack");
 const stockCountEl = document.getElementById("stockCount");
@@ -13,6 +14,7 @@ const dealButtonEl = document.getElementById("dealButton");
 const undoButtonEl = document.getElementById("undoButton");
 const redoButtonEl = document.getElementById("redoButton");
 const hintButtonEl = document.getElementById("hintButton");
+const statsButtonEl = document.getElementById("statsButton");
 const helpButtonEl = document.getElementById("helpButton");
 
 // Asset configuration — changeable at runtime via the Settings dialog.
@@ -76,11 +78,19 @@ function applyCardArt(cardEl, card, isFaceDown) {
   if (isFaceDown) {
     const backUrl = getCardBackUrl();
     if (!backUrl) return;
-    const img = new Image();
+    const img = new window.Image();
+    img.decoding = 'async';
     img.className = 'card-art';
     img.alt = 'card back';
-    img.onload = () => { cardEl.innerHTML = ''; cardEl.appendChild(img); };
-    img.onerror = () => {};
+    img.onload = () => {
+      cardEl.classList.remove('pending-art');
+      cardEl.innerHTML = '';
+      cardEl.appendChild(img);
+    };
+    img.onerror = () => {
+      cardEl.classList.remove('pending-art');
+      cardEl.innerHTML = cardSvgMarkup(card, true);
+    };
     img.src = backUrl;
     return;
   }
@@ -103,20 +113,38 @@ function applyCardArt(cardEl, card, isFaceDown) {
   const url = getCardFrontUrl(card);
   if (!url) return;
 
-  const img = new Image();
+  const img = new window.Image();
+  img.decoding = 'async';
   img.className = 'card-art';
   img.alt = cardFullLabel(card);
-  img.onload = () => { cardEl.innerHTML = ''; cardEl.appendChild(img); };
-  img.onerror = () => {};
+  img.onload = () => {
+    cardEl.classList.remove('pending-art');
+    cardEl.innerHTML = '';
+    cardEl.appendChild(img);
+  };
+  img.onerror = () => {
+    cardEl.classList.remove('pending-art');
+    cardEl.innerHTML = cardSvgMarkup(card, false);
+  };
   img.src = url;
+}
+
+function shouldUseDeferredArt(isFaceDown) {
+  if (isFaceDown) {
+    return Boolean(getCardBackUrl());
+  }
+
+  return Boolean(CARD_ASSET_SET && CARD_ASSET_SET !== 'builtin' && CARD_ASSET_SET !== 'htdebeer');
 }
 
 let state = null;
 let activeSeed = "";
 let selection = null;
 let clickCycle = null;
+let hintCycle = null;
 let pointerContext = null;
 let dragState = null;
+let hintPreview = null;
 let historyPast = [];
 let historyFuture = [];
 let hintCount = 0;
@@ -156,6 +184,26 @@ function formatElapsed(totalMs) {
     .padStart(2, "0");
   const seconds = (totalSeconds % 60).toString().padStart(2, "0");
   return `${minutes}:${seconds}`;
+}
+
+function setStatusDetail(message = "") {
+  if (statusDetailEl) {
+    statusDetailEl.textContent = message;
+  }
+}
+
+function ensureStateShape(nextState) {
+  if (!Array.isArray(nextState.completedRunCards)) {
+    nextState.completedRunCards = [];
+  }
+  return nextState;
+}
+
+function clearTransientUiState() {
+  selection = null;
+  clickCycle = null;
+  hintCycle = null;
+  hintPreview = null;
 }
 
 function cardLabel(card) {
@@ -280,18 +328,232 @@ function cardFullLabel(card) {
   return `${rank}${suitMap[card.suit]}`;
 }
 
+function escapeHtml(value) {
+  return String(value)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+function describeHintMove(hint) {
+  const movingCards = state.columns[hint.sourceColumn]?.up.slice(hint.startIndex) || [];
+  const leadCard = movingCards[0];
+  const tailCard = movingCards[movingCards.length - 1];
+  const movingLabel = movingCards.length > 1
+    ? `${cardFullLabel(leadCard)} through ${cardFullLabel(tailCard)}`
+    : cardFullLabel(leadCard);
+  const destination = state.columns[hint.targetColumn];
+  const destinationTop = destination?.up[destination.up.length - 1] || null;
+  const destinationLabel = destinationTop
+    ? `onto ${cardFullLabel(destinationTop)} in column ${hint.targetColumn + 1}`
+    : `to empty column ${hint.targetColumn + 1}`;
+  const prefix = hint.totalOptions && hint.cycleIndex !== undefined
+    ? `Hint ${hint.cycleIndex + 1} of ${hint.totalOptions}: `
+    : "Hint: ";
+
+  return `${prefix}move ${movingLabel} from column ${hint.sourceColumn + 1} ${destinationLabel}.`;
+}
+
+function createCompletedRunPreview(card) {
+  const stackEl = document.createElement("div");
+  stackEl.className = "run-slot-stack";
+
+  for (let i = 0; i < 2; i += 1) {
+    const backEl = document.createElement("div");
+    backEl.className = "run-slot-back";
+    backEl.style.left = `${i * 6}px`;
+    backEl.style.top = `${i * 3}px`;
+    stackEl.appendChild(backEl);
+  }
+
+  const aceEl = document.createElement("div");
+  aceEl.className = "card run-slot-card";
+  aceEl.dataset.face = "up";
+  aceEl.dataset.rank = String(card.rank);
+  aceEl.dataset.suit = card.suit;
+  aceEl.dataset.label = cardFullLabel(card);
+  if (shouldUseDeferredArt(false)) {
+    aceEl.classList.add('pending-art');
+  } else {
+    aceEl.innerHTML = cardSvgMarkup(card, false);
+  }
+  stackEl.appendChild(aceEl);
+  applyCardArt(aceEl, card, false);
+
+  return stackEl;
+}
+
+function defaultModeStats() {
+  return {
+    completedGames: 0,
+    wins: 0,
+    losses: 0,
+    totalPoints: 0,
+    totalMoves: 0,
+    totalElapsedMs: 0,
+    highScores: {
+      bestPoints: [],
+      fastestTime: [],
+      leastMoves: []
+    }
+  };
+}
+
+function getModeStats(mode) {
+  return progressionState.byMode[mode] || defaultModeStats();
+}
+
+function formatModeLabel(mode) {
+  return `${mode} Suit${mode === 1 ? "" : "s"}`;
+}
+
+function formatPercent(value) {
+  return `${Math.round(value * 100)}%`;
+}
+
+function formatDateTime(timestamp) {
+  return new Date(timestamp).toLocaleString();
+}
+
+function formatScoreList(entries, formatter) {
+  if (!entries.length) {
+    return '<li><span class="stats-empty">No completed games yet.</span></li>';
+  }
+
+  return entries
+    .slice(0, 5)
+    .map((entry) => {
+      return `<li>${formatter(entry)}<span class="score-meta">Seed ${escapeHtml(entry.seed)} | ${escapeHtml(formatDateTime(entry.timestamp))}</span></li>`;
+    })
+    .join("");
+}
+
+function renderStatisticsDialog() {
+  const statsDialogBodyEl = document.getElementById("statsDialogBody");
+  if (!statsDialogBodyEl) {
+    return;
+  }
+
+  const activeMode = Number(modeSelectEl.value || state?.mode || 1);
+  const currentStats = getModeStats(activeMode);
+  const winRate = currentStats.completedGames === 0
+    ? "-"
+    : formatPercent(currentStats.wins / currentStats.completedGames);
+  const averagePoints = currentStats.completedGames === 0
+    ? "-"
+    : Math.round(currentStats.totalPoints / currentStats.completedGames).toLocaleString();
+  const averageMoves = currentStats.completedGames === 0
+    ? "-"
+    : Math.round(currentStats.totalMoves / currentStats.completedGames).toLocaleString();
+  const averageTime = currentStats.completedGames === 0
+    ? "-"
+    : formatElapsed(currentStats.totalElapsedMs / currentStats.completedGames);
+  const modeRows = [1, 2, 4]
+    .map((mode) => {
+      const modeStats = getModeStats(mode);
+      const modeWinRate = modeStats.completedGames === 0
+        ? "-"
+        : formatPercent(modeStats.wins / modeStats.completedGames);
+      return `
+        <tr>
+          <td>${formatModeLabel(mode)}</td>
+          <td>${modeStats.completedGames}</td>
+          <td>${modeStats.wins}</td>
+          <td>${modeStats.losses}</td>
+          <td>${modeWinRate}</td>
+        </tr>
+      `;
+    })
+    .join("");
+  const achievements = [
+    { unlocked: progressionState.achievements.wins10, label: "Win 10 total games" },
+    { unlocked: progressionState.achievements.wins100, label: "Win 100 total games" },
+    { unlocked: progressionState.achievements.elite95After20, label: "Stay above 95% wins after 20 games" }
+  ];
+
+  statsDialogBodyEl.innerHTML = `
+    <section class="stats-section">
+      <div class="stats-grid">
+        <div class="stats-card">
+          <h3>${formatModeLabel(activeMode)}</h3>
+          <p>${currentStats.completedGames}</p>
+          <span>Completed games</span>
+        </div>
+        <div class="stats-card">
+          <h3>Wins</h3>
+          <p>${currentStats.wins}</p>
+          <span>${winRate} win rate</span>
+        </div>
+        <div class="stats-card">
+          <h3>Average Score</h3>
+          <p>${averagePoints}</p>
+          <span>Across completed games</span>
+        </div>
+        <div class="stats-card">
+          <h3>Average Moves</h3>
+          <p>${averageMoves}</p>
+          <span>Average time ${averageTime}</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="stats-section">
+      <h3>High Scores</h3>
+      <div class="score-lists">
+        <section class="score-list">
+          <h4>Best Points</h4>
+          <ol>${formatScoreList(currentStats.highScores.bestPoints, (entry) => `${entry.points} points`)}</ol>
+        </section>
+        <section class="score-list">
+          <h4>Fastest Wins</h4>
+          <ol>${formatScoreList(currentStats.highScores.fastestTime, (entry) => formatElapsed(entry.elapsedMs))}</ol>
+        </section>
+        <section class="score-list">
+          <h4>Least Moves</h4>
+          <ol>${formatScoreList(currentStats.highScores.leastMoves, (entry) => `${entry.moves} moves`)}</ol>
+        </section>
+      </div>
+    </section>
+
+    <section class="stats-section">
+      <h3>All Modes</h3>
+      <table class="stats-mode-summary">
+        <thead>
+          <tr>
+            <th>Mode</th>
+            <th>Games</th>
+            <th>Wins</th>
+            <th>Losses</th>
+            <th>Win Rate</th>
+          </tr>
+        </thead>
+        <tbody>${modeRows}</tbody>
+      </table>
+    </section>
+
+    <section class="stats-section">
+      <h3>Achievements</h3>
+      <ul class="achievements-list">
+        ${achievements.map((achievement) => `<li>${achievement.unlocked ? "Unlocked" : "Locked"}: ${achievement.label}</li>`).join("")}
+      </ul>
+    </section>
+  `;
+}
+
 function startNewGame(seed) {
   const mode = Number(modeSelectEl.value);
   activeSeed = seed;
-  state = window.spiderEngine.createInitialState({ mode, seed: activeSeed });
-  selection = null;
-  clickCycle = null;
+  state = ensureStateShape(window.spiderEngine.createInitialState({ mode, seed: activeSeed }));
+  clearTransientUiState();
   historyPast = [];
   historyFuture = [];
   hintCount = 0;
   elapsedBaseMs = 0;
   elapsedStartedAtMs = Date.now();
   completionRecorded = false;
+  setStatusDetail("");
   queueSave();
   render();
 }
@@ -322,9 +584,9 @@ function applyMove(move) {
   historyPast.push(cloneState(state));
   historyFuture = [];
   const result = window.spiderEngine.applyCommand(state, move);
-  state = result.state;
-  selection = null;
-  clickCycle = null;
+  state = ensureStateShape(result.state);
+  clearTransientUiState();
+  setStatusDetail("");
   handleCompletion(previousStatus);
   queueSave();
   render();
@@ -332,45 +594,67 @@ function applyMove(move) {
 
 function undoMove() {
   if (historyPast.length === 0) {
-    statusEl.textContent = "No undo history.";
+    setStatusDetail("No undo history.");
     return;
   }
   historyFuture.push(cloneState(state));
-  state = historyPast.pop();
-  selection = null;
-  clickCycle = null;
+  state = ensureStateShape(historyPast.pop());
+  clearTransientUiState();
   completionRecorded = state.status !== "in_progress";
+  setStatusDetail("Undid the last move.");
   queueSave();
   render();
 }
 
 function redoMove() {
   if (historyFuture.length === 0) {
-    statusEl.textContent = "No redo history.";
+    setStatusDetail("No redo history.");
     return;
   }
   historyPast.push(cloneState(state));
-  state = historyFuture.pop();
-  selection = null;
-  clickCycle = null;
+  state = ensureStateShape(historyFuture.pop());
+  clearTransientUiState();
   completionRecorded = state.status !== "in_progress";
+  setStatusDetail("Redid the move.");
   queueSave();
   render();
 }
 
 function showHint() {
-  const hint = window.spiderEngine.getBestHint(state);
-  if (!hint) {
-    statusEl.textContent = "No legal hint available.";
+  const rankedMoves = window.spiderEngine.getRankedMoves(state);
+  const boardHash = getBoardHash();
+  const resolution = window.spiderInteraction.resolveCycledHint({
+    rankedMoves,
+    boardHash,
+    priorCycle: hintCycle
+  });
+
+  if (!resolution.move) {
+    setStatusDetail("No legal hint available.");
     return;
   }
+
+  hintCycle = resolution.cycle;
+  const hint = {
+    ...resolution.move,
+    cycleIndex: resolution.cycle.cycleIndex,
+    totalOptions: resolution.cycle.totalOptions
+  };
+
   selection = {
     sourceColumn: hint.sourceColumn,
     startIndex: hint.startIndex
   };
+  hintPreview = {
+    sourceColumn: hint.sourceColumn,
+    startIndex: hint.startIndex,
+    targetColumn: hint.targetColumn,
+    cycleIndex: hint.cycleIndex,
+    totalOptions: hint.totalOptions
+  };
   hintCount += 1;
   queueSave();
-  statusEl.textContent = `Hint: move column ${hint.sourceColumn + 1} to column ${hint.targetColumn + 1}.`;
+  setStatusDetail(describeHintMove(hint));
   render();
 }
 
@@ -407,6 +691,13 @@ function handleCompletion(previousStatus) {
   });
   completionRecorded = true;
   persistProgression();
+  renderStatisticsDialog();
+
+  if (state.status === "won") {
+    setStatusDetail("Game won. Your result has been added to the statistics.");
+  } else if (state.status === "lost") {
+    setStatusDetail("No more legal moves. This result has been added to the statistics.");
+  }
 }
 
 function buildSnapshot() {
@@ -463,9 +754,11 @@ async function restoreFromPersistence() {
   }
 
   state = savedGame.state;
+  ensureStateShape(state);
   activeSeed = savedGame.activeSeed;
   selection = savedGame.selection;
   clickCycle = savedGame.clickCycle;
+  hintPreview = null;
   historyPast = savedGame.historyPast || [];
   historyFuture = savedGame.historyFuture || [];
   hintCount = savedGame.hintCount || 0;
@@ -482,6 +775,7 @@ async function restoreFromPersistence() {
     CARD_BACK_SET = savedGame.cardBackSet || 'builtin';
   }
   modeSelectEl.value = String(state.mode);
+  setStatusDetail("");
   return true;
 }
 
@@ -496,7 +790,7 @@ function clickToMove(sourceColumn, startIndex) {
   });
 
   if (!resolution.move) {
-    statusEl.textContent = "No legal destination for selected run.";
+    setStatusDetail("No legal destination for the selected run.");
     return;
   }
   clickCycle = resolution.cycle;
@@ -509,15 +803,31 @@ function onCardActivate(column, index) {
     return;
   }
 
-  if (
-    selection &&
-    selection.sourceColumn === source.sourceColumn &&
-    selection.startIndex === source.startIndex
-  ) {
-    clickToMove(source.sourceColumn, source.startIndex);
-    return;
+  // Reset hint cycling when user changes focus
+  hintCycle = null;
+
+  // If a run is already selected, treat this click as a potential destination.
+  if (selection) {
+    // If user clicked the same run again, use existing click-to-move behavior (cycle destinations)
+    if (
+      selection.sourceColumn === source.sourceColumn &&
+      selection.startIndex === source.startIndex
+    ) {
+      clickToMove(source.sourceColumn, source.startIndex);
+      return;
+    }
+
+    // Otherwise, check whether the clicked column is a legal target for the previously-selected run
+    const legal = legalMovesForSource(selection.sourceColumn, selection.startIndex);
+    const moveToClicked = legal.find((m) => m.targetColumn === source.sourceColumn);
+    if (moveToClicked) {
+      applyMove(moveToClicked);
+      return;
+    }
   }
 
+  // No active selection or not a legal destination: select the clicked run
+  hintPreview = null;
   selection = source;
   render();
 }
@@ -593,7 +903,7 @@ function onPointerUp(event) {
       try {
         applyMove(move);
       } catch {
-        statusEl.textContent = "Illegal drag target.";
+        setStatusDetail("Illegal drag target.");
       }
     }
     return;
@@ -630,7 +940,7 @@ function bindKeyboard() {
       try {
         applyMove({ type: "DEAL_STOCK" });
       } catch {
-        statusEl.textContent = "Cannot deal stock right now.";
+        setStatusDetail("Cannot deal stock right now.");
       }
     } else if (action === "hint") {
       showHint();
@@ -696,9 +1006,9 @@ let resizeTimeout = null;
 
 function handleWindowResize() {
   if (resizeTimeout) {
-    clearTimeout(resizeTimeout);
+    window.clearTimeout(resizeTimeout);
   }
-  resizeTimeout = setTimeout(optimizeCardSizing, 150);
+  resizeTimeout = window.setTimeout(optimizeCardSizing, 150);
 }
 
 
@@ -712,6 +1022,7 @@ function render() {
     const columnEl = document.createElement("div");
     columnEl.className = "column";
     columnEl.dataset.column = String(columnIndex);
+    
 
     column.down.forEach((card, downIndex) => {
       const cardEl = document.createElement("div");
@@ -722,7 +1033,11 @@ function render() {
       cardEl.dataset.rank = String(card.rank);
       cardEl.dataset.suit = card.suit;
       cardEl.dataset.label = cardFullLabel(card);
-      cardEl.innerHTML = cardSvgMarkup(card, true);
+      if (shouldUseDeferredArt(true)) {
+        cardEl.classList.add('pending-art');
+      } else {
+        cardEl.innerHTML = cardSvgMarkup(card, true);
+      }
       columnEl.appendChild(cardEl);
       applyCardArt(cardEl, card, true);
     });
@@ -736,7 +1051,11 @@ function render() {
       cardEl.dataset.rank = String(card.rank);
       cardEl.dataset.suit = card.suit;
       cardEl.dataset.label = cardFullLabel(card);
-      cardEl.innerHTML = cardSvgMarkup(card, false);
+      if (shouldUseDeferredArt(false)) {
+        cardEl.classList.add('pending-art');
+      } else {
+        cardEl.innerHTML = cardSvgMarkup(card, false);
+      }
 
       if (
         selection &&
@@ -746,9 +1065,28 @@ function render() {
         cardEl.classList.add("selected");
       }
 
+      if (
+        hintPreview &&
+        hintPreview.sourceColumn === columnIndex &&
+        upIndex >= hintPreview.startIndex
+      ) {
+        cardEl.classList.add("hint-source");
+      }
+
       columnEl.appendChild(cardEl);
       applyCardArt(cardEl, card, false);
     });
+
+    // If this column is the hint target, highlight its top-most card (or the column if empty)
+    if (hintPreview && hintPreview.targetColumn === columnIndex) {
+      const allCards = columnEl.querySelectorAll('.card');
+      const topCardEl = allCards.length ? allCards[allCards.length - 1] : null;
+      if (topCardEl) {
+        topCardEl.classList.add('hint-target');
+      } else {
+        columnEl.classList.add('hint-target-empty');
+      }
+    }
 
     boardEl.appendChild(columnEl);
   });
@@ -756,7 +1094,7 @@ function render() {
   statusEl.textContent = `Seed: ${activeSeed} | Mode: ${state.mode} | Score: ${state.score} | Moves: ${state.moves} | Time: ${formatElapsed(elapsedMs())} | Runs: ${state.completedRuns} | Status: ${state.status}`;
 
   // Compute sizing after the browser has laid out the new DOM.
-  requestAnimationFrame(optimizeCardSizing);
+  window.requestAnimationFrame(optimizeCardSizing);
 }
 
 function renderTopLane() {
@@ -773,10 +1111,16 @@ function renderTopLane() {
   stockCountEl.textContent = `${dealCount} deal${dealCount === 1 ? "" : "s"} left`;
 
   completeRunSlotsEl.innerHTML = "";
+  const completedRunCards = state.completedRunCards || [];
   for (let i = 0; i < 8; i += 1) {
     const slot = document.createElement("div");
     slot.className = "run-slot";
-    if (i < state.completedRuns) {
+    const completedCard = completedRunCards[i];
+    if (completedCard) {
+      slot.classList.add("complete");
+      slot.setAttribute("aria-label", `Completed run ${i + 1}: ${cardFullLabel(completedCard)}`);
+      slot.appendChild(createCompletedRunPreview(completedCard));
+    } else if (i < state.completedRuns) {
       slot.classList.add("complete");
       slot.textContent = "K-A";
     }
@@ -797,17 +1141,25 @@ function wireControls() {
     try {
       applyMove({ type: "DEAL_STOCK" });
     } catch {
-      statusEl.textContent = "Cannot deal stock right now.";
+      setStatusDetail("Cannot deal stock right now.");
     }
   });
   undoButtonEl.addEventListener("click", undoMove);
   redoButtonEl.addEventListener("click", redoMove);
   hintButtonEl.addEventListener("click", showHint);
+  statsButtonEl?.addEventListener("click", () => {
+    const statsDialogEl = document.getElementById("statsDialog");
+    if (!statsDialogEl) {
+      return;
+    }
+    renderStatisticsDialog();
+    statsDialogEl.showModal();
+  });
   stockPileEl.addEventListener("click", () => {
     try {
       applyMove({ type: "DEAL_STOCK" });
     } catch {
-      statusEl.textContent = "Cannot deal stock right now.";
+      setStatusDetail("Cannot deal stock right now.");
     }
   });
   helpButtonEl.addEventListener("click", () => {
@@ -824,7 +1176,11 @@ function createDragGhost(sourceColumn, startIndex) {
     const cardEl = document.createElement('div');
     cardEl.className = 'card';
     cardEl.dataset.face = 'up';
-    cardEl.innerHTML = cardSvgMarkup(card, false);
+    if (shouldUseDeferredArt(false)) {
+      cardEl.classList.add('pending-art');
+    } else {
+      cardEl.innerHTML = cardSvgMarkup(card, false);
+    }
     ghost.appendChild(cardEl);
     applyCardArt(cardEl, card, false);
   });
@@ -976,7 +1332,7 @@ async function bootstrap() {
     } else {
       render();
     }
-  } catch (e) {
+  } catch {
     startNewGame(randomSeed());
   }
 

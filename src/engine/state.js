@@ -39,6 +39,7 @@ function createInitialState({ mode, seed }) {
     columns,
     stockDeals,
     completedRuns: 0,
+    completedRunCards: [],
     score: 500,
     moves: 0,
     status: "in_progress",
@@ -54,8 +55,11 @@ function autoRemoveCompletedRuns(state) {
     const column = state.columns[columnIndex];
     let start = findCompletedRunStart(column);
     while (start !== -1) {
+      const completedRun = column.up.slice(start, start + 13);
       column.up.splice(start, 13);
       state.completedRuns += 1;
+      state.completedRunCards = state.completedRunCards || [];
+      state.completedRunCards.push(completedRun[completedRun.length - 1]);
       state.score += 100;
       if (column.up.length === 0 && column.down.length > 0) {
         column.up.push(column.down.pop());

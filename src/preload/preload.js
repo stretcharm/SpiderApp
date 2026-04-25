@@ -33,5 +33,6 @@ contextBridge.exposeInMainWorld("spiderProgression", {
 contextBridge.exposeInMainWorld("spiderInteraction", {
   classifyPointerAction: interaction.classifyPointerAction,
   resolveCycledMove: interaction.resolveCycledMove,
+  resolveCycledHint: interaction.resolveCycledHint,
   keyboardActionFromEvent: interaction.keyboardActionFromEvent
 });

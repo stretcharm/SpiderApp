@@ -17,6 +17,7 @@ function blankState() {
     columns: Array.from({ length: 10 }, () => ({ down: [], up: [] })),
     stockDeals: [],
     completedRuns: 0,
+    completedRunCards: [],
     score: 500,
     moves: 0,
     status: "in_progress",
@@ -120,6 +121,7 @@ describe("engine rules", () => {
 
     expect(next.columns[0].up).toHaveLength(0);
     expect(next.completedRuns).toBe(1);
+    expect(next.completedRunCards).toEqual([card("a", "S", 1)]);
     expect(next.score).toBe(599);
   });
 });

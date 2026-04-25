@@ -34,6 +34,26 @@ function resolveCycledMove({ rankedMoves, sourceColumn, startIndex, boardHash, p
   };
 }
 
+function resolveCycledHint({ rankedMoves, boardHash, priorCycle }) {
+  if (!rankedMoves || rankedMoves.length === 0) {
+    return { move: null, cycle: null };
+  }
+
+  let cycleIndex = 0;
+  if (priorCycle && priorCycle.boardHash === boardHash) {
+    cycleIndex = (priorCycle.cycleIndex + 1) % rankedMoves.length;
+  }
+
+  return {
+    move: rankedMoves[cycleIndex],
+    cycle: {
+      boardHash,
+      cycleIndex,
+      totalOptions: rankedMoves.length
+    }
+  };
+}
+
 function keyboardActionFromEvent({ key, ctrlKey, metaKey }) {
   const normalized = String(key || "").toLowerCase();
   if ((ctrlKey || metaKey) && normalized === "z") {
@@ -60,5 +80,6 @@ function keyboardActionFromEvent({ key, ctrlKey, metaKey }) {
 module.exports = {
   classifyPointerAction,
   resolveCycledMove,
+  resolveCycledHint,
   keyboardActionFromEvent
 };
