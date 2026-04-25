@@ -15,7 +15,11 @@
   --card-aspect-ratio: calc(180 / 250);
   /* --card-overlap is computed dynamically by JS; this proportional fallback
      shows ~25 % of the card height until JS overrides it on first render. */
-  --card-overlap: calc(var(--card-min-width) * 1.04);
+    --card-overlap: calc(var(--card-min-width) * 1.04);
+    /* Separate variables for face-up and face-down stacking. JS will
+      overwrite these on first render; fallbacks keep sensible spacing. */
+    --card-overlap-up: var(--card-overlap);
+    --card-overlap-down: calc(var(--card-overlap-up) / 2);
   --stock-width: 92px;
   --complete-columns: 8;
 }
@@ -302,7 +306,23 @@ body.celebrate::before {
 }
 
 .card + .card {
-  margin-top: calc(var(--card-overlap) * -1);
+  margin-top: calc(var(--card-overlap-up) * -1);
+}
+
+.card[data-face="down"] + .card[data-face="down"] {
+  margin-top: calc(var(--card-overlap-down) * -1);
+}
+/* When a face-down card is followed by a face-up card, align the first
+   face-up card to use the face-down overlap so stacks look consistent. */
+.card[data-face="down"] + .card[data-face="up"] {
+  margin-top: calc(var(--card-overlap-down) * -1);
+}
+/* Also handle the case where a .card-run (hint run) follows a face-down card */
+.card[data-face="down"] + .card-run {
+  margin-top: calc(var(--card-overlap-down) * -1);
+}
+.card[data-face="down"] + .card-run.hint-source-set:not(:first-child) {
+  margin-top: calc(var(--card-overlap-down) * -1);
 }
 
 .card.selected {
@@ -326,7 +346,7 @@ body.celebrate::before {
 }
 
 .card-run.hint-source-set:not(:first-child) {
-  margin-top: calc(var(--card-overlap) * -1);
+  margin-top: calc(var(--card-overlap-up) * -1);
 }
 
 .card-run.hint-source-set::before {

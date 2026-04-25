@@ -1022,21 +1022,30 @@ function optimizeCardSizing() {
   if (maxCards <= 1 || availableHeight <= cardHeight) return;
 
   // Determine visible portion between stacked cards based on the chosen mode.
-  let visible;
+  let visibleUp;
   if (stackingMode === 'compact') {
-    // Compact: show 1/5 of card height.
-    visible = cardHeight * 0.2;
+    // Compact: show 1/5 of card height for face-up cards.
+    visibleUp = cardHeight * 0.2;
   } else {
     // Expanded: auto-fit the tallest column into the available height,
     // clamped to a readable range (same rules as before).
     const idealVisible = (availableHeight - cardHeight) / (maxCards - 1);
     const minVisible = Math.max(22, cardHeight * 0.15);
     const maxVisible = cardHeight * 0.55;
-    visible = Math.max(minVisible, Math.min(maxVisible, idealVisible));
+    visibleUp = Math.max(minVisible, Math.min(maxVisible, idealVisible));
   }
 
-  const overlap = Math.round(cardHeight - visible);
-  document.documentElement.style.setProperty('--card-overlap', `${Math.max(0, overlap)}px`);
+  // Overlap for face-up cards (used for visible spacing between up cards)
+  const overlapUp = Math.round(cardHeight - visibleUp);
+  document.documentElement.style.setProperty('--card-overlap-up', `${Math.max(0, overlapUp)}px`);
+
+  // Face-down stacks should use twice the face-up overlap (per request),
+  // but clamp so at least a few pixels remain visible.
+  const desiredOverlapDown = overlapUp * 2;
+  const minVisibleDown = 6; // pixels visible at minimum for face-down stacks
+  const maxAllowedOverlapDown = Math.max(0, Math.round(cardHeight - minVisibleDown));
+  const overlapDown = Math.min(Math.max(0, Math.round(desiredOverlapDown)), maxAllowedOverlapDown);
+  document.documentElement.style.setProperty('--card-overlap-down', `${overlapDown}px`);
 }
 
 let resizeTimeout = null;
