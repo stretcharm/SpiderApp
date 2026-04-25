@@ -1042,7 +1042,19 @@ function render() {
       applyCardArt(cardEl, card, true);
     });
 
+    let hintRunEl = null;
+
     column.up.forEach((card, upIndex) => {
+      if (
+        hintPreview &&
+        hintPreview.sourceColumn === columnIndex &&
+        upIndex === hintPreview.startIndex
+      ) {
+        hintRunEl = document.createElement("div");
+        hintRunEl.className = "card-run hint-source-set";
+        columnEl.appendChild(hintRunEl);
+      }
+
       const cardEl = document.createElement("div");
       cardEl.className = "card";
       cardEl.dataset.face = "up";
@@ -1065,15 +1077,11 @@ function render() {
         cardEl.classList.add("selected");
       }
 
-      if (
-        hintPreview &&
-        hintPreview.sourceColumn === columnIndex &&
-        upIndex >= hintPreview.startIndex
-      ) {
-        cardEl.classList.add("hint-source");
+      if (hintRunEl) {
+        hintRunEl.appendChild(cardEl);
+      } else {
+        columnEl.appendChild(cardEl);
       }
-
-      columnEl.appendChild(cardEl);
       applyCardArt(cardEl, card, false);
     });
 
