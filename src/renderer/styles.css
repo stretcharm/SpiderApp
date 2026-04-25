@@ -210,6 +210,14 @@ body {
   background: linear-gradient(180deg, rgba(255, 249, 201, 0.35), rgba(255, 228, 143, 0.15));
 }
 
+.run-slot.receiving-complete {
+  box-shadow: 0 0 0 3px rgba(255, 232, 138, 0.45), 0 10px 24px rgba(255, 220, 130, 0.28);
+}
+
+.run-slot.run-slot-landed {
+  animation: runSlotLand 340ms cubic-bezier(0.18, 0.88, 0.3, 1);
+}
+
 .run-slot-stack {
   position: relative;
   width: 100%;
@@ -227,6 +235,23 @@ body {
 .run-slot-card {
   position: absolute;
   inset: 0;
+}
+
+.run-slot-card.run-slot-incoming {
+  opacity: 0.18;
+  transform: scale(0.93);
+}
+
+@keyframes runSlotLand {
+  0% {
+    transform: scale(0.94);
+  }
+  65% {
+    transform: scale(1.04);
+  }
+  100% {
+    transform: scale(1);
+  }
 }
 
 body.celebrate::before {
@@ -272,6 +297,20 @@ body.celebrate::before {
   overflow: hidden;
   box-shadow: 0 3px 10px rgba(0, 0, 0, 0.28);
   flex-shrink: 0;
+}
+
+.card.motion-animating {
+  animation: none !important;
+  z-index: 20;
+}
+
+.card.dealt-card {
+  box-shadow: 0 0 0 3px rgba(255, 235, 160, 0.35), 0 8px 24px rgba(0, 0, 0, 0.4);
+}
+
+.completion-flyer {
+  animation: none !important;
+  filter: drop-shadow(0 12px 28px rgba(0, 0, 0, 0.55));
 }
 
 .card.pending-art {

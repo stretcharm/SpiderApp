@@ -165,6 +165,7 @@ let progressionState = {
 let completionRecorded = false;
 let saveTimeout = null;
 let stackingMode = 'compact';
+let pendingAnimationPlan = null;
 
 if (window.spiderProgression && window.spiderProgression.createDefaultProgression) {
   progressionState = window.spiderProgression.createDefaultProgression();
@@ -372,6 +373,227 @@ function getCardDimensions() {
   return { cardWidth, cardHeight };
 }
 
+function isReducedMotionPreferred() {
+  return window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+function captureCardRects() {
+  const rects = new Map();
+  const cards = boardEl.querySelectorAll(".card[data-card-id]");
+  cards.forEach((cardEl) => {
+    const cardId = cardEl.dataset.cardId;
+    if (cardId) {
+      rects.set(cardId, cardEl.getBoundingClientRect());
+    }
+  });
+  return rects;
+}
+
+function findAddedCompletedRuns(prevState, nextState) {
+  const previous = prevState.completedRunCards || [];
+  const next = nextState.completedRunCards || [];
+  const seen = new Set(previous.map((card) => card.id));
+  const added = [];
+  for (let i = 0; i < next.length; i += 1) {
+    const card = next[i];
+    if (card && !seen.has(card.id)) {
+      added.push({ card, slotIndex: i });
+      seen.add(card.id);
+    }
+  }
+  return added;
+}
+
+function buildAnimationPlan(move, prevState, nextState, beforeCardRects) {
+  if (isReducedMotionPreferred()) {
+    return null;
+  }
+
+  const moveAnimations = [];
+  const completionAnimations = [];
+
+  if (move.type === "MOVE") {
+    const movingCards = prevState.columns[move.sourceColumn]?.up.slice(move.startIndex) || [];
+    movingCards.forEach((card, index) => {
+      const fromRect = beforeCardRects.get(card.id);
+      if (fromRect) {
+        moveAnimations.push({
+          cardId: card.id,
+          fromRect,
+          delayMs: index * 16,
+          durationMs: 260
+        });
+      }
+    });
+  }
+
+  if (move.type === "DEAL_STOCK") {
+    const stockRect = stockStackEl.getBoundingClientRect();
+    for (let columnIndex = 0; columnIndex < nextState.columns.length; columnIndex += 1) {
+      const prevUp = prevState.columns[columnIndex]?.up || [];
+      const nextUp = nextState.columns[columnIndex]?.up || [];
+      const prevIds = new Set(prevUp.map((card) => card.id));
+      const addedCard = nextUp.find((card) => !prevIds.has(card.id));
+      if (addedCard) {
+        moveAnimations.push({
+          cardId: addedCard.id,
+          fromRect: stockRect,
+          delayMs: columnIndex * 22,
+          durationMs: 300,
+          className: "dealt-card"
+        });
+      }
+    }
+  }
+
+  const addedCompletedRuns = findAddedCompletedRuns(prevState, nextState);
+  addedCompletedRuns.forEach(({ card, slotIndex }, index) => {
+    const fromRect = beforeCardRects.get(card.id);
+    if (fromRect) {
+      completionAnimations.push({
+        card,
+        slotIndex,
+        fromRect,
+        delayMs: 170 + index * 90,
+        durationMs: 360
+      });
+    }
+  });
+
+  if (moveAnimations.length === 0 && completionAnimations.length === 0) {
+    return null;
+  }
+
+  return {
+    moveAnimations,
+    completionAnimations
+  };
+}
+
+function animateElementFromRect(element, fromRect, options = {}) {
+  if (!element || !fromRect) {
+    return;
+  }
+
+  const delayMs = options.delayMs || 0;
+  const durationMs = options.durationMs || 260;
+  const easing = options.easing || "cubic-bezier(0.2, 0.75, 0.2, 1)";
+  const toRect = element.getBoundingClientRect();
+  const dx = fromRect.left - toRect.left;
+  const dy = fromRect.top - toRect.top;
+  const sx = fromRect.width > 0 ? fromRect.width / Math.max(toRect.width, 1) : 1;
+  const sy = fromRect.height > 0 ? fromRect.height / Math.max(toRect.height, 1) : 1;
+
+  if (Math.abs(dx) < 1 && Math.abs(dy) < 1) {
+    return;
+  }
+
+  element.classList.add("motion-animating");
+  if (options.className) {
+    element.classList.add(options.className);
+  }
+  element.style.transition = "none";
+  element.style.transformOrigin = "top left";
+  element.style.willChange = "transform, opacity";
+  element.style.transform = `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`;
+
+  window.requestAnimationFrame(() => {
+    element.style.transition = `transform ${durationMs}ms ${easing} ${delayMs}ms, opacity ${durationMs}ms ease ${delayMs}ms`;
+    element.style.transform = "translate(0, 0) scale(1, 1)";
+  });
+
+  window.setTimeout(() => {
+    element.classList.remove("motion-animating");
+    if (options.className) {
+      element.classList.remove(options.className);
+    }
+    element.style.transition = "";
+    element.style.transform = "";
+    element.style.transformOrigin = "";
+    element.style.willChange = "";
+  }, durationMs + delayMs + 60);
+}
+
+function animateCompletionToSlot(completionAnimation) {
+  const { card, slotIndex, fromRect, delayMs, durationMs } = completionAnimation;
+  const slotEl = completeRunSlotsEl.querySelector(`.run-slot[data-slot-index="${slotIndex}"]`);
+  const targetCardEl = slotEl?.querySelector(`.run-slot-card[data-card-id="${card.id}"]`);
+  if (!slotEl || !targetCardEl || !fromRect) {
+    return;
+  }
+
+  const toRect = targetCardEl.getBoundingClientRect();
+  const flyer = document.createElement("div");
+  flyer.className = "card completion-flyer";
+  flyer.dataset.face = "up";
+  flyer.dataset.rank = String(card.rank);
+  flyer.dataset.suit = card.suit;
+  if (shouldUseDeferredArt(false)) {
+    flyer.classList.add("pending-art");
+  } else {
+    flyer.innerHTML = cardSvgMarkup(card, false);
+  }
+  applyCardArt(flyer, card, false);
+
+  flyer.style.position = "fixed";
+  flyer.style.left = `${fromRect.left}px`;
+  flyer.style.top = `${fromRect.top}px`;
+  flyer.style.width = `${fromRect.width}px`;
+  flyer.style.height = `${fromRect.height}px`;
+  flyer.style.zIndex = "1200";
+  flyer.style.pointerEvents = "none";
+  flyer.style.margin = "0";
+  flyer.style.transformOrigin = "top left";
+  flyer.style.willChange = "transform, opacity";
+
+  const dx = toRect.left - fromRect.left;
+  const dy = toRect.top - fromRect.top;
+  const sx = fromRect.width > 0 ? toRect.width / fromRect.width : 1;
+  const sy = fromRect.height > 0 ? toRect.height / fromRect.height : 1;
+
+  targetCardEl.classList.add("run-slot-incoming");
+  slotEl.classList.add("receiving-complete");
+  document.body.appendChild(flyer);
+
+  window.requestAnimationFrame(() => {
+    flyer.style.transition = `transform ${durationMs}ms cubic-bezier(0.18, 0.88, 0.2, 1) ${delayMs}ms, opacity ${durationMs}ms ease ${delayMs}ms`;
+    flyer.style.transform = `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`;
+    flyer.style.opacity = "0.2";
+  });
+
+  window.setTimeout(() => {
+    flyer.remove();
+    targetCardEl.classList.remove("run-slot-incoming");
+    slotEl.classList.remove("receiving-complete");
+    slotEl.classList.add("run-slot-landed");
+    window.setTimeout(() => slotEl.classList.remove("run-slot-landed"), 380);
+  }, durationMs + delayMs + 60);
+}
+
+function playPendingAnimations() {
+  const plan = pendingAnimationPlan;
+  pendingAnimationPlan = null;
+  if (!plan || isReducedMotionPreferred()) {
+    return;
+  }
+
+  plan.moveAnimations.forEach((item) => {
+    const cardEl = boardEl.querySelector(`.card[data-card-id="${item.cardId}"]`);
+    if (!cardEl) {
+      return;
+    }
+    animateElementFromRect(cardEl, item.fromRect, {
+      delayMs: item.delayMs,
+      durationMs: item.durationMs,
+      className: item.className
+    });
+  });
+
+  plan.completionAnimations.forEach((item) => {
+    animateCompletionToSlot(item);
+  });
+}
+
 function createCompletedRunPreview(card) {
   const stackEl = document.createElement("div");
   stackEl.className = "run-slot-stack";
@@ -391,6 +613,7 @@ function createCompletedRunPreview(card) {
   const aceEl = document.createElement("div");
   aceEl.className = "card run-slot-card";
   aceEl.dataset.face = "up";
+  aceEl.dataset.cardId = card.id;
   aceEl.dataset.rank = String(card.rank);
   aceEl.dataset.suit = card.suit;
   aceEl.dataset.label = cardFullLabel(card);
@@ -601,10 +824,13 @@ function legalMovesForSource(sourceColumn, startIndex) {
 
 function applyMove(move) {
   const previousStatus = state.status;
+  const previousState = cloneState(state);
+  const beforeCardRects = captureCardRects();
   historyPast.push(cloneState(state));
   historyFuture = [];
   const result = window.spiderEngine.applyCommand(state, move);
   state = ensureStateShape(result.state);
+  pendingAnimationPlan = buildAnimationPlan(move, previousState, state, beforeCardRects);
   clearTransientUiState();
   setStatusDetail("");
   handleCompletion(previousStatus);
@@ -621,6 +847,7 @@ function undoMove() {
   state = ensureStateShape(historyPast.pop());
   clearTransientUiState();
   completionRecorded = state.status !== "in_progress";
+  pendingAnimationPlan = null;
   setStatusDetail("Undid the last move.");
   queueSave();
   render();
@@ -635,6 +862,7 @@ function redoMove() {
   state = ensureStateShape(historyFuture.pop());
   clearTransientUiState();
   completionRecorded = state.status !== "in_progress";
+  pendingAnimationPlan = null;
   setStatusDetail("Redid the move.");
   queueSave();
   render();
@@ -1076,6 +1304,7 @@ function render() {
       cardEl.dataset.face = "down";
       cardEl.dataset.column = String(columnIndex);
       cardEl.dataset.index = String(downIndex);
+      cardEl.dataset.cardId = card.id;
       cardEl.dataset.rank = String(card.rank);
       cardEl.dataset.suit = card.suit;
       cardEl.dataset.label = cardFullLabel(card);
@@ -1106,6 +1335,7 @@ function render() {
       cardEl.dataset.face = "up";
       cardEl.dataset.column = String(columnIndex);
       cardEl.dataset.index = String(upIndex);
+      cardEl.dataset.cardId = card.id;
       cardEl.dataset.rank = String(card.rank);
       cardEl.dataset.suit = card.suit;
       cardEl.dataset.label = cardFullLabel(card);
@@ -1149,6 +1379,7 @@ function render() {
 
   // Compute sizing after the browser has laid out the new DOM.
   window.requestAnimationFrame(optimizeCardSizing);
+  window.requestAnimationFrame(playPendingAnimations);
 }
 
 function renderTopLane() {
@@ -1169,6 +1400,7 @@ function renderTopLane() {
   for (let i = 0; i < 8; i += 1) {
     const slot = document.createElement("div");
     slot.className = "run-slot";
+    slot.dataset.slotIndex = String(i);
     const completedCard = completedRunCards[i];
     if (completedCard) {
       slot.classList.add("complete");
@@ -1230,6 +1462,7 @@ function createDragGhost(sourceColumn, startIndex) {
     const cardEl = document.createElement('div');
     cardEl.className = 'card';
     cardEl.dataset.face = 'up';
+    cardEl.dataset.cardId = card.id;
     if (shouldUseDeferredArt(false)) {
       cardEl.classList.add('pending-art');
     } else {
@@ -1393,6 +1626,7 @@ async function bootstrap() {
     if (!restored) {
       startNewGame(randomSeed());
     } else {
+      pendingAnimationPlan = null;
       render();
     }
   } catch {
