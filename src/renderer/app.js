@@ -806,6 +806,17 @@ function onCardActivate(column, index) {
   // Reset hint cycling when user changes focus
   hintCycle = null;
 
+  // If the clicked run has any legal destination, apply the first one immediately
+  // (single-click moves rather than selecting for a second click)
+  const initialLegal = legalMovesForSource(source.sourceColumn, source.startIndex);
+  if (!selection && initialLegal.length >= 1) {
+    try {
+      applyMove(initialLegal[0]);
+    } catch {
+      setStatusDetail("Illegal move.");
+    }
+    return;
+  }
   // If a run is already selected, treat this click as a potential destination.
   if (selection) {
     // If user clicked the same run again, use existing click-to-move behavior (cycle destinations)
