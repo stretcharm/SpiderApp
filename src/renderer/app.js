@@ -165,6 +165,7 @@ let progressionState = {
 let completionRecorded = false;
 let saveTimeout = null;
 let stackingMode = 'compact';
+let maxFaceUpCards = 16; // user-configurable target for face-up cards to fit (0 = disabled)
 let pendingAnimationPlan = null;
 
 if (window.spiderProgression && window.spiderProgression.createDefaultProgression) {
@@ -962,7 +963,8 @@ function buildSnapshot() {
     theme: themeSelectEl.value,
     cardFrontSet: CARD_ASSET_SET || 'builtin',
     cardBackSet: CARD_BACK_SET || 'builtin',
-    stackingMode
+    stackingMode,
+    maxFaceUpCards
   };
 }
 
@@ -1025,6 +1027,11 @@ async function restoreFromPersistence() {
   }
   if (savedGame.stackingMode !== undefined) {
     stackingMode = savedGame.stackingMode || 'compact';
+  }
+  if (savedGame.maxFaceUpCards !== undefined) {
+    // 0 disables the cap; otherwise coerce to an integer
+    const parsed = Number(savedGame.maxFaceUpCards);
+    maxFaceUpCards = Number.isFinite(parsed) ? Math.max(0, Math.round(parsed)) : maxFaceUpCards;
   }
   modeSelectEl.value = String(state.mode);
   setStatusDetail("");
@@ -1243,8 +1250,17 @@ function optimizeCardSizing() {
   // clientHeight respects the flex-grown height after layout.
   const boardPad = 28; // 14px top + 14px bottom padding
   const availableHeight = boardEl.clientHeight - boardPad;
-  // Maximum number of cards in any single column.
-  const maxCards = Math.max(1, ...state.columns.map(col => col.down.length + col.up.length));
+  // Compute maximum stack depth to consider when sizing.
+  // Cap face-up cards per-column if the user configured `maxFaceUpCards`.
+  const perColumnCounts = state.columns.map((col) => {
+    const downCount = Array.isArray(col.down) ? col.down.length : 0;
+    const upCount = Array.isArray(col.up) ? col.up.length : 0;
+    const effectiveUp = (typeof maxFaceUpCards === 'number' && maxFaceUpCards > 0)
+      ? Math.min(upCount, maxFaceUpCards)
+      : upCount;
+    return downCount + effectiveUp;
+  });
+  const maxCards = Math.max(1, ...perColumnCounts);
 
   // If there's nothing to stack or no extra space, leave default sizing.
   if (maxCards <= 1 || availableHeight <= cardHeight) return;
@@ -1547,6 +1563,7 @@ function wireSettings() {
   const settingsBackSetEl  = document.getElementById('settingsBackSet');
   const settingsModeEl     = document.getElementById('settingsMode');
   const settingsStackingEl = document.getElementById('settingsStackingMode');
+  const settingsMaxFaceUpEl = document.getElementById('settingsMaxFaceUp');
 
   if (!settingsDialogEl || !settingsButtonEl) return;
 
@@ -1557,6 +1574,7 @@ function wireSettings() {
     settingsBackSetEl.value  = CARD_BACK_SET  || 'builtin';
     settingsModeEl.value     = String(modeSelectEl.value);
     if (settingsStackingEl) settingsStackingEl.value = stackingMode || 'compact';
+    if (settingsMaxFaceUpEl) settingsMaxFaceUpEl.value = String(maxFaceUpCards || '');
     settingsDialogEl.showModal();
   });
 
@@ -1587,6 +1605,15 @@ function wireSettings() {
     settingsStackingEl.addEventListener('change', () => {
       stackingMode = settingsStackingEl.value || 'compact';
       queueSave();
+      render();
+    });
+  }
+  if (settingsMaxFaceUpEl) {
+    settingsMaxFaceUpEl.addEventListener('change', () => {
+      const v = Number(settingsMaxFaceUpEl.value);
+      maxFaceUpCards = Number.isFinite(v) && v > 0 ? Math.max(1, Math.round(v)) : 0;
+      queueSave();
+      optimizeCardSizing();
       render();
     });
   }

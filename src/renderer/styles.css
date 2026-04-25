@@ -771,6 +771,15 @@ body.celebrate::before {
   min-width: 180px;
 }
 
+.settings-row input[type="number"] {
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(8, 31, 24, 0.7);
+  color: var(--ink);
+  padding: 6px 10px;
+  min-width: 120px;
+}
+
 .help-panel {
   width: min(560px, 92vw);
   padding: 18px;
