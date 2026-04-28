@@ -12,8 +12,10 @@ module.exports = [
         module: "readonly",
         __dirname: "readonly",
         process: "readonly",
+        console: "readonly",
         window: "readonly",
         document: "readonly",
+        getComputedStyle: "readonly",
         localStorage: "readonly"
       }
     },

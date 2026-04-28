@@ -19,12 +19,12 @@ function fetchFile(filename) {
     https.get(url, (res) => {
       if (res.statusCode !== 200) {
         fileStream.close();
-        try { fs.unlinkSync(outPath); } catch (e) {}
+        fs.rmSync(outPath, { force: true });
         return reject(new Error(`Failed ${url}: ${res.statusCode}`));
       }
       res.pipe(fileStream);
       fileStream.on('finish', () => { fileStream.close(); console.log('Saved', filename); resolve(); });
-    }).on('error', (err) => { try { fs.unlinkSync(outPath); } catch (e) {} reject(err); });
+    }).on('error', (err) => { fs.rmSync(outPath, { force: true }); reject(err); });
   });
 }
 

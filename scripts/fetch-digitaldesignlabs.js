@@ -25,12 +25,12 @@ function fetchFile(remotePath, localPath) {
     https.get(url, (res) => {
       if (res.statusCode !== 200) {
         fileStream.close();
-        try { fs.unlinkSync(localPath); } catch (e) {}
+        fs.rmSync(localPath, { force: true });
         return reject(new Error(`Failed ${url}: ${res.statusCode}`));
       }
       res.pipe(fileStream);
       fileStream.on('finish', () => { fileStream.close(); console.log('Saved', remotePath); resolve(); });
-    }).on('error', (err) => { try { fs.unlinkSync(localPath); } catch (e) {} reject(err); });
+    }).on('error', (err) => { fs.rmSync(localPath, { force: true }); reject(err); });
   });
 }
 

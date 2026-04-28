@@ -19,7 +19,7 @@ function fetchFile(filename) {
     https.get(url, (res) => {
       if (res.statusCode !== 200) {
         fileStream.close();
-        try { fs.unlinkSync(outPath); } catch (e) {}
+        fs.rmSync(outPath, { force: true });
         return reject(new Error(`Failed to fetch ${url}: ${res.statusCode}`));
       }
       res.pipe(fileStream);
@@ -29,7 +29,7 @@ function fetchFile(filename) {
         resolve();
       });
     }).on('error', (err) => {
-      try { fs.unlinkSync(outPath); } catch (e) {}
+      fs.rmSync(outPath, { force: true });
       reject(err);
     });
   });
@@ -40,14 +40,13 @@ function fetchFile(filename) {
     for (const suit of suits) {
       for (const rank of ranks) {
         const filename = `${suit}-${rank}.svg`;
-        // eslint-disable-next-line no-await-in-loop
         await fetchFile(filename);
       }
     }
     // joker
     try {
       await fetchFile('joker.svg');
-    } catch (e) {
+    } catch {
       // optional
     }
     console.log('All files fetched to', outDir);
