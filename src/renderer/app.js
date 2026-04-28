@@ -24,6 +24,10 @@ let CARD_BACK_SET  = 'builtin';
 
 const ASSET_BASE = '../../assets/cards';
 
+// Save format version. Bump this whenever the snapshot schema changes in a
+// backwards-incompatible way, and add a migration branch in restoreFromPersistence.
+const CURRENT_SAVE_VERSION = 1;
+
 // Rank name used by hayeah/mattcain filenames: ace, 2-10 (numeric), jack, queen, king
 function rankToFileName(rank) {
   if (rank === 1)  return 'ace';
@@ -158,6 +162,7 @@ let historyFuture = [];
 let hintCount = 0;
 let elapsedBaseMs = 0;
 let elapsedStartedAtMs = Date.now();
+let timerPaused = false;
 let progressionState = {
   byMode: {
     1: { completedGames: 0, wins: 0, losses: 0, totalPoints: 0, totalMoves: 0, totalElapsedMs: 0, highScores: { bestPoints: [], fastestTime: [], leastMoves: [] } },
@@ -185,7 +190,22 @@ function randomSeed() {
 }
 
 function elapsedMs() {
+  if (timerPaused) return elapsedBaseMs;
   return elapsedBaseMs + (Date.now() - elapsedStartedAtMs);
+}
+
+function pauseTimer() {
+  if (!timerPaused) {
+    timerPaused = true;
+    elapsedBaseMs += Date.now() - elapsedStartedAtMs;
+  }
+}
+
+function resumeTimer() {
+  if (timerPaused) {
+    timerPaused = false;
+    elapsedStartedAtMs = Date.now();
+  }
 }
 
 function formatElapsed(totalMs) {
@@ -804,6 +824,7 @@ function startNewGame(seed) {
   hintCount = 0;
   elapsedBaseMs = 0;
   elapsedStartedAtMs = Date.now();
+  timerPaused = false;
   completionRecorded = false;
   // Invalidate card node cache so new-game cards get fresh elements.
   invalidateCardCache();
@@ -983,6 +1004,36 @@ function handleCompletion(previousStatus) {
   }
 }
 
+const VALID_SUITS = new Set(['S', 'H', 'C', 'D']);
+const VALID_STATUSES = new Set(['in_progress', 'won', 'lost']);
+
+function validateCard(card) {
+  if (!card || typeof card !== 'object') return false;
+  if (typeof card.id !== 'string' && typeof card.id !== 'number') return false;
+  if (!VALID_SUITS.has(card.suit)) return false;
+  if (!Number.isInteger(card.rank) || card.rank < 1 || card.rank > 13) return false;
+  return true;
+}
+
+function validateRestoredState(s) {
+  if (!s || typeof s !== 'object') return false;
+  if (![1, 2, 4].includes(s.mode)) return false;
+  if (!VALID_STATUSES.has(s.status)) return false;
+  if (!Array.isArray(s.columns) || s.columns.length !== 10) return false;
+  for (const col of s.columns) {
+    if (!col || !Array.isArray(col.down) || !Array.isArray(col.up)) return false;
+    for (const card of col.down) { if (!validateCard(card)) return false; }
+    for (const card of col.up)   { if (!validateCard(card)) return false; }
+  }
+  if (!Array.isArray(s.stockDeals)) return false;
+  if (typeof s.score !== 'number' || !Number.isFinite(s.score)) return false;
+  if (typeof s.moves !== 'number' || !Number.isFinite(s.moves)) return false;
+  if (typeof s.completedRuns !== 'number' || s.completedRuns < 0 || s.completedRuns > 8) return false;
+  if (typeof s.commandSequence !== 'number') return false;
+  if (!Array.isArray(s.commandLog)) return false;
+  return true;
+}
+
 function buildSnapshot() {
   return {
     version: 1,
@@ -1038,6 +1089,18 @@ async function restoreFromPersistence() {
     return false;
   }
 
+  // Version guard — unknown/future versions are not safe to restore.
+  if (savedGame.version !== CURRENT_SAVE_VERSION) {
+    console.warn(`[persistence] Unsupported save version ${savedGame.version}. Starting new game.`);
+    return false;
+  }
+
+  // Structural validation — corrupt files fall back to a fresh game.
+  if (!validateRestoredState(savedGame.state)) {
+    console.warn('[persistence] Saved state failed validation. Starting new game.');
+    return false;
+  }
+
   state = savedGame.state;
   ensureStateShape(state);
   activeSeed = savedGame.activeSeed;
@@ -1049,6 +1112,7 @@ async function restoreFromPersistence() {
   hintCount = savedGame.hintCount || 0;
   elapsedBaseMs = savedGame.elapsedMs || 0;
   elapsedStartedAtMs = Date.now();
+  timerPaused = false;
   completionRecorded = state.status !== "in_progress";
   if (savedGame.theme) {
     themeSelectEl.value = savedGame.theme;
@@ -1717,6 +1781,30 @@ function wireResize() {
   window.addEventListener('resize', handleWindowResize);
 }
 
+function wireTimerVisibility() {
+  // Pause elapsed timer while the app is hidden (minimized, tab-switched, etc.)
+  // so leaderboard times reflect active play time only.
+  document.addEventListener('visibilitychange', () => {
+    if (state && state.status !== 'in_progress') return;
+    if (document.hidden) {
+      pauseTimer();
+    } else {
+      resumeTimer();
+    }
+  });
+
+  // Also pause on window blur / resume on window focus to catch
+  // cases where another native window takes focus without hiding the tab.
+  window.addEventListener('blur', () => {
+    if (state && state.status !== 'in_progress') return;
+    pauseTimer();
+  });
+  window.addEventListener('focus', () => {
+    if (state && state.status !== 'in_progress') return;
+    resumeTimer();
+  });
+}
+
 async function bootstrap() {
   // Card set chooser hookup (if present in the DOM)
   const cardSetSelectEl = document.getElementById('cardSetSelect');
@@ -1738,6 +1826,7 @@ async function bootstrap() {
   wireResize();
   bindKeyboard();
   wireSettings();
+  wireTimerVisibility();
   document.documentElement.dataset.theme = themeSelectEl.value;
 
   try {
