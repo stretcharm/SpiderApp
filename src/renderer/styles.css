@@ -145,6 +145,7 @@ body {
   padding: 10px;
   display: grid;
   grid-template-columns: repeat(var(--board-columns), minmax(var(--card-min-width), 1fr));
+  align-items: start;
   align-content: start;
   gap: 6px;
   overflow-y: auto;
@@ -300,14 +301,20 @@ body.celebrate::before {
 }
 
 .column {
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid transparent;
   border-radius: 12px;
   position: relative;
-  padding: 8px;
-  background: rgba(0, 0, 0, 0.15);
+  padding: 0;
+  background: transparent;
   display: flex;
   flex-direction: column;
   min-height: 0;
+}
+
+.column:empty {
+  min-height: calc(var(--card-display-width) / var(--card-aspect-ratio));
+  border-color: rgba(255, 255, 255, 0.14);
+  background: rgba(0, 0, 0, 0.12);
 }
 
 .card {

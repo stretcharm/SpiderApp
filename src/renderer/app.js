@@ -14,6 +14,7 @@ const undoButtonEl = document.getElementById("undoButton");
 const redoButtonEl = document.getElementById("redoButton");
 const hintButtonEl = document.getElementById("hintButton");
 const statsButtonEl = document.getElementById("statsButton");
+const fullscreenButtonEl = document.getElementById("fullscreenButton");
 const helpButtonEl = document.getElementById("helpButton");
 
 // Asset configuration — changeable at runtime via the Settings dialog.
@@ -206,14 +207,13 @@ let boardColumnEls = null;
 let lastSizingSignature = null;
 
 const STACK_SIZING_STEP = 3;
-// Face-up cards: default visible strip (40% of card height).  Tightens
-// automatically when stacks are long enough to need it.
-const COMPACT_VISIBLE_RATIO = 0.40;
+// Face-up cards: maximum visible strip (20% of card height).
+// Tightens automatically for long stacks; never goes below minimum.
+const COMPACT_VISIBLE_RATIO = 0.20;
 // Absolute minimum visible strip for face-up cards in very long stacks.
-const MIN_VISIBLE_UP_RATIO = 0.20;
+const MIN_VISIBLE_UP_RATIO = 0.10;
 const ABSOLUTE_MIN_VISIBLE_PX = 14;
 // Face-down cards always show a fixed-pixel strip regardless of stack depth.
-// 12 px is enough to count them and see the top-border design without wasting space.
 const VISIBLE_DOWN_PX = 12;
 
 let state = null;
@@ -1817,6 +1817,26 @@ function renderTopLane() {
   }
 }
 
+function updateFullscreenButtonState() {
+  if (!fullscreenButtonEl) return;
+  const inFullscreen = Boolean(document.fullscreenElement);
+  fullscreenButtonEl.textContent = inFullscreen ? "🗗" : "⛶";
+  fullscreenButtonEl.setAttribute("aria-label", inFullscreen ? "Exit fullscreen" : "Enter fullscreen");
+  fullscreenButtonEl.title = inFullscreen ? "Exit fullscreen" : "Enter fullscreen";
+}
+
+async function toggleFullscreen() {
+  try {
+    if (!document.fullscreenElement) {
+      await document.documentElement.requestFullscreen();
+    } else {
+      await document.exitFullscreen();
+    }
+  } catch {
+    setStatusDetail("Fullscreen is unavailable on this system.");
+  }
+}
+
 function wireControls() {
   newGameButtonEl.addEventListener("click", () => startNewGame(randomSeed()));
   restartButtonEl.addEventListener("click", () => startNewGame(activeSeed));
@@ -1832,6 +1852,13 @@ function wireControls() {
     renderStatisticsDialog();
     statsDialogEl.showModal();
   });
+  if (fullscreenButtonEl) {
+    fullscreenButtonEl.addEventListener("click", () => {
+      toggleFullscreen();
+    });
+    document.addEventListener("fullscreenchange", updateFullscreenButtonState);
+    updateFullscreenButtonState();
+  }
   stockPileEl.addEventListener("click", handleDealStock);
   helpButtonEl.addEventListener("click", () => {
     helpDialogEl.showModal();
