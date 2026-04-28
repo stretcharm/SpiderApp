@@ -239,6 +239,12 @@ let saveTimeout = null;
 let stackingMode = 'compact';
 let maxFaceUpCards = 16; // user-configurable target for face-up cards to fit (0 = disabled)
 let pendingAnimationPlan = null;
+let pendingVictoryReturnAnimation = null;
+let victoryReturnAnimationRunning = false;
+
+const COMPLETION_RUN_CARD_COUNT = 13;
+const COMPLETION_CARD_STAGGER_MS = 55;
+const COMPLETION_MOVE_DURATION_MS = 820;
 
 if (window.spiderProgression && window.spiderProgression.createDefaultProgression) {
   progressionState = window.spiderProgression.createDefaultProgression();
@@ -530,8 +536,8 @@ function buildAnimationPlan(move, prevState, nextState, beforeCardRects) {
         card,
         slotIndex,
         fromRect,
-        delayMs: 170 + index * 90,
-        durationMs: 360
+        delayMs: 240 + index * 160,
+        durationMs: COMPLETION_MOVE_DURATION_MS
       });
     }
   });
@@ -598,58 +604,169 @@ function animateCompletionToSlot(completionAnimation) {
     return;
   }
 
-  const toRect = targetCardEl.getBoundingClientRect();
-  const flyer = document.createElement("div");
-  flyer.className = "card completion-flyer";
-  flyer.dataset.face = "up";
-  flyer.dataset.rank = String(card.rank);
-  flyer.dataset.suit = card.suit;
-  if (shouldUseDeferredArt(false)) {
-    flyer.classList.add("pending-art");
-  } else {
-    flyer.innerHTML = cardSvgMarkup(card, false);
-  }
-  applyCardArt(flyer, card, false);
-
-  flyer.style.position = "fixed";
-  flyer.style.left = `${fromRect.left}px`;
-  flyer.style.top = `${fromRect.top}px`;
-  flyer.style.width = `${fromRect.width}px`;
-  flyer.style.height = `${fromRect.height}px`;
-  flyer.style.zIndex = "1200";
-  flyer.style.pointerEvents = "none";
-  flyer.style.margin = "0";
-  flyer.style.transformOrigin = "top left";
-  flyer.style.willChange = "transform, opacity";
-
-  const dx = toRect.left - fromRect.left;
-  const dy = toRect.top - fromRect.top;
-  const sx = fromRect.width > 0 ? toRect.width / fromRect.width : 1;
-  const sy = fromRect.height > 0 ? toRect.height / fromRect.height : 1;
-
   targetCardEl.classList.add("run-slot-incoming");
   slotEl.classList.add("receiving-complete");
-  document.body.appendChild(flyer);
 
-  window.requestAnimationFrame(() => {
-    flyer.style.transition = `transform ${durationMs}ms cubic-bezier(0.18, 0.88, 0.2, 1) ${delayMs}ms, opacity ${durationMs}ms ease ${delayMs}ms`;
-    flyer.style.transform = `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`;
-    flyer.style.opacity = "0.2";
-  });
+  const toRect = targetCardEl.getBoundingClientRect();
+  for (let i = 0; i < COMPLETION_RUN_CARD_COUNT; i += 1) {
+    const rank = COMPLETION_RUN_CARD_COUNT - i;
+    const animCard = {
+      ...card,
+      rank,
+      id: `${card.id}-complete-anim-${rank}`
+    };
+    const isFaceDown = rank !== 1;
 
+    const flyer = document.createElement("div");
+    flyer.className = "card completion-flyer completion-flyer-run";
+    flyer.dataset.face = isFaceDown ? "down" : "up";
+    flyer.dataset.rank = String(animCard.rank);
+    flyer.dataset.suit = animCard.suit;
+    if (shouldUseDeferredArt(isFaceDown)) {
+      flyer.classList.add("pending-art");
+    } else {
+      flyer.innerHTML = cardSvgMarkup(animCard, isFaceDown);
+    }
+    applyCardArt(flyer, animCard, isFaceDown);
+
+    const fromOffsetX = (i % 3) * 2;
+    const fromOffsetY = -i * 2;
+    const toOffsetX = Math.min(i, 8) * 0.9;
+    const toOffsetY = Math.min(i, 8) * 1.6;
+
+    flyer.style.position = "fixed";
+    flyer.style.left = `${fromRect.left + fromOffsetX}px`;
+    flyer.style.top = `${fromRect.top + fromOffsetY}px`;
+    flyer.style.width = `${fromRect.width}px`;
+    flyer.style.height = `${fromRect.height}px`;
+    flyer.style.zIndex = String(1200 + i);
+    flyer.style.pointerEvents = "none";
+    flyer.style.margin = "0";
+    flyer.style.transformOrigin = "top left";
+    flyer.style.willChange = "transform, opacity";
+
+    const dx = toRect.left - (fromRect.left + fromOffsetX) + toOffsetX;
+    const dy = toRect.top - (fromRect.top + fromOffsetY) + toOffsetY;
+    const sx = fromRect.width > 0 ? toRect.width / fromRect.width : 1;
+    const sy = fromRect.height > 0 ? toRect.height / fromRect.height : 1;
+    const cardDelayMs = delayMs + (i * COMPLETION_CARD_STAGGER_MS);
+    const targetOpacity = rank === 1 ? 0.24 : 0.34;
+
+    document.body.appendChild(flyer);
+
+    window.requestAnimationFrame(() => {
+      flyer.style.transition = `transform ${durationMs}ms cubic-bezier(0.14, 0.92, 0.18, 1) ${cardDelayMs}ms, opacity ${durationMs}ms ease ${cardDelayMs}ms`;
+      flyer.style.transform = `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`;
+      flyer.style.opacity = String(targetOpacity);
+    });
+
+    window.setTimeout(() => {
+      flyer.remove();
+    }, durationMs + cardDelayMs + 60);
+  }
+
+  const settleDelay = delayMs + ((COMPLETION_RUN_CARD_COUNT - 1) * COMPLETION_CARD_STAGGER_MS);
   window.setTimeout(() => {
-    flyer.remove();
     targetCardEl.classList.remove("run-slot-incoming");
     slotEl.classList.remove("receiving-complete");
     slotEl.classList.add("run-slot-landed");
-    window.setTimeout(() => slotEl.classList.remove("run-slot-landed"), 380);
-  }, durationMs + delayMs + 60);
+    window.setTimeout(() => slotEl.classList.remove("run-slot-landed"), 700);
+  }, durationMs + settleDelay + 80);
+}
+
+function playVictoryReturnAnimation() {
+  if (!pendingVictoryReturnAnimation || victoryReturnAnimationRunning || isReducedMotionPreferred()) {
+    pendingVictoryReturnAnimation = null;
+    return;
+  }
+
+  const completedRunCards = pendingVictoryReturnAnimation.completedRunCards || [];
+  pendingVictoryReturnAnimation = null;
+  if (completedRunCards.length === 0) {
+    return;
+  }
+
+  const boardRect = boardEl.getBoundingClientRect();
+  if (boardRect.width < 120 || boardRect.height < 120) {
+    return;
+  }
+
+  victoryReturnAnimationRunning = true;
+
+  let latestEndMs = 0;
+  completedRunCards.forEach((card, slotIndex) => {
+    const slotEl = completeRunSlotsEl.querySelector(`.run-slot[data-slot-index="${slotIndex}"]`);
+    if (!slotEl) {
+      return;
+    }
+    const sourceRect = slotEl.getBoundingClientRect();
+    for (let i = 0; i < COMPLETION_RUN_CARD_COUNT; i += 1) {
+      const rank = COMPLETION_RUN_CARD_COUNT - i;
+      const animCard = {
+        ...card,
+        rank,
+        id: `${card.id}-victory-anim-${rank}`
+      };
+      const showFace = i % 4 === 0 || rank === 1;
+      const isFaceDown = !showFace;
+
+      const flyer = document.createElement("div");
+      flyer.className = "card victory-return-flyer";
+      flyer.dataset.face = isFaceDown ? "down" : "up";
+      flyer.dataset.rank = String(animCard.rank);
+      flyer.dataset.suit = animCard.suit;
+      if (shouldUseDeferredArt(isFaceDown)) {
+        flyer.classList.add("pending-art");
+      } else {
+        flyer.innerHTML = cardSvgMarkup(animCard, isFaceDown);
+      }
+      applyCardArt(flyer, animCard, isFaceDown);
+
+      const fromOffsetX = (i % 4) * 2;
+      const fromOffsetY = -i * 2;
+      flyer.style.position = "fixed";
+      flyer.style.left = `${sourceRect.left + fromOffsetX}px`;
+      flyer.style.top = `${sourceRect.top + fromOffsetY}px`;
+      flyer.style.width = `${sourceRect.width}px`;
+      flyer.style.height = `${sourceRect.height}px`;
+      flyer.style.zIndex = String(1000 + slotIndex * 20 + i);
+      flyer.style.pointerEvents = "none";
+      flyer.style.margin = "0";
+      flyer.style.transformOrigin = "center center";
+      flyer.style.willChange = "transform, opacity";
+
+      const targetLeft = boardRect.left + 10 + Math.random() * Math.max(20, boardRect.width - sourceRect.width - 20);
+      const targetTop = boardRect.top + 10 + Math.random() * Math.max(20, boardRect.height - sourceRect.height - 20);
+      const dx = targetLeft - (sourceRect.left + fromOffsetX);
+      const dy = targetTop - (sourceRect.top + fromOffsetY);
+      const rotate = (Math.random() * 24) - 12;
+      const scale = 0.92 + (Math.random() * 0.16);
+      const delayMs = 140 + slotIndex * 130 + i * 28;
+      const durationMs = 1000 + Math.floor(Math.random() * 280);
+      latestEndMs = Math.max(latestEndMs, delayMs + durationMs);
+
+      document.body.appendChild(flyer);
+
+      window.requestAnimationFrame(() => {
+        flyer.style.transition = `transform ${durationMs}ms cubic-bezier(0.16, 0.9, 0.26, 1) ${delayMs}ms, opacity ${durationMs}ms ease ${delayMs}ms`;
+        flyer.style.transform = `translate(${dx}px, ${dy}px) rotate(${rotate}deg) scale(${scale})`;
+        flyer.style.opacity = "0.94";
+      });
+
+      window.setTimeout(() => flyer.remove(), delayMs + durationMs + 180);
+    }
+  });
+
+  window.setTimeout(() => {
+    victoryReturnAnimationRunning = false;
+  }, latestEndMs + 260);
 }
 
 function playPendingAnimations() {
   const plan = pendingAnimationPlan;
   pendingAnimationPlan = null;
   if (!plan || isReducedMotionPreferred()) {
+    playVictoryReturnAnimation();
     return;
   }
 
@@ -668,6 +785,15 @@ function playPendingAnimations() {
   plan.completionAnimations.forEach((item) => {
     animateCompletionToSlot(item);
   });
+
+  const completionTailMs = plan.completionAnimations.reduce((maxMs, item) => {
+    const endMs = item.delayMs + item.durationMs + ((COMPLETION_RUN_CARD_COUNT - 1) * COMPLETION_CARD_STAGGER_MS);
+    return Math.max(maxMs, endMs);
+  }, 0);
+
+  if (pendingVictoryReturnAnimation) {
+    window.setTimeout(playVictoryReturnAnimation, completionTailMs + 280);
+  }
 }
 
 function createCompletedRunPreview(card) {
@@ -873,6 +999,8 @@ function startNewGame(seed) {
   elapsedStartedAtMs = Date.now();
   timerPaused = false;
   completionRecorded = false;
+  pendingVictoryReturnAnimation = null;
+  victoryReturnAnimationRunning = false;
   // Invalidate card node cache so new-game cards get fresh elements.
   invalidateCardCache();
   boardColumnEls = null;
@@ -957,6 +1085,8 @@ function undoMove() {
   clearTransientUiState();
   completionRecorded = state.status !== "in_progress";
   pendingAnimationPlan = null;
+  pendingVictoryReturnAnimation = null;
+  victoryReturnAnimationRunning = false;
   setStatusDetail("Undid the last move.");
   queueSave();
   render();
@@ -975,6 +1105,8 @@ function redoMove() {
   clearTransientUiState();
   completionRecorded = state.status !== "in_progress";
   pendingAnimationPlan = null;
+  pendingVictoryReturnAnimation = null;
+  victoryReturnAnimationRunning = false;
   setStatusDetail("Redid the move.");
   queueSave();
   render();
@@ -1054,6 +1186,9 @@ function handleCompletion(previousStatus) {
   renderStatisticsDialog();
 
   if (state.status === "won") {
+    pendingVictoryReturnAnimation = {
+      completedRunCards: (state.completedRunCards || []).slice(0, 8)
+    };
     setStatusDetail("Game won. Your result has been added to the statistics.");
   } else if (state.status === "lost") {
     setStatusDetail("No more legal moves. This result has been added to the statistics.");
@@ -1170,6 +1305,8 @@ async function restoreFromPersistence() {
   elapsedStartedAtMs = Date.now();
   timerPaused = false;
   completionRecorded = state.status !== "in_progress";
+  pendingVictoryReturnAnimation = null;
+  victoryReturnAnimationRunning = false;
   if (savedGame.theme) {
     themeSelectEl.value = savedGame.theme;
   }
