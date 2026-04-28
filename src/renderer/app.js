@@ -3,13 +3,10 @@ const statusEl = document.getElementById("status");
 const statusDetailEl = document.getElementById("statusDetail");
 const stockPileEl = document.getElementById("stockPile");
 const stockStackEl = document.getElementById("stockStack");
-const stockCountEl = document.getElementById("stockCount");
 const completeRunSlotsEl = document.getElementById("completeRunSlots");
 const helpDialogEl = document.getElementById("helpDialog");
 const modeSelectEl = document.getElementById("settingsMode");
 const themeSelectEl = document.getElementById("settingsTheme");
-const modeBadgeEl = document.getElementById("modeBadge");
-const themeBadgeEl = document.getElementById("themeBadge");
 const newGameButtonEl = document.getElementById("newGameButton");
 const restartButtonEl = document.getElementById("restartButton");
 const dealButtonEl = document.getElementById("dealButton");
@@ -207,6 +204,13 @@ const cardNodeCache = new Map();
 // Stable column element references — created once, reused every render.
 let boardColumnEls = null;
 let lastSizingSignature = null;
+
+const STACK_SIZING_STEP = 3;
+const COMPACT_VISIBLE_RATIO = 0.28;
+const EXPANDED_MIN_VISIBLE_RATIO = 0.18;
+const MAX_VISIBLE_RATIO = 0.55;
+const ABSOLUTE_MIN_VISIBLE_PX = 10;
+const TARGET_BOTTOM_BREATHING_ROOM_PX = 72;
 
 let state = null;
 let activeSeed = "";
@@ -1552,11 +1556,14 @@ function optimizeCardSizing() {
     return downCount + effectiveUp;
   });
   const maxCards = Math.max(1, ...perColumnCounts);
+  // Only re-size when stack depth crosses a bucket boundary so card spacing
+  // does not visibly shift on every single move.
+  const bucketedMaxCards = Math.max(1, Math.ceil(maxCards / STACK_SIZING_STEP) * STACK_SIZING_STEP);
 
   const sizingSignature = [
     Math.round(cardWidth),
     Math.round(availableHeight),
-    maxCards,
+    bucketedMaxCards,
     stackingMode,
     maxFaceUpCards
   ].join('|');
@@ -1568,19 +1575,26 @@ function optimizeCardSizing() {
   document.documentElement.style.setProperty('--card-display-width', `${Math.round(cardWidth)}px`);
 
   // If there's nothing to stack or no extra space, leave default sizing.
-  if (maxCards <= 1 || availableHeight <= cardHeight) return;
+  if (bucketedMaxCards <= 1 || availableHeight <= cardHeight) return;
+
+  const idealVisible = (availableHeight - cardHeight) / (bucketedMaxCards - 1);
 
   // Determine visible portion between stacked cards based on the chosen mode.
   let visibleUp;
   if (stackingMode === 'compact') {
-    // Compact: show 1/5 of card height for face-up cards.
-    visibleUp = cardHeight * 0.2;
+    // Compact mode keeps its default spacing and only tightens overlap once
+    // long stacks would consume the desired breathing room near the bottom.
+    const compactVisible = cardHeight * COMPACT_VISIBLE_RATIO;
+    const minVisible = Math.max(ABSOLUTE_MIN_VISIBLE_PX, cardHeight * 0.1);
+    const idealWithBreathingRoom = (availableHeight - TARGET_BOTTOM_BREATHING_ROOM_PX - cardHeight) / (bucketedMaxCards - 1);
+    visibleUp = compactVisible > idealWithBreathingRoom
+      ? Math.max(minVisible, idealWithBreathingRoom)
+      : compactVisible;
   } else {
     // Expanded: auto-fit the tallest column into the available height,
     // clamped to a readable range (same rules as before).
-    const idealVisible = (availableHeight - cardHeight) / (maxCards - 1);
-    const minVisible = Math.max(22, cardHeight * 0.15);
-    const maxVisible = cardHeight * 0.55;
+    const minVisible = Math.max(ABSOLUTE_MIN_VISIBLE_PX, cardHeight * EXPANDED_MIN_VISIBLE_RATIO);
+    const maxVisible = cardHeight * MAX_VISIBLE_RATIO;
     visibleUp = Math.max(minVisible, Math.min(maxVisible, idealVisible));
   }
 
@@ -1682,14 +1696,6 @@ function ensureBoardColumns(count) {
 function render() {
   renderTopLane();
 
-  if (modeBadgeEl) {
-    modeBadgeEl.textContent = formatModeLabel(state.mode);
-  }
-  if (themeBadgeEl) {
-    const themeLabel = themeSelectEl?.selectedOptions?.[0]?.textContent || "Theme";
-    themeBadgeEl.textContent = themeLabel;
-  }
-
   document.body.classList.toggle("celebrate", state.status === "won");
 
   ensureBoardColumns(state.columns.length);
@@ -1760,7 +1766,9 @@ function render() {
     columnEl.replaceChildren(...newChildren);
   });
 
-  statusEl.textContent = `Seed: ${activeSeed} | Mode: ${state.mode} | Score: ${state.score} | Moves: ${state.moves} | Time: ${formatElapsed(elapsedMs())} | Runs: ${state.completedRuns} | Status: ${state.status}`;
+  if (statusEl) {
+    statusEl.textContent = `Score: ${state.score}\nMoves: ${state.moves}\nTime: ${formatElapsed(elapsedMs())}\nRuns: ${state.completedRuns}`;
+  }
 
   // Compute sizing after the browser has laid out the new DOM.
   window.requestAnimationFrame(optimizeCardSizing);
@@ -1778,7 +1786,6 @@ function renderTopLane() {
     back.style.top = `${i * 2}px`;
     stockStackEl.appendChild(back);
   }
-  stockCountEl.textContent = `${dealCount} deal${dealCount === 1 ? "" : "s"} left`;
 
   completeRunSlotsEl.innerHTML = "";
   const completedRunCards = state.completedRunCards || [];

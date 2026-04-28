@@ -12,8 +12,6 @@
         <div class="title-row">
           <h1>Spider Solitaire</h1>
           <div class="controls">
-            <span class="status-chip" id="modeBadge" aria-label="Current game mode">1 Suit</span>
-            <span class="status-chip" id="themeBadge" aria-label="Current table theme">Classic Felt</span>
             <button id="newGameButton" type="button">New Game</button>
             <button id="restartButton" type="button">Restart Seed</button>
             <button id="dealButton" type="button">Deal Stock</button>
@@ -25,15 +23,19 @@
             <button id="helpButton" type="button">Help</button>
           </div>
         </div>
-        <p id="status">Ready.</p>
-        <p id="statusDetail" class="status-detail" aria-live="polite"></p>
       </header>
 
       <section class="top-lane" aria-label="Stock and completed runs">
         <button id="stockPile" class="stock-pile" type="button" aria-label="Deal stock">
           <div class="stock-stack" id="stockStack"></div>
-          <span class="stock-label" id="stockCount">0 deals left</span>
         </button>
+        <div class="lane-status" aria-live="polite">
+          <p id="status" class="lane-score">Score: 0
+Moves: 0
+Time: 00:00
+Runs: 0</p>
+          <p id="statusDetail" class="status-detail"></p>
+        </div>
         <div class="complete-run-slots" id="completeRunSlots" aria-label="Completed suit runs"></div>
       </section>
 
