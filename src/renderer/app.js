@@ -137,6 +137,14 @@ function shouldUseDeferredArt(isFaceDown) {
   return Boolean(CARD_ASSET_SET && CARD_ASSET_SET !== 'builtin' && CARD_ASSET_SET !== 'htdebeer');
 }
 
+const MAX_HISTORY_DEPTH = 200;
+
+// Keyed card element cache — maps cardId -> HTMLElement so DOM nodes are reused
+// across renders instead of being destroyed and recreated every frame.
+const cardNodeCache = new Map();
+// Stable column element references — created once, reused every render.
+let boardColumnEls = null;
+
 let state = null;
 let activeSeed = "";
 let selection = null;
@@ -797,13 +805,28 @@ function startNewGame(seed) {
   elapsedBaseMs = 0;
   elapsedStartedAtMs = Date.now();
   completionRecorded = false;
+  // Invalidate card node cache so new-game cards get fresh elements.
+  invalidateCardCache();
+  boardColumnEls = null;
   setStatusDetail("");
   queueSave();
   render();
 }
 
 function cloneState(value) {
-  return JSON.parse(JSON.stringify(value));
+  return structuredClone(value);
+}
+
+// History snapshots omit commandLog to avoid O(n²) memory growth.
+// commandLog is append-only and never read back for gameplay decisions.
+function snapshotForHistory(s) {
+  const snap = structuredClone(s);
+  snap.commandLog = [];
+  return snap;
+}
+
+function invalidateCardCache() {
+  cardNodeCache.clear();
 }
 
 function getBoardHash() {
@@ -827,9 +850,17 @@ function applyMove(move) {
   const previousStatus = state.status;
   const previousState = cloneState(state);
   const beforeCardRects = captureCardRects();
-  historyPast.push(cloneState(state));
-  historyFuture = [];
+
+  // Execute engine command FIRST — only mutate history if it succeeds.
   const result = window.spiderEngine.applyCommand(state, move);
+
+  // Commit to history after confirmed success.
+  historyPast.push(snapshotForHistory(previousState));
+  if (historyPast.length > MAX_HISTORY_DEPTH) {
+    historyPast.shift();
+  }
+  historyFuture = [];
+
   state = ensureStateShape(result.state);
   pendingAnimationPlan = buildAnimationPlan(move, previousState, state, beforeCardRects);
   clearTransientUiState();
@@ -844,7 +875,7 @@ function undoMove() {
     setStatusDetail("No undo history.");
     return;
   }
-  historyFuture.push(cloneState(state));
+  historyFuture.push(snapshotForHistory(state));
   state = ensureStateShape(historyPast.pop());
   clearTransientUiState();
   completionRecorded = state.status !== "in_progress";
@@ -859,7 +890,10 @@ function redoMove() {
     setStatusDetail("No redo history.");
     return;
   }
-  historyPast.push(cloneState(state));
+  historyPast.push(snapshotForHistory(state));
+  if (historyPast.length > MAX_HISTORY_DEPTH) {
+    historyPast.shift();
+  }
   state = ensureStateShape(historyFuture.pop());
   clearTransientUiState();
   completionRecorded = state.status !== "in_progress";
@@ -1302,35 +1336,96 @@ function handleWindowResize() {
 }
 
 
+// ---------------------------------------------------------------------------
+// Keyed reconciliation helpers (Issue #1)
+// ---------------------------------------------------------------------------
+
+/**
+ * Return an existing cached card element for the given card, creating one if
+ * necessary.  Re-uses the same DOM node across renders so images/art are not
+ * re-decoded and layout thrashing is minimised.
+ *
+ * Callers are responsible for updating positional dataset attributes
+ * (data-column, data-index) and adding transient CSS classes (selected,
+ * hint-target, …) after this call.
+ */
+function getOrCreateCardEl(card, isFaceDown) {
+  const targetFace = isFaceDown ? 'down' : 'up';
+  let cardEl = cardNodeCache.get(card.id);
+
+  if (!cardEl) {
+    // First time we see this card — create a fresh element.
+    cardEl = document.createElement('div');
+    cardEl.className = 'card';
+    cardEl.dataset.cardId = card.id;
+    cardEl.dataset.rank = String(card.rank);
+    cardEl.dataset.suit = card.suit;
+    cardEl.dataset.label = cardFullLabel(card);
+    cardEl.dataset.face = targetFace;
+    if (shouldUseDeferredArt(isFaceDown)) {
+      cardEl.classList.add('pending-art');
+    } else {
+      cardEl.innerHTML = cardSvgMarkup(card, isFaceDown);
+    }
+    applyCardArt(cardEl, card, isFaceDown);
+    cardNodeCache.set(card.id, cardEl);
+  } else if (cardEl.dataset.face !== targetFace) {
+    // Card was flipped (face-down revealed as face-up) — regenerate content.
+    cardEl.dataset.face = targetFace;
+    cardEl.className = 'card';
+    cardEl.innerHTML = '';
+    if (shouldUseDeferredArt(isFaceDown)) {
+      cardEl.classList.add('pending-art');
+    } else {
+      cardEl.innerHTML = cardSvgMarkup(card, isFaceDown);
+    }
+    applyCardArt(cardEl, card, isFaceDown);
+  } else {
+    // Same face, same card — reset only transient state classes.
+    cardEl.className = 'card';
+  }
+
+  return cardEl;
+}
+
+/**
+ * Ensure the board contains exactly `count` stable column elements,
+ * (re-)creating them only when the column count changes.
+ */
+function ensureBoardColumns(count) {
+  if (boardColumnEls && boardColumnEls.length === count) return;
+
+  boardEl.innerHTML = '';
+  boardColumnEls = [];
+  for (let i = 0; i < count; i += 1) {
+    const colEl = document.createElement('div');
+    colEl.className = 'column';
+    colEl.dataset.column = String(i);
+    boardEl.appendChild(colEl);
+    boardColumnEls.push(colEl);
+  }
+}
+
+// ---------------------------------------------------------------------------
+
 function render() {
-  boardEl.innerHTML = "";
   renderTopLane();
 
   document.body.classList.toggle("celebrate", state.status === "won");
 
+  ensureBoardColumns(state.columns.length);
+
   state.columns.forEach((column, columnIndex) => {
-    const columnEl = document.createElement("div");
-    columnEl.className = "column";
-    columnEl.dataset.column = String(columnIndex);
-    
+    const columnEl = boardColumnEls[columnIndex];
+    columnEl.classList.remove('hint-target-empty');
+
+    const newChildren = [];
 
     column.down.forEach((card, downIndex) => {
-      const cardEl = document.createElement("div");
-      cardEl.className = "card";
-      cardEl.dataset.face = "down";
+      const cardEl = getOrCreateCardEl(card, true);
       cardEl.dataset.column = String(columnIndex);
       cardEl.dataset.index = String(downIndex);
-      cardEl.dataset.cardId = card.id;
-      cardEl.dataset.rank = String(card.rank);
-      cardEl.dataset.suit = card.suit;
-      cardEl.dataset.label = cardFullLabel(card);
-      if (shouldUseDeferredArt(true)) {
-        cardEl.classList.add('pending-art');
-      } else {
-        cardEl.innerHTML = cardSvgMarkup(card, true);
-      }
-      columnEl.appendChild(cardEl);
-      applyCardArt(cardEl, card, true);
+      newChildren.push(cardEl);
     });
 
     let hintRunEl = null;
@@ -1343,23 +1438,12 @@ function render() {
       ) {
         hintRunEl = document.createElement("div");
         hintRunEl.className = "card-run hint-source-set";
-        columnEl.appendChild(hintRunEl);
+        newChildren.push(hintRunEl);
       }
 
-      const cardEl = document.createElement("div");
-      cardEl.className = "card";
-      cardEl.dataset.face = "up";
+      const cardEl = getOrCreateCardEl(card, false);
       cardEl.dataset.column = String(columnIndex);
       cardEl.dataset.index = String(upIndex);
-      cardEl.dataset.cardId = card.id;
-      cardEl.dataset.rank = String(card.rank);
-      cardEl.dataset.suit = card.suit;
-      cardEl.dataset.label = cardFullLabel(card);
-      if (shouldUseDeferredArt(false)) {
-        cardEl.classList.add('pending-art');
-      } else {
-        cardEl.innerHTML = cardSvgMarkup(card, false);
-      }
 
       if (
         selection &&
@@ -1372,15 +1456,21 @@ function render() {
       if (hintRunEl) {
         hintRunEl.appendChild(cardEl);
       } else {
-        columnEl.appendChild(cardEl);
+        newChildren.push(cardEl);
       }
-      applyCardArt(cardEl, card, false);
     });
 
-    // If this column is the hint target, highlight its top-most card (or the column if empty)
+    // Hint target: highlight the topmost card (or mark empty column)
     if (hintPreview && hintPreview.targetColumn === columnIndex) {
-      const allCards = columnEl.querySelectorAll('.card');
-      const topCardEl = allCards.length ? allCards[allCards.length - 1] : null;
+      const lastChild = newChildren.length ? newChildren[newChildren.length - 1] : null;
+      let topCardEl = null;
+      if (lastChild) {
+        if (lastChild.classList.contains('card')) {
+          topCardEl = lastChild;
+        } else if (lastChild.classList.contains('card-run') && lastChild.lastElementChild) {
+          topCardEl = lastChild.lastElementChild;
+        }
+      }
       if (topCardEl) {
         topCardEl.classList.add('hint-target');
       } else {
@@ -1388,7 +1478,7 @@ function render() {
       }
     }
 
-    boardEl.appendChild(columnEl);
+    columnEl.replaceChildren(...newChildren);
   });
 
   statusEl.textContent = `Seed: ${activeSeed} | Mode: ${state.mode} | Score: ${state.score} | Moves: ${state.moves} | Time: ${formatElapsed(elapsedMs())} | Runs: ${state.completedRuns} | Status: ${state.status}`;
@@ -1587,12 +1677,14 @@ function wireSettings() {
 
   settingsFrontSetEl.addEventListener('change', () => {
     CARD_ASSET_SET = settingsFrontSetEl.value === 'builtin' ? null : settingsFrontSetEl.value;
+    invalidateCardCache();
     queueSave();
     render();
   });
 
   settingsBackSetEl.addEventListener('change', () => {
     CARD_BACK_SET = settingsBackSetEl.value || 'builtin';
+    invalidateCardCache();
     queueSave();
     render();
   });
