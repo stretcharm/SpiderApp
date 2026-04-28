@@ -1,25 +1,41 @@
 const fs = require("node:fs");
+const fsPromises = require("node:fs").promises;
 const path = require("node:path");
 
-function ensureDir(dirPath) {
-  fs.mkdirSync(dirPath, { recursive: true });
-}
-
-function atomicWriteJson(filePath, data) {
-  ensureDir(path.dirname(filePath));
-  const tempFile = `${filePath}.tmp`;
-  fs.writeFileSync(tempFile, JSON.stringify(data, null, 2), "utf-8");
-  fs.renameSync(tempFile, filePath);
-}
-
-function readJsonOrDefault(filePath, defaultValue) {
+async function ensureDir(dirPath) {
   try {
-    if (!fs.existsSync(filePath)) {
-      return defaultValue;
+    await fsPromises.mkdir(dirPath, { recursive: true });
+  } catch (err) {
+    // Ignore errors if directory already exists
+    if (err.code !== 'EEXIST') throw err;
+  }
+}
+
+async function atomicWriteJson(filePath, data) {
+  await ensureDir(path.dirname(filePath));
+  const tempFile = `${filePath}.tmp`;
+  try {
+    await fsPromises.writeFile(tempFile, JSON.stringify(data, null, 2), "utf-8");
+    await fsPromises.rename(tempFile, filePath);
+  } catch (err) {
+    // Clean up temp file on failure
+    try {
+      await fsPromises.unlink(tempFile);
+    } catch {
+      // ignore cleanup errors
     }
-    const raw = fs.readFileSync(filePath, "utf-8");
+    throw err;
+  }
+}
+
+async function readJsonOrDefault(filePath, defaultValue) {
+  try {
+    // Check if file exists before attempting read
+    await fsPromises.access(filePath, fs.constants.F_OK);
+    const raw = await fsPromises.readFile(filePath, "utf-8");
     return JSON.parse(raw);
-  } catch {
+  } catch (err) {
+    // Return default on any error (file not found, parse error, etc.)
     return defaultValue;
   }
 }

@@ -4,30 +4,60 @@ const { atomicWriteJson, readJsonOrDefault } = require("./persistence");
 
 function registerIpcHandlers({ storePaths }) {
   ipcMain.handle(IPC_CHANNELS.SAVE_GAME, async (_event, payload) => {
-    atomicWriteJson(storePaths.game, payload);
-    return { ok: true };
+    try {
+      await atomicWriteJson(storePaths.game, payload);
+      return { ok: true };
+    } catch (err) {
+      console.error("[ipc] SAVE_GAME failed:", err);
+      return { ok: false, error: err.message };
+    }
   });
 
   ipcMain.handle(IPC_CHANNELS.LOAD_GAME, async () => {
-    return readJsonOrDefault(storePaths.game, null);
+    try {
+      return await readJsonOrDefault(storePaths.game, null);
+    } catch (err) {
+      console.error("[ipc] LOAD_GAME failed:", err);
+      return null;
+    }
   });
 
   ipcMain.handle(IPC_CHANNELS.SAVE_STATS, async (_event, payload) => {
-    atomicWriteJson(storePaths.stats, payload);
-    return { ok: true };
+    try {
+      await atomicWriteJson(storePaths.stats, payload);
+      return { ok: true };
+    } catch (err) {
+      console.error("[ipc] SAVE_STATS failed:", err);
+      return { ok: false, error: err.message };
+    }
   });
 
   ipcMain.handle(IPC_CHANNELS.LOAD_STATS, async () => {
-    return readJsonOrDefault(storePaths.stats, null);
+    try {
+      return await readJsonOrDefault(storePaths.stats, null);
+    } catch (err) {
+      console.error("[ipc] LOAD_STATS failed:", err);
+      return null;
+    }
   });
 
   ipcMain.handle(IPC_CHANNELS.SAVE_ACHIEVEMENTS, async (_event, payload) => {
-    atomicWriteJson(storePaths.achievements, payload);
-    return { ok: true };
+    try {
+      await atomicWriteJson(storePaths.achievements, payload);
+      return { ok: true };
+    } catch (err) {
+      console.error("[ipc] SAVE_ACHIEVEMENTS failed:", err);
+      return { ok: false, error: err.message };
+    }
   });
 
   ipcMain.handle(IPC_CHANNELS.LOAD_ACHIEVEMENTS, async () => {
-    return readJsonOrDefault(storePaths.achievements, null);
+    try {
+      return await readJsonOrDefault(storePaths.achievements, null);
+    } catch (err) {
+      console.error("[ipc] LOAD_ACHIEVEMENTS failed:", err);
+      return null;
+    }
   });
 }
 

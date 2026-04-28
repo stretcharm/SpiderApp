@@ -1290,6 +1290,12 @@ function onPointerCancel(event) {
 
 function bindKeyboard() {
   window.addEventListener("keydown", (event) => {
+    // Guard against keyboard shortcuts while editing form controls.
+    // Allow the browser to handle text input naturally in these cases.
+    if (event.target.matches('input, textarea, select, [contenteditable="true"]')) {
+      return;
+    }
+
     const action = window.spiderInteraction.keyboardActionFromEvent({
       key: event.key,
       ctrlKey: event.ctrlKey,
