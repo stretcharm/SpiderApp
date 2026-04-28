@@ -6,8 +6,10 @@ const stockStackEl = document.getElementById("stockStack");
 const stockCountEl = document.getElementById("stockCount");
 const completeRunSlotsEl = document.getElementById("completeRunSlots");
 const helpDialogEl = document.getElementById("helpDialog");
-const modeSelectEl = document.getElementById("modeSelect");
-const themeSelectEl = document.getElementById("themeSelect");
+const modeSelectEl = document.getElementById("settingsMode");
+const themeSelectEl = document.getElementById("settingsTheme");
+const modeBadgeEl = document.getElementById("modeBadge");
+const themeBadgeEl = document.getElementById("themeBadge");
 const newGameButtonEl = document.getElementById("newGameButton");
 const restartButtonEl = document.getElementById("restartButton");
 const dealButtonEl = document.getElementById("dealButton");
@@ -27,6 +29,21 @@ const ASSET_BASE = '../../assets/cards';
 // Save format version. Bump this whenever the snapshot schema changes in a
 // backwards-incompatible way, and add a migration branch in restoreFromPersistence.
 const CURRENT_SAVE_VERSION = 1;
+
+const PIP_POSITIONS = {
+  1: [[90, 126]],
+  2: [[90, 78], [90, 174]],
+  3: [[90, 70], [90, 126], [90, 182]],
+  4: [[62, 74], [118, 74], [62, 178], [118, 178]],
+  5: [[62, 74], [118, 74], [90, 126], [62, 178], [118, 178]],
+  6: [[62, 70], [118, 70], [62, 126], [118, 126], [62, 182], [118, 182]],
+  7: [[62, 66], [118, 66], [62, 112], [118, 112], [90, 146], [62, 188], [118, 188]],
+  8: [[62, 64], [118, 64], [62, 104], [118, 104], [62, 146], [118, 146], [62, 188], [118, 188]],
+  9: [[62, 60], [118, 60], [62, 98], [118, 98], [90, 126], [62, 154], [118, 154], [62, 192], [118, 192]],
+  10: [[62, 56], [118, 56], [62, 90], [118, 90], [62, 124], [118, 124], [62, 158], [118, 158], [62, 192], [118, 192]]
+};
+
+const artImageCache = new Map();
 
 // Rank name used by hayeah/mattcain filenames: ace, 2-10 (numeric), jack, queen, king
 function rankToFileName(rank) {
@@ -78,24 +95,67 @@ function getCardBackUrl() {
   return null;
 }
 
+function withCachedArtImage(url, alt, onReady, onError) {
+  const existing = artImageCache.get(url);
+  if (existing && existing.status === 'ready') {
+    const clone = existing.image.cloneNode(true);
+    clone.className = 'card-art';
+    clone.alt = alt;
+    onReady(clone);
+    return;
+  }
+  if (existing && existing.status === 'error') {
+    onError();
+    return;
+  }
+  if (existing && existing.status === 'loading') {
+    existing.waiters.push({ alt, onReady, onError });
+    return;
+  }
+
+  const image = new window.Image();
+  image.decoding = 'async';
+  image.className = 'card-art';
+
+  const entry = {
+    status: 'loading',
+    image,
+    waiters: [{ alt, onReady, onError }]
+  };
+  artImageCache.set(url, entry);
+
+  image.onload = () => {
+    entry.status = 'ready';
+    const waiters = entry.waiters.splice(0, entry.waiters.length);
+    waiters.forEach((waiter) => {
+      const clone = image.cloneNode(true);
+      clone.className = 'card-art';
+      clone.alt = waiter.alt;
+      waiter.onReady(clone);
+    });
+  };
+
+  image.onerror = () => {
+    entry.status = 'error';
+    const waiters = entry.waiters.splice(0, entry.waiters.length);
+    waiters.forEach((waiter) => waiter.onError());
+  };
+
+  image.src = url;
+}
+
 function applyCardArt(cardEl, card, isFaceDown) {
   if (isFaceDown) {
     const backUrl = getCardBackUrl();
     if (!backUrl) return;
-    const img = new window.Image();
-    img.decoding = 'async';
-    img.className = 'card-art';
-    img.alt = 'card back';
-    img.onload = () => {
+    withCachedArtImage(backUrl, 'card back', (img) => {
       cardEl.classList.remove('pending-art');
       cardEl.innerHTML = '';
       cardEl.appendChild(img);
-    };
-    img.onerror = () => {
+    }, () => {
       cardEl.classList.remove('pending-art');
       cardEl.innerHTML = cardSvgMarkup(card, true);
-    };
-    img.src = backUrl;
+    });
     return;
   }
 
@@ -117,20 +177,14 @@ function applyCardArt(cardEl, card, isFaceDown) {
   const url = getCardFrontUrl(card);
   if (!url) return;
 
-  const img = new window.Image();
-  img.decoding = 'async';
-  img.className = 'card-art';
-  img.alt = cardFullLabel(card);
-  img.onload = () => {
+  withCachedArtImage(url, cardFullLabel(card), (img) => {
     cardEl.classList.remove('pending-art');
     cardEl.innerHTML = '';
     cardEl.appendChild(img);
-  };
-  img.onerror = () => {
+  }, () => {
     cardEl.classList.remove('pending-art');
     cardEl.innerHTML = cardSvgMarkup(card, false);
-  };
-  img.src = url;
+  });
 }
 
 function shouldUseDeferredArt(isFaceDown) {
@@ -146,8 +200,13 @@ const MAX_HISTORY_DEPTH = 200;
 // Keyed card element cache — maps cardId -> HTMLElement so DOM nodes are reused
 // across renders instead of being destroyed and recreated every frame.
 const cardNodeCache = new Map();
+// Cached decoded card images keyed by URL.
+// Cleared when card-front/card-back configuration changes.
+// Browser-level URL caching still applies; this avoids repeated Image setup.
+
 // Stable column element references — created once, reused every render.
 let boardColumnEls = null;
+let lastSizingSignature = null;
 
 let state = null;
 let activeSeed = "";
@@ -262,19 +321,7 @@ function cardSuitColor(card) {
 }
 
 function getPipPositions(rank) {
-  const map = {
-    1: [[90, 126]],
-    2: [[90, 78], [90, 174]],
-    3: [[90, 70], [90, 126], [90, 182]],
-    4: [[62, 74], [118, 74], [62, 178], [118, 178]],
-    5: [[62, 74], [118, 74], [90, 126], [62, 178], [118, 178]],
-    6: [[62, 70], [118, 70], [62, 126], [118, 126], [62, 182], [118, 182]],
-    7: [[62, 66], [118, 66], [62, 112], [118, 112], [90, 146], [62, 188], [118, 188]],
-    8: [[62, 64], [118, 64], [62, 104], [118, 104], [62, 146], [118, 146], [62, 188], [118, 188]],
-    9: [[62, 60], [118, 60], [62, 98], [118, 98], [90, 126], [62, 154], [118, 154], [62, 192], [118, 192]],
-    10: [[62, 56], [118, 56], [62, 90], [118, 90], [62, 124], [118, 124], [62, 158], [118, 158], [62, 192], [118, 192]]
-  };
-  return map[rank] || [];
+  return PIP_POSITIONS[rank] || [];
 }
 
 function cardSvgMarkup(card, isFaceDown) {
@@ -848,6 +895,7 @@ function snapshotForHistory(s) {
 
 function invalidateCardCache() {
   cardNodeCache.clear();
+  artImageCache.clear();
 }
 
 function getBoardHash() {
@@ -889,6 +937,14 @@ function applyMove(move) {
   handleCompletion(previousStatus);
   queueSave();
   render();
+}
+
+function handleDealStock() {
+  try {
+    applyMove({ type: "DEAL_STOCK" });
+  } catch {
+    setStatusDetail("Cannot deal stock right now.");
+  }
 }
 
 function undoMove() {
@@ -1311,11 +1367,7 @@ function bindKeyboard() {
     } else if (action === "restart_seed") {
       startNewGame(activeSeed);
     } else if (action === "deal_stock") {
-      try {
-        applyMove({ type: "DEAL_STOCK" });
-      } catch {
-        setStatusDetail("Cannot deal stock right now.");
-      }
+      handleDealStock();
     } else if (action === "hint") {
       showHint();
     }
@@ -1345,8 +1397,6 @@ function optimizeCardSizing() {
     cardWidth = Math.max(60, (boardInner - gaps) / numCols);
   }
 
-  document.documentElement.style.setProperty('--card-display-width', `${Math.round(cardWidth)}px`);
-
   // Card height from the SVG viewBox aspect ratio (180 × 250).
   const cardHeight = cardWidth * (250 / 180);
 
@@ -1365,6 +1415,20 @@ function optimizeCardSizing() {
     return downCount + effectiveUp;
   });
   const maxCards = Math.max(1, ...perColumnCounts);
+
+  const sizingSignature = [
+    Math.round(cardWidth),
+    Math.round(availableHeight),
+    maxCards,
+    stackingMode,
+    maxFaceUpCards
+  ].join('|');
+  if (sizingSignature === lastSizingSignature) {
+    return;
+  }
+  lastSizingSignature = sizingSignature;
+
+  document.documentElement.style.setProperty('--card-display-width', `${Math.round(cardWidth)}px`);
 
   // If there's nothing to stack or no extra space, leave default sizing.
   if (maxCards <= 1 || availableHeight <= cardHeight) return;
@@ -1481,6 +1545,14 @@ function ensureBoardColumns(count) {
 function render() {
   renderTopLane();
 
+  if (modeBadgeEl) {
+    modeBadgeEl.textContent = formatModeLabel(state.mode);
+  }
+  if (themeBadgeEl) {
+    const themeLabel = themeSelectEl?.selectedOptions?.[0]?.textContent || "Theme";
+    themeBadgeEl.textContent = themeLabel;
+  }
+
   document.body.classList.toggle("celebrate", state.status === "won");
 
   ensureBoardColumns(state.columns.length);
@@ -1591,21 +1663,9 @@ function renderTopLane() {
 }
 
 function wireControls() {
-  modeSelectEl.addEventListener("change", () => {
-    startNewGame(randomSeed());
-  });
-  themeSelectEl.addEventListener("change", () => {
-    document.documentElement.dataset.theme = themeSelectEl.value;
-  });
   newGameButtonEl.addEventListener("click", () => startNewGame(randomSeed()));
   restartButtonEl.addEventListener("click", () => startNewGame(activeSeed));
-  dealButtonEl.addEventListener("click", () => {
-    try {
-      applyMove({ type: "DEAL_STOCK" });
-    } catch {
-      setStatusDetail("Cannot deal stock right now.");
-    }
-  });
+  dealButtonEl.addEventListener("click", handleDealStock);
   undoButtonEl.addEventListener("click", undoMove);
   redoButtonEl.addEventListener("click", redoMove);
   hintButtonEl.addEventListener("click", showHint);
@@ -1617,13 +1677,7 @@ function wireControls() {
     renderStatisticsDialog();
     statsDialogEl.showModal();
   });
-  stockPileEl.addEventListener("click", () => {
-    try {
-      applyMove({ type: "DEAL_STOCK" });
-    } catch {
-      setStatusDetail("Cannot deal stock right now.");
-    }
-  });
+  stockPileEl.addEventListener("click", handleDealStock);
   helpButtonEl.addEventListener("click", () => {
     helpDialogEl.showModal();
   });
@@ -1718,10 +1772,8 @@ function wirePointer() {
 function wireSettings() {
   const settingsDialogEl   = document.getElementById('settingsDialog');
   const settingsButtonEl   = document.getElementById('settingsButton');
-  const settingsThemeEl    = document.getElementById('settingsTheme');
   const settingsFrontSetEl = document.getElementById('settingsFrontSet');
   const settingsBackSetEl  = document.getElementById('settingsBackSet');
-  const settingsModeEl     = document.getElementById('settingsMode');
   const settingsStackingEl = document.getElementById('settingsStackingMode');
   const settingsMaxFaceUpEl = document.getElementById('settingsMaxFaceUp');
 
@@ -1729,19 +1781,17 @@ function wireSettings() {
 
   settingsButtonEl.addEventListener('click', () => {
     // Sync current values into the dialog before opening
-    settingsThemeEl.value    = themeSelectEl.value || 'classic';
     settingsFrontSetEl.value = CARD_ASSET_SET || 'builtin';
     settingsBackSetEl.value  = CARD_BACK_SET  || 'builtin';
-    settingsModeEl.value     = String(modeSelectEl.value);
     if (settingsStackingEl) settingsStackingEl.value = stackingMode || 'compact';
     if (settingsMaxFaceUpEl) settingsMaxFaceUpEl.value = String(maxFaceUpCards || '');
     settingsDialogEl.showModal();
   });
 
-  settingsThemeEl.addEventListener('change', () => {
-    const theme = settingsThemeEl.value;
+  themeSelectEl.addEventListener('change', () => {
+    const theme = themeSelectEl.value;
     document.documentElement.dataset.theme = theme;
-    themeSelectEl.value = theme;
+    render();
     queueSave();
   });
 
@@ -1759,8 +1809,7 @@ function wireSettings() {
     render();
   });
 
-  settingsModeEl.addEventListener('change', () => {
-    modeSelectEl.value = settingsModeEl.value;
+  modeSelectEl.addEventListener('change', () => {
     startNewGame(randomSeed());
   });
   if (settingsStackingEl) {

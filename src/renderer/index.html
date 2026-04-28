@@ -12,22 +12,8 @@
         <div class="title-row">
           <h1>Spider Solitaire</h1>
           <div class="controls">
-            <label>
-              Mode
-              <select id="modeSelect">
-                <option value="1">1 Suit</option>
-                <option value="2">2 Suit</option>
-                <option value="4">4 Suit</option>
-              </select>
-            </label>
-            <label>
-              Theme
-              <select id="themeSelect">
-                <option value="classic">Classic Felt</option>
-                <option value="harbor">Harbor Blue</option>
-                <option value="sunset">Sunset Club</option>
-              </select>
-            </label>
+            <span class="status-chip" id="modeBadge" aria-label="Current game mode">1 Suit</span>
+            <span class="status-chip" id="themeBadge" aria-label="Current table theme">Classic Felt</span>
             <button id="newGameButton" type="button">New Game</button>
             <button id="restartButton" type="button">Restart Seed</button>
             <button id="dealButton" type="button">Deal Stock</button>
