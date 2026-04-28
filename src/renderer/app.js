@@ -206,11 +206,15 @@ let boardColumnEls = null;
 let lastSizingSignature = null;
 
 const STACK_SIZING_STEP = 3;
-const COMPACT_VISIBLE_RATIO = 0.28;
-const EXPANDED_MIN_VISIBLE_RATIO = 0.18;
-const MAX_VISIBLE_RATIO = 0.55;
-const ABSOLUTE_MIN_VISIBLE_PX = 10;
-const TARGET_BOTTOM_BREATHING_ROOM_PX = 72;
+// Face-up cards: default visible strip (40% of card height).  Tightens
+// automatically when stacks are long enough to need it.
+const COMPACT_VISIBLE_RATIO = 0.40;
+// Absolute minimum visible strip for face-up cards in very long stacks.
+const MIN_VISIBLE_UP_RATIO = 0.20;
+const ABSOLUTE_MIN_VISIBLE_PX = 14;
+// Face-down cards always show a fixed-pixel strip regardless of stack depth.
+// 12 px is enough to count them and see the top-border design without wasting space.
+const VISIBLE_DOWN_PX = 12;
 
 let state = null;
 let activeSeed = "";
@@ -1519,13 +1523,22 @@ function bindKeyboard() {
  * Measures the actual rendered card dimensions and computes the optimal
  * card overlap so the tallest column fits within the board without scrolling.
  * Also syncs --card-display-width so stock/completion slots match board cards.
+ *
+ * Column height formula:
+ *   height = downCount × VISIBLE_DOWN_PX + (upCount − 1) × visibleUp + cardHeight
+ *
+ * Solving for the maximum visibleUp that keeps column ≤ availableHeight:
+ *   visibleUp ≤ (availableHeight − downCount × VISIBLE_DOWN_PX − cardHeight) / (upCount − 1)
+ *
+ * We take the minimum across all columns (most constrained wins), then
+ * clamp between [minVisible, defaultVisible].
  */
 function optimizeCardSizing() {
   if (!state || !state.columns) return;
 
-  // --- Card width ---
-  // Prefer measured width from a rendered card; fall back to estimating from
-  // the board's inner width so we can call this before the first render too.
+  // --- Measure actual card width ---
+  // Prefer a rendered card for accuracy. If no cards exist yet (first call
+  // before first render) fall back to an estimate from the board dimensions.
   const firstCard = boardEl.querySelector('.column .card');
   let cardWidth = 0;
   if (firstCard) {
@@ -1533,81 +1546,77 @@ function optimizeCardSizing() {
   }
   if (cardWidth <= 0) {
     const numCols = state.columns.length || 10;
-    const boardInner = boardEl.clientWidth - 28; // subtract 14px padding each side
-    const gaps = (numCols - 1) * 10;
-    cardWidth = Math.max(60, (boardInner - gaps) / numCols);
+    const boardInner = boardEl.clientWidth - 20; // 10px padding each side
+    const gaps = (numCols - 1) * 6;              // 6px grid gap
+    const colWidth = (boardInner - gaps) / numCols;
+    cardWidth = Math.max(52, colWidth - 16);     // subtract 8px column padding each side
   }
 
-  // Card height from the SVG viewBox aspect ratio (180 × 250).
   const cardHeight = cardWidth * (250 / 180);
 
-  // --- Available column height inside the board ---
-  // clientHeight respects the flex-grown height after layout.
-  const boardPad = 28; // 14px top + 14px bottom padding
+  // Available vertical space inside the board element.
+  const boardPad = 20; // 10px top + 10px bottom
   const availableHeight = boardEl.clientHeight - boardPad;
-  // Compute maximum stack depth to consider when sizing.
-  // Cap face-up cards per-column if the user configured `maxFaceUpCards`.
-  const perColumnCounts = state.columns.map((col) => {
-    const downCount = Array.isArray(col.down) ? col.down.length : 0;
-    const upCount = Array.isArray(col.up) ? col.up.length : 0;
-    const effectiveUp = (typeof maxFaceUpCards === 'number' && maxFaceUpCards > 0)
-      ? Math.min(upCount, maxFaceUpCards)
-      : upCount;
-    return downCount + effectiveUp;
-  });
-  const maxCards = Math.max(1, ...perColumnCounts);
-  // Only re-size when stack depth crosses a bucket boundary so card spacing
-  // does not visibly shift on every single move.
-  const bucketedMaxCards = Math.max(1, Math.ceil(maxCards / STACK_SIZING_STEP) * STACK_SIZING_STEP);
+
+  // Build a sizing signature bucketed to STACK_SIZING_STEP so that overlap
+  // only changes at coarse depth intervals, not on every single move.
+  const maxTotalCards = Math.max(0, ...state.columns.map((col) => {
+    const d = Array.isArray(col.down) ? col.down.length : 0;
+    const u = Array.isArray(col.up)   ? col.up.length   : 0;
+    return d + u;
+  }));
+  const bucketedTotal = Math.max(1, Math.ceil(maxTotalCards / STACK_SIZING_STEP) * STACK_SIZING_STEP);
 
   const sizingSignature = [
     Math.round(cardWidth),
     Math.round(availableHeight),
-    bucketedMaxCards,
+    bucketedTotal,
     stackingMode,
     maxFaceUpCards
   ].join('|');
-  if (sizingSignature === lastSizingSignature) {
-    return;
-  }
+  if (sizingSignature === lastSizingSignature) return;
   lastSizingSignature = sizingSignature;
 
   document.documentElement.style.setProperty('--card-display-width', `${Math.round(cardWidth)}px`);
 
-  // If there's nothing to stack or no extra space, leave default sizing.
-  if (bucketedMaxCards <= 1 || availableHeight <= cardHeight) return;
+  if (availableHeight <= cardHeight) return;
 
-  const idealVisible = (availableHeight - cardHeight) / (bucketedMaxCards - 1);
+  // Default visible strip for face-up cards in compact mode.
+  const defaultVisibleUp = cardHeight * COMPACT_VISIBLE_RATIO;
+  const minVisibleUp = Math.max(ABSOLUTE_MIN_VISIBLE_PX, cardHeight * MIN_VISIBLE_UP_RATIO);
 
-  // Determine visible portion between stacked cards based on the chosen mode.
-  let visibleUp;
-  if (stackingMode === 'compact') {
-    // Compact mode keeps its default spacing and only tightens overlap once
-    // long stacks would consume the desired breathing room near the bottom.
-    const compactVisible = cardHeight * COMPACT_VISIBLE_RATIO;
-    const minVisible = Math.max(ABSOLUTE_MIN_VISIBLE_PX, cardHeight * 0.1);
-    const idealWithBreathingRoom = (availableHeight - TARGET_BOTTOM_BREATHING_ROOM_PX - cardHeight) / (bucketedMaxCards - 1);
-    visibleUp = compactVisible > idealWithBreathingRoom
-      ? Math.max(minVisible, idealWithBreathingRoom)
-      : compactVisible;
-  } else {
-    // Expanded: auto-fit the tallest column into the available height,
-    // clamped to a readable range (same rules as before).
-    const minVisible = Math.max(ABSOLUTE_MIN_VISIBLE_PX, cardHeight * EXPANDED_MIN_VISIBLE_RATIO);
-    const maxVisible = cardHeight * MAX_VISIBLE_RATIO;
-    visibleUp = Math.max(minVisible, Math.min(maxVisible, idealVisible));
+  // Find the column that most tightly constrains visibleUp.
+  let maxAllowedVisibleUp = defaultVisibleUp;
+
+  for (const col of state.columns) {
+    const downCount = Array.isArray(col.down) ? col.down.length : 0;
+    let upCount     = Array.isArray(col.up)   ? col.up.length   : 0;
+    if (typeof maxFaceUpCards === 'number' && maxFaceUpCards > 0) {
+      upCount = Math.min(upCount, maxFaceUpCards);
+    }
+    if (upCount <= 1) continue; // single or empty up-stack: not a constraint
+
+    // Space available for the (upCount − 1) inter-card gaps in this column.
+    const fixedHeight = downCount * VISIBLE_DOWN_PX + cardHeight;
+    const spaceForGaps = availableHeight - fixedHeight;
+    if (spaceForGaps <= 0) {
+      // Pathologically deep column — clamp to absolute minimum.
+      maxAllowedVisibleUp = minVisibleUp;
+      break;
+    }
+    const columnLimit = spaceForGaps / (upCount - 1);
+    if (columnLimit < maxAllowedVisibleUp) {
+      maxAllowedVisibleUp = columnLimit;
+    }
   }
 
-  // Overlap for face-up cards (used for visible spacing between up cards)
+  const visibleUp = Math.max(minVisibleUp, maxAllowedVisibleUp);
   const overlapUp = Math.round(cardHeight - visibleUp);
   document.documentElement.style.setProperty('--card-overlap-up', `${Math.max(0, overlapUp)}px`);
 
-  // Face-down stacks should use twice the face-up overlap (per request),
-  // but clamp so at least a few pixels remain visible.
-  const desiredOverlapDown = overlapUp * 2;
-  const minVisibleDown = 6; // pixels visible at minimum for face-down stacks
-  const maxAllowedOverlapDown = Math.max(0, Math.round(cardHeight - minVisibleDown));
-  const overlapDown = Math.min(Math.max(0, Math.round(desiredOverlapDown)), maxAllowedOverlapDown);
+  // Face-down cards: fixed small strip (enough to count, not more).
+  const maxAllowedOverlapDown = Math.max(0, Math.round(cardHeight - 6));
+  const overlapDown = Math.min(Math.round(cardHeight - VISIBLE_DOWN_PX), maxAllowedOverlapDown);
   document.documentElement.style.setProperty('--card-overlap-down', `${overlapDown}px`);
 }
 
@@ -1694,6 +1703,10 @@ function ensureBoardColumns(count) {
 // ---------------------------------------------------------------------------
 
 function render() {
+  // Set CSS overlap variables BEFORE touching the DOM so the browser never
+  // paints a frame with stale sizing — this eliminates the jitter/scroll flash.
+  optimizeCardSizing();
+
   renderTopLane();
 
   document.body.classList.toggle("celebrate", state.status === "won");
@@ -1770,8 +1783,6 @@ function render() {
     statusEl.textContent = `Score: ${state.score}\nMoves: ${state.moves}\nTime: ${formatElapsed(elapsedMs())}\nRuns: ${state.completedRuns}`;
   }
 
-  // Compute sizing after the browser has laid out the new DOM.
-  window.requestAnimationFrame(optimizeCardSizing);
   window.requestAnimationFrame(playPendingAnimations);
 }
 
