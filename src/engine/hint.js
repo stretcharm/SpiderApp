@@ -4,12 +4,17 @@ function evaluateMove(state, move) {
   const source = state.columns[move.sourceColumn];
   const destination = state.columns[move.targetColumn];
   const movingHead = source.up[move.startIndex];
+  const sourceCardAbove = move.startIndex > 0 ? source.up[move.startIndex - 1] : null;
 
   let score = 0;
 
   const destinationTop = destination.up[destination.up.length - 1] || null;
-  if (destinationTop && destinationTop.suit === movingHead.suit) {
-    score += 100;
+  if (destinationTop) {
+    score += 80;
+
+    if (destinationTop.suit === movingHead.suit) {
+      score += 120;
+    }
   }
 
   const movesEntireUpStack = move.startIndex === 0;
@@ -20,10 +25,18 @@ function evaluateMove(state, move) {
   const targetIsEmpty = destination.up.length === 0 && destination.down.length === 0;
   if (targetIsEmpty) {
     if (source.down.length > 0 && movesEntireUpStack) {
-      score += 30;
+      score += 10;
     } else {
-      score -= 10;
+      score -= 80;
     }
+  }
+
+  const splitsSameSuitRun =
+    sourceCardAbove &&
+    sourceCardAbove.suit === movingHead.suit &&
+    sourceCardAbove.rank === movingHead.rank + 1;
+  if (splitsSameSuitRun) {
+    score -= 160;
   }
 
   const runLength = source.up.length - move.startIndex;
