@@ -1,4 +1,4 @@
-const { getBestHint, getRankedMoves } = require("../src/engine");
+const { getBestHint, getRankedMoves, getRankedHints } = require("../src/engine");
 
 function card(id, suit, rank) {
   return { id, suit, rank };
@@ -63,5 +63,20 @@ describe("hint ranking", () => {
     expect(hint.sourceColumn).toBe(0);
     expect(hint.startIndex).toBe(0);
     expect(hint.targetColumn).toBe(1);
+  });
+
+  it("does not hint moving a full top stack to an empty column", () => {
+    const state = blankState();
+    state.columns[0].up = [card("s7", "S", 7), card("s6", "S", 6)];
+
+    expect(getRankedMoves(state)).toContainEqual(
+      expect.objectContaining({
+        sourceColumn: 0,
+        startIndex: 0,
+        targetColumn: 1
+      })
+    );
+    expect(getRankedHints(state)).toEqual([]);
+    expect(getBestHint(state)).toBeNull();
   });
 });

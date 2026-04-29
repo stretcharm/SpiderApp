@@ -2,7 +2,7 @@ const { createInitialState } = require("./state");
 const { applyCommand } = require("./commands");
 const { stateHash } = require("./hash");
 const { enumerateLegalMoves, legalStockDeal } = require("./rules");
-const { getRankedMoves, getBestHint } = require("./hint");
+const { getRankedMoves, getRankedHints, getBestHint } = require("./hint");
 
 module.exports = {
   createInitialState,
@@ -11,5 +11,6 @@ module.exports = {
   enumerateLegalMoves,
   legalStockDeal,
   getRankedMoves,
+  getRankedHints,
   getBestHint
 };

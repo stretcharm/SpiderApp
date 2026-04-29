@@ -1121,7 +1121,7 @@ function redoMove() {
 }
 
 function showHint() {
-  const rankedMoves = window.spiderEngine.getRankedMoves(state);
+  const rankedMoves = window.spiderEngine.getRankedHints(state);
   const boardHash = getBoardHash();
   const resolution = window.spiderInteraction.resolveCycledHint({
     rankedMoves,

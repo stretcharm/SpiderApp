@@ -1,5 +1,14 @@
 const { enumerateLegalMoves } = require("./rules");
 
+function isEmptyColumnMoveWithoutHintBenefit(state, move) {
+  const source = state.columns[move.sourceColumn];
+  const destination = state.columns[move.targetColumn];
+  const sourceHasHiddenCards = source.down.length > 0;
+  const targetIsEmpty = destination.up.length === 0 && destination.down.length === 0;
+
+  return !sourceHasHiddenCards && targetIsEmpty;
+}
+
 function evaluateMove(state, move) {
   const source = state.columns[move.sourceColumn];
   const destination = state.columns[move.targetColumn];
@@ -68,12 +77,19 @@ function getRankedMoves(state) {
     });
 }
 
+function getRankedHints(state) {
+  return getRankedMoves(state).filter((move) => {
+    return !isEmptyColumnMoveWithoutHintBenefit(state, move);
+  });
+}
+
 function getBestHint(state) {
-  const ranked = getRankedMoves(state);
+  const ranked = getRankedHints(state);
   return ranked.length > 0 ? ranked[0] : null;
 }
 
 module.exports = {
   getRankedMoves,
+  getRankedHints,
   getBestHint
 };

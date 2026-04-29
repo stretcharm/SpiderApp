@@ -22,6 +22,7 @@ contextBridge.exposeInMainWorld("spiderEngine", {
   stateHash: engine.stateHash,
   legalStockDeal: engine.legalStockDeal,
   getRankedMoves: engine.getRankedMoves,
+  getRankedHints: engine.getRankedHints,
   getBestHint: engine.getBestHint
 });
 
