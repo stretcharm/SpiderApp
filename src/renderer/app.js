@@ -704,12 +704,24 @@ function playVictoryReturnAnimation() {
   victoryReturnAnimationRunning = true;
 
   let latestEndMs = 0;
+  const columnEls = Array.from(boardEl.querySelectorAll(".column"));
+  
   completedRunCards.forEach((card, slotIndex) => {
     const slotEl = completeRunSlotsEl.querySelector(`.run-slot[data-slot-index="${slotIndex}"]`);
     if (!slotEl) {
       return;
     }
-    const sourceRect = slotEl.getBoundingClientRect();
+    
+    // Distribute cards to columns across the board
+    const targetColumnIndex = slotIndex % columnEls.length;
+    const targetColumn = columnEls[targetColumnIndex];
+    if (!targetColumn) {
+      return;
+    }
+
+    const slotRect = slotEl.getBoundingClientRect();
+    const columnRect = targetColumn.getBoundingClientRect();
+
     for (let i = 0; i < COMPLETION_RUN_CARD_COUNT; i += 1) {
       const rank = COMPLETION_RUN_CARD_COUNT - i;
       const animCard = {
@@ -717,53 +729,59 @@ function playVictoryReturnAnimation() {
         rank,
         id: `${card.id}-victory-anim-${rank}`
       };
-      const showFace = i % 4 === 0 || rank === 1;
-      const isFaceDown = !showFace;
 
       const flyer = document.createElement("div");
       flyer.className = "card victory-return-flyer";
-      flyer.dataset.face = isFaceDown ? "down" : "up";
+      flyer.dataset.face = "up";
       flyer.dataset.rank = String(animCard.rank);
       flyer.dataset.suit = animCard.suit;
-      if (shouldUseDeferredArt(isFaceDown)) {
-        flyer.classList.add("pending-art");
-      } else {
-        flyer.innerHTML = cardSvgMarkup(animCard, isFaceDown);
-      }
-      applyCardArt(flyer, animCard, isFaceDown);
+      flyer.innerHTML = cardSvgMarkup(animCard, false);
+      applyCardArt(flyer, animCard, false);
 
-      const fromOffsetX = (i % 4) * 2;
-      const fromOffsetY = -i * 2;
+      // Position flyer at the RUN-SLOT (where animation should START)
       flyer.style.position = "fixed";
-      flyer.style.left = `${sourceRect.left + fromOffsetX}px`;
-      flyer.style.top = `${sourceRect.top + fromOffsetY}px`;
-      flyer.style.width = `${sourceRect.width}px`;
-      flyer.style.height = `${sourceRect.height}px`;
+      flyer.style.left = `${slotRect.left}px`;
+      flyer.style.top = `${slotRect.top}px`;
+      flyer.style.width = `${slotRect.width}px`;
+      flyer.style.height = `${slotRect.height}px`;
       flyer.style.zIndex = String(1000 + slotIndex * 20 + i);
       flyer.style.pointerEvents = "none";
       flyer.style.margin = "0";
-      flyer.style.transformOrigin = "center center";
-      flyer.style.willChange = "transform, opacity";
+      flyer.style.transformOrigin = "top left";
+      flyer.style.willChange = "transform";
 
-      const targetLeft = boardRect.left + 10 + Math.random() * Math.max(20, boardRect.width - sourceRect.width - 20);
-      const targetTop = boardRect.top + 10 + Math.random() * Math.max(20, boardRect.height - sourceRect.height - 20);
-      const dx = targetLeft - (sourceRect.left + fromOffsetX);
-      const dy = targetTop - (sourceRect.top + fromOffsetY);
-      const rotate = (Math.random() * 24) - 12;
-      const scale = 0.92 + (Math.random() * 0.16);
-      const delayMs = 140 + slotIndex * 130 + i * 28;
-      const durationMs = 1000 + Math.floor(Math.random() * 280);
-      latestEndMs = Math.max(latestEndMs, delayMs + durationMs);
+      // Calculate the delta to animate TO the target column
+      const dx = columnRect.left - slotRect.left;
+      const dy = columnRect.top - slotRect.top;
+      const sx = slotRect.width > 0 ? columnRect.width / slotRect.width : 1;
+      const sy = slotRect.height > 0 ? columnRect.height / slotRect.height : 1;
+
+      const cardDelayMs = slotIndex * 110 + i * 35;
+      const durationMs = 1100;
 
       document.body.appendChild(flyer);
 
       window.requestAnimationFrame(() => {
-        flyer.style.transition = `transform ${durationMs}ms cubic-bezier(0.16, 0.9, 0.26, 1) ${delayMs}ms, opacity ${durationMs}ms ease ${delayMs}ms`;
-        flyer.style.transform = `translate(${dx}px, ${dy}px) rotate(${rotate}deg) scale(${scale})`;
-        flyer.style.opacity = "0.94";
+        // Animate FROM run-slot TO board column
+        flyer.style.transition = `transform ${durationMs}ms cubic-bezier(0.2, 0.75, 0.2, 1) ${cardDelayMs}ms`;
+        flyer.style.transform = `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`;
       });
 
-      window.setTimeout(() => flyer.remove(), delayMs + durationMs + 180);
+      window.setTimeout(() => {
+        // Convert flyer to a real card element on the board at full size
+        const finalCard = document.createElement("div");
+        finalCard.className = "card";
+        finalCard.dataset.face = "up";
+        finalCard.dataset.rank = String(animCard.rank);
+        finalCard.dataset.suit = animCard.suit;
+        finalCard.dataset.cardId = animCard.id;
+        finalCard.innerHTML = cardSvgMarkup(animCard, false);
+        applyCardArt(finalCard, animCard, false);
+        targetColumn.appendChild(finalCard);
+        flyer.remove();
+      }, durationMs + cardDelayMs + 60);
+
+      latestEndMs = Math.max(latestEndMs, cardDelayMs + durationMs);
     }
   });
 
