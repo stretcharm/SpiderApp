@@ -1818,8 +1818,9 @@ function renderTopLane() {
 }
 
 function updateFullscreenButtonState() {
-  if (!fullscreenButtonEl) return;
   const inFullscreen = Boolean(document.fullscreenElement);
+  document.body.classList.toggle("fullscreen-active", inFullscreen);
+  if (!fullscreenButtonEl) return;
   fullscreenButtonEl.textContent = inFullscreen ? "🗗" : "⛶";
   fullscreenButtonEl.setAttribute("aria-label", inFullscreen ? "Exit fullscreen" : "Enter fullscreen");
   fullscreenButtonEl.title = inFullscreen ? "Exit fullscreen" : "Enter fullscreen";

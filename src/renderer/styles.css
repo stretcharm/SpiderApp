@@ -93,6 +93,10 @@ body {
   font-size: 1.12rem;
 }
 
+body.fullscreen-active .topbar h1 {
+  display: none;
+}
+
 .status-detail {
   min-height: 1.1rem;
   color: color-mix(in srgb, var(--ink) 90%, #ffe17a 10%);
