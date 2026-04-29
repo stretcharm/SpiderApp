@@ -340,19 +340,20 @@ function getPipPositions(rank) {
 
 function cardSvgMarkup(card, isFaceDown) {
   if (isFaceDown) {
+    const gid = card.id;
     return `
       <svg class="card-art" viewBox="0 0 180 250" preserveAspectRatio="none" aria-hidden="true">
         <defs>
-          <linearGradient id="backGrad" x1="0" y1="0" x2="0" y2="1">
+          <linearGradient id="backGrad-${gid}" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stop-color="var(--card-back-a)" />
             <stop offset="100%" stop-color="var(--card-back-b)" />
           </linearGradient>
-          <pattern id="cross" width="18" height="18" patternUnits="userSpaceOnUse">
+          <pattern id="cross-${gid}" width="18" height="18" patternUnits="userSpaceOnUse">
             <path d="M0 0 L18 18 M18 0 L0 18" stroke="rgba(255,255,255,0.22)" stroke-width="2" />
           </pattern>
         </defs>
-        <rect x="4" y="4" width="172" height="242" rx="14" fill="url(#backGrad)" />
-        <rect x="14" y="14" width="152" height="222" rx="10" fill="url(#cross)" />
+        <rect x="4" y="4" width="172" height="242" rx="14" fill="url(#backGrad-${gid})" />
+        <rect x="14" y="14" width="152" height="222" rx="10" fill="url(#cross-${gid})" />
       </svg>
     `;
   }
@@ -361,6 +362,7 @@ function cardSvgMarkup(card, isFaceDown) {
   const suit = cardSuitSymbol(card);
   const suitColor = cardSuitColor(card);
   const pips = getPipPositions(card.rank);
+  const gid = card.id;
   const pipMarkup = pips
     .map(([x, y]) => {
       return `<text x="${x}" y="${y}" text-anchor="middle" font-size="26" font-family="'Trebuchet MS', 'Segoe UI', sans-serif" fill="${suitColor}">${suit}</text>`;
@@ -371,12 +373,12 @@ function cardSvgMarkup(card, isFaceDown) {
     return `
       <svg class="card-art" viewBox="0 0 180 250" preserveAspectRatio="none" aria-hidden="true">
         <defs>
-          <linearGradient id="frontGrad" x1="0" y1="0" x2="0" y2="1">
+          <linearGradient id="frontGrad-${gid}" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stop-color="var(--card-front-a)" />
             <stop offset="100%" stop-color="var(--card-front-b)" />
           </linearGradient>
         </defs>
-        <rect x="4" y="4" width="172" height="242" rx="14" fill="url(#frontGrad)" />
+        <rect x="4" y="4" width="172" height="242" rx="14" fill="url(#frontGrad-${gid})" />
         <rect x="14" y="14" width="152" height="30" rx="8" fill="rgba(0,0,0,0.04)" />
         <text x="26" y="35" font-size="24" font-family="'Trebuchet MS', 'Segoe UI', sans-serif" font-weight="700" fill="${suitColor}">${rank}${suit}</text>
         <text x="90" y="146" text-anchor="middle" font-size="82" font-family="'Trebuchet MS', 'Segoe UI', sans-serif" font-weight="700" fill="${suitColor}">${rank}</text>
@@ -389,12 +391,12 @@ function cardSvgMarkup(card, isFaceDown) {
   return `
     <svg class="card-art" viewBox="0 0 180 250" preserveAspectRatio="none" aria-hidden="true">
       <defs>
-        <linearGradient id="frontGrad" x1="0" y1="0" x2="0" y2="1">
+        <linearGradient id="frontGrad-${gid}" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stop-color="var(--card-front-a)" />
           <stop offset="100%" stop-color="var(--card-front-b)" />
         </linearGradient>
       </defs>
-      <rect x="4" y="4" width="172" height="242" rx="14" fill="url(#frontGrad)" />
+      <rect x="4" y="4" width="172" height="242" rx="14" fill="url(#frontGrad-${gid})" />
       <rect x="14" y="14" width="152" height="30" rx="8" fill="rgba(0,0,0,0.04)" />
       <text x="26" y="35" font-size="24" font-family="'Trebuchet MS', 'Segoe UI', sans-serif" font-weight="700" fill="${suitColor}">${rank}${suit}</text>
       ${pipMarkup}
@@ -878,7 +880,7 @@ function formatScoreList(entries, formatter) {
   return entries
     .slice(0, 5)
     .map((entry) => {
-      return `<li>${formatter(entry)}<span class="score-meta">Seed ${escapeHtml(entry.seed)} | ${escapeHtml(formatDateTime(entry.timestamp))}</span></li>`;
+      return `<li>${escapeHtml(formatter(entry))}<span class="score-meta">Seed ${escapeHtml(entry.seed)} | ${escapeHtml(formatDateTime(entry.timestamp))}</span></li>`;
     })
     .join("");
 }
@@ -891,9 +893,7 @@ function renderStatisticsDialog() {
 
   const activeMode = Number(modeSelectEl.value || state?.mode || 1);
   const currentStats = getModeStats(activeMode);
-  const winRate = currentStats.completedGames === 0
-    ? "-"
-    : formatPercent(currentStats.wins / currentStats.completedGames);
+      const winRate = currentStats.completedGames === 0 ? "-" : formatPercent(currentStats.wins / currentStats.completedGames);
   const averagePoints = currentStats.completedGames === 0
     ? "-"
     : Math.round(currentStats.totalPoints / currentStats.completedGames).toLocaleString();
@@ -911,11 +911,11 @@ function renderStatisticsDialog() {
         : formatPercent(modeStats.wins / modeStats.completedGames);
       return `
         <tr>
-          <td>${formatModeLabel(mode)}</td>
+          <td>${escapeHtml(formatModeLabel(mode))}</td>
           <td>${modeStats.completedGames}</td>
           <td>${modeStats.wins}</td>
           <td>${modeStats.losses}</td>
-          <td>${modeWinRate}</td>
+          <td>${escapeHtml(modeWinRate)}</td>
         </tr>
       `;
     })
@@ -930,7 +930,7 @@ function renderStatisticsDialog() {
     <section class="stats-section">
       <div class="stats-grid">
         <div class="stats-card">
-          <h3>${formatModeLabel(activeMode)}</h3>
+          <h3>${escapeHtml(formatModeLabel(activeMode))}</h3>
           <p>${currentStats.completedGames}</p>
           <span>Completed games</span>
         </div>
@@ -989,7 +989,7 @@ function renderStatisticsDialog() {
     <section class="stats-section">
       <h3>Achievements</h3>
       <ul class="achievements-list">
-        ${achievements.map((achievement) => `<li>${achievement.unlocked ? "Unlocked" : "Locked"}: ${achievement.label}</li>`).join("")}
+        ${achievements.map((achievement) => `<li>${achievement.unlocked ? "Unlocked" : "Locked"}: ${escapeHtml(achievement.label)}</li>`).join("")}
       </ul>
     </section>
   `;
@@ -1015,10 +1015,6 @@ function startNewGame(seed) {
   setStatusDetail("");
   queueSave();
   render();
-}
-
-function cloneState(value) {
-  return structuredClone(value);
 }
 
 // History snapshots omit commandLog to avoid O(n²) memory growth.
@@ -1053,7 +1049,7 @@ function legalMovesForSource(sourceColumn, startIndex) {
 
 function applyMove(move) {
   const previousStatus = state.status;
-  const previousState = cloneState(state);
+  const previousState = structuredClone(state);
   const beforeCardRects = captureCardRects();
 
   // Execute engine command FIRST — only mutate history if it succeeds.
@@ -1301,7 +1297,7 @@ async function restoreFromPersistence() {
   }
 
   state = savedGame.state;
-  ensureStateShape(state);
+  state = ensureStateShape(state);
   activeSeed = savedGame.activeSeed;
   selection = savedGame.selection;
   clickCycle = savedGame.clickCycle;

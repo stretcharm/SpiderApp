@@ -53,7 +53,7 @@ function computeGlobalWinStats(byMode) {
 }
 
 function recordGameResult(progression, result) {
-  const next = JSON.parse(JSON.stringify(progression || createDefaultProgression()));
+  const next = structuredClone(progression || createDefaultProgression());
   const modeStats = next.byMode[result.mode] || createDefaultModeStats();
 
   modeStats.completedGames += 1;

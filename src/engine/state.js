@@ -8,7 +8,7 @@ function createEmptyColumns() {
 }
 
 function cloneState(state) {
-  return JSON.parse(JSON.stringify(state));
+  return structuredClone(state);
 }
 
 function createInitialState({ mode, seed }) {
