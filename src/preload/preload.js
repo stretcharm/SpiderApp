@@ -23,7 +23,9 @@ contextBridge.exposeInMainWorld("spiderEngine", {
   legalStockDeal: engine.legalStockDeal,
   getRankedMoves: engine.getRankedMoves,
   getRankedHints: engine.getRankedHints,
-  getBestHint: engine.getBestHint
+  getBestHint: engine.getBestHint,
+  analyzeWinnability: engine.analyzeWinnability,
+  findWinnableSeed: engine.findWinnableSeed
 });
 
 contextBridge.exposeInMainWorld("spiderProgression", {

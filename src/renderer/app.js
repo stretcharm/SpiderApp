@@ -246,6 +246,7 @@ let completionRecorded = false;
 let saveTimeout = null;
 let stackingMode = 'compact';
 let maxFaceUpCards = 16; // user-configurable target for face-up cards to fit (0 = disabled)
+let winnableGuaranteeMode = false; // only deal games estimated to be winnable
 let pendingAnimationPlan = null;
 let pendingVictoryReturnAnimation = null;
 let victoryReturnAnimationRunning = false;
@@ -496,6 +497,64 @@ function findAddedCompletedRuns(prevState, nextState) {
   return added;
 }
 
+function getVisibleCardOffsets() {
+  const rootStyles = getComputedStyle(document.documentElement);
+  const overlapUp = parseFloat(rootStyles.getPropertyValue("--card-overlap-up")) || 0;
+  const overlapDown = parseFloat(rootStyles.getPropertyValue("--card-overlap-down")) || 0;
+  const { cardHeight } = getCardDimensions();
+  return {
+    up: Math.max(1, cardHeight - overlapUp),
+    down: Math.max(1, cardHeight - overlapDown)
+  };
+}
+
+function getCompletionSourceRect(move, prevState, card, fallbackRect) {
+  if (!move || move.type !== "MOVE") {
+    return fallbackRect;
+  }
+
+  const destinationColumn = prevState.columns[move.targetColumn];
+  const sourceColumn = prevState.columns[move.sourceColumn];
+  if (!destinationColumn || !sourceColumn) {
+    return fallbackRect;
+  }
+
+  const movingCards = sourceColumn.up.slice(move.startIndex);
+  const movedIndex = movingCards.findIndex((item) => item.id === card.id);
+  const destinationIndex = destinationColumn.up.findIndex((item) => item.id === card.id);
+
+  let nextUpIndex = -1;
+  if (destinationIndex >= 0) {
+    nextUpIndex = destinationIndex;
+  } else if (movedIndex >= 0) {
+    nextUpIndex = destinationColumn.up.length + movedIndex;
+  } else {
+    return fallbackRect;
+  }
+
+  const targetColumnEl = boardColumnEls?.[move.targetColumn] || boardEl.querySelector(`.column[data-column="${move.targetColumn}"]`);
+  if (!targetColumnEl) {
+    return fallbackRect;
+  }
+
+  const columnRect = targetColumnEl.getBoundingClientRect();
+  const offsets = getVisibleCardOffsets();
+  const top = columnRect.top + (destinationColumn.down.length * offsets.down) + (nextUpIndex * offsets.up);
+  const baseRect = fallbackRect || {
+    width: columnRect.width,
+    height: columnRect.width * (250 / 180)
+  };
+
+  return {
+    left: columnRect.left,
+    top,
+    width: baseRect.width,
+    height: baseRect.height,
+    right: columnRect.left + baseRect.width,
+    bottom: top + baseRect.height
+  };
+}
+
 function buildAnimationPlan(move, prevState, nextState, beforeCardRects) {
   if (isReducedMotionPreferred()) {
     return null;
@@ -540,7 +599,12 @@ function buildAnimationPlan(move, prevState, nextState, beforeCardRects) {
 
   const addedCompletedRuns = findAddedCompletedRuns(prevState, nextState);
   addedCompletedRuns.forEach(({ card, slotIndex }, index) => {
-    const fromRect = beforeCardRects.get(card.id);
+    const fromRect = getCompletionSourceRect(
+      move,
+      prevState,
+      card,
+      beforeCardRects.get(card.id)
+    );
     if (fromRect) {
       completionAnimations.push({
         card,
@@ -720,6 +784,8 @@ function playVictoryReturnAnimation() {
     }
 
     const slotRect = slotEl.getBoundingClientRect();
+    slotEl.classList.remove("complete", "receiving-complete", "run-slot-landed");
+    slotEl.replaceChildren();
     const columnRect = targetColumn.getBoundingClientRect();
 
     for (let i = 0; i < COMPLETION_RUN_CARD_COUNT; i += 1) {
@@ -866,6 +932,9 @@ function defaultModeStats() {
     totalPoints: 0,
     totalMoves: 0,
     totalElapsedMs: 0,
+    currentWinStreak: 0,
+    currentLossStreak: 0,
+    bestWinStreak: 0,
     highScores: {
       bestPoints: [],
       fastestTime: [],
@@ -967,6 +1036,16 @@ function renderStatisticsDialog() {
           <p>${averageMoves}</p>
           <span>Average time ${averageTime}</span>
         </div>
+        <div class="stats-card">
+          <h3>Win Streak</h3>
+          <p>${currentStats.currentWinStreak ?? 0}</p>
+          <span>Best: ${currentStats.bestWinStreak ?? 0}</span>
+        </div>
+        <div class="stats-card">
+          <h3>Loss Streak</h3>
+          <p>${currentStats.currentLossStreak ?? 0}</p>
+          <span>Current run of losses</span>
+        </div>
       </div>
     </section>
 
@@ -1014,8 +1093,45 @@ function renderStatisticsDialog() {
 }
 
 function startNewGame(seed) {
+  // If a game is currently in progress (not yet finished), count it as a loss.
+  if (state && state.status === 'in_progress' && !completionRecorded) {
+    if (window.spiderProgression && window.spiderProgression.recordGameResult) {
+      progressionState = window.spiderProgression.recordGameResult(progressionState, {
+        mode: state.mode,
+        won: false,
+        points: state.score,
+        moves: state.moves,
+        elapsedMs: elapsedMs(),
+        seed: activeSeed,
+        hintsUsed: hintCount,
+        timestamp: Date.now()
+      });
+      persistProgression();
+    }
+    completionRecorded = true;
+  }
+
   const mode = Number(modeSelectEl.value);
-  activeSeed = seed;
+
+  // Winnable Guarantee: find a seed the greedy solver doesn't reject.
+  let resolvedSeed = seed;
+  let winnabilityResult = null;
+  if (
+    winnableGuaranteeMode &&
+    window.spiderEngine &&
+    window.spiderEngine.findWinnableSeed &&
+    // Only re-roll when starting a truly new game (not restarting the same seed).
+    seed !== activeSeed
+  ) {
+    const found = window.spiderEngine.findWinnableSeed(mode, randomSeed, 25);
+    resolvedSeed = found.seed;
+    winnabilityResult = found.analysis;
+  } else if (window.spiderEngine && window.spiderEngine.analyzeWinnability) {
+    // Always analyze so we can warn even when guarantee mode is off.
+    winnabilityResult = window.spiderEngine.analyzeWinnability(mode, resolvedSeed);
+  }
+
+  activeSeed = resolvedSeed;
   state = ensureStateShape(window.spiderEngine.createInitialState({ mode, seed: activeSeed }));
   clearTransientUiState();
   historyPast = [];
@@ -1030,7 +1146,21 @@ function startNewGame(seed) {
   // Invalidate card node cache so new-game cards get fresh elements.
   invalidateCardCache();
   boardColumnEls = null;
-  setStatusDetail("");
+
+  // Show winnability status in the detail bar.
+  if (winnabilityResult && mode !== 1) {
+    if (winnabilityResult.status === 'likely_unwinnable') {
+      setStatusDetail('\u26a0\ufe0f Warning: this deal may be very difficult or unwinnable. Use Undo freely or start a new game.');
+    } else if (winnabilityResult.status === 'uncertain') {
+      setStatusDetail('\u2139\ufe0f This deal looks challenging but may be winnable with careful play.');
+    } else {
+      setStatusDetail('');
+    }
+  } else {
+    setStatusDetail('');
+  }
+
+  updateSuitBadge();
   queueSave();
   render();
 }
@@ -1262,7 +1392,8 @@ function buildSnapshot() {
     cardFrontSet: CARD_ASSET_SET || 'builtin',
     cardBackSet: CARD_BACK_SET || 'builtin',
     stackingMode,
-    maxFaceUpCards
+    maxFaceUpCards,
+    winnableGuaranteeMode
   };
 }
 
@@ -1345,6 +1476,9 @@ async function restoreFromPersistence() {
     // 0 disables the cap; otherwise coerce to an integer
     const parsed = Number(savedGame.maxFaceUpCards);
     maxFaceUpCards = Number.isFinite(parsed) ? Math.max(0, Math.round(parsed)) : maxFaceUpCards;
+  }
+  if (typeof savedGame.winnableGuaranteeMode === 'boolean') {
+    winnableGuaranteeMode = savedGame.winnableGuaranteeMode;
   }
   modeSelectEl.value = String(state.mode);
   setStatusDetail("");
@@ -1800,6 +1934,13 @@ function render() {
   window.requestAnimationFrame(playPendingAnimations);
 }
 
+function updateSuitBadge() {
+  const badgeEl = document.getElementById('suitBadge');
+  if (!badgeEl || !state) return;
+  const mode = state.mode || Number(modeSelectEl.value);
+  badgeEl.textContent = mode === 1 ? '1 Suit' : `${mode} Suits`;
+}
+
 function renderTopLane() {
   stockStackEl.innerHTML = "";
   const dealCount = state.stockDeals.length;
@@ -1973,6 +2114,7 @@ function wireSettings() {
   const settingsBackSetEl  = document.getElementById('settingsBackSet');
   const settingsStackingEl = document.getElementById('settingsStackingMode');
   const settingsMaxFaceUpEl = document.getElementById('settingsMaxFaceUp');
+  const settingsWinnableEl  = document.getElementById('settingsWinnableGuarantee');
 
   if (!settingsDialogEl || !settingsButtonEl) return;
 
@@ -1982,6 +2124,7 @@ function wireSettings() {
     settingsBackSetEl.value  = CARD_BACK_SET  || 'builtin';
     if (settingsStackingEl) settingsStackingEl.value = stackingMode || 'compact';
     if (settingsMaxFaceUpEl) settingsMaxFaceUpEl.value = String(maxFaceUpCards || '');
+    if (settingsWinnableEl) settingsWinnableEl.checked = winnableGuaranteeMode;
     settingsDialogEl.showModal();
   });
 
@@ -2023,6 +2166,12 @@ function wireSettings() {
       queueSave();
       optimizeCardSizing();
       render();
+    });
+  }
+  if (settingsWinnableEl) {
+    settingsWinnableEl.addEventListener('change', () => {
+      winnableGuaranteeMode = settingsWinnableEl.checked;
+      queueSave();
     });
   }
 }
@@ -2087,6 +2236,7 @@ async function bootstrap() {
       startNewGame(randomSeed());
     } else {
       pendingAnimationPlan = null;
+      updateSuitBadge();
       render();
     }
   } catch {

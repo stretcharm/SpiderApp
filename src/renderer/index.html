@@ -10,7 +10,7 @@
     <main class="table-shell">
       <header class="topbar">
         <div class="title-row">
-          <h1>Spider Solitaire</h1>
+          <h1>Spider Solitaire <span id="suitBadge" class="suit-badge"></span></h1>
           <div class="controls">
             <button id="newGameButton" type="button">New Game</button>
             <button id="restartButton" type="button">Restart Seed</button>
@@ -126,6 +126,11 @@ Runs: 0</p>
             Max face-up cards to fit
             <input id="settingsMaxFaceUp" type="number" min="0" max="64" step="1" />
           </label>
+          <label class="settings-row">
+            Winnable Game Guarantee
+            <input id="settingsWinnableGuarantee" type="checkbox" />
+          </label>
+          <p class="settings-hint">When enabled, only deals games that the solver estimates are winnable. Searching may take a moment on harder modes.</p>
         </section>
       </form>
     </dialog>

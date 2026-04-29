@@ -3,6 +3,7 @@ const { applyCommand } = require("./commands");
 const { stateHash } = require("./hash");
 const { enumerateLegalMoves, legalStockDeal } = require("./rules");
 const { getRankedMoves, getRankedHints, getBestHint } = require("./hint");
+const { analyzeWinnability, findWinnableSeed } = require("./winnability");
 
 module.exports = {
   createInitialState,
@@ -12,5 +13,7 @@ module.exports = {
   legalStockDeal,
   getRankedMoves,
   getRankedHints,
-  getBestHint
+  getBestHint,
+  analyzeWinnability,
+  findWinnableSeed
 };
