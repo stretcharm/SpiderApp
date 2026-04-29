@@ -1,12 +1,20 @@
 const { enumerateLegalMoves } = require("./rules");
 
-function isEmptyColumnMoveWithoutHintBenefit(state, move) {
+function isHintWorthy(state, move) {
   const source = state.columns[move.sourceColumn];
   const destination = state.columns[move.targetColumn];
   const sourceHasHiddenCards = source.down.length > 0;
   const targetIsEmpty = destination.up.length === 0 && destination.down.length === 0;
+  const movingHead = source.up[move.startIndex];
+  const sourceCardAbove = move.startIndex > 0 ? source.up[move.startIndex - 1] : null;
 
-  return !sourceHasHiddenCards && targetIsEmpty;
+  const noHiddenCardsAndTargetEmpty = !sourceHasHiddenCards && targetIsEmpty;
+  const splitsSameSuitRun =
+    sourceCardAbove &&
+    sourceCardAbove.suit === movingHead.suit &&
+    sourceCardAbove.rank === movingHead.rank + 1;
+
+  return !noHiddenCardsAndTargetEmpty && !splitsSameSuitRun;
 }
 
 function evaluateMove(state, move) {
@@ -79,7 +87,7 @@ function getRankedMoves(state) {
 
 function getRankedHints(state) {
   return getRankedMoves(state).filter((move) => {
-    return !isEmptyColumnMoveWithoutHintBenefit(state, move);
+    return isHintWorthy(state, move);
   });
 }
 

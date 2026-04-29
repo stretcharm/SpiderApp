@@ -79,4 +79,20 @@ describe("hint ranking", () => {
     expect(getRankedHints(state)).toEqual([]);
     expect(getBestHint(state)).toBeNull();
   });
+
+  it("does not hint splitting a same-suit run", () => {
+    const state = blankState();
+    state.columns[0].up = [card("s8", "S", 8), card("s7", "S", 7), card("s6", "S", 6)];
+    state.columns[1].up = [card("d8", "D", 8)];
+
+    expect(getRankedMoves(state)).toContainEqual(
+      expect.objectContaining({
+        sourceColumn: 0,
+        startIndex: 1,
+        targetColumn: 1
+      })
+    );
+    expect(getRankedHints(state)).toEqual([]);
+    expect(getBestHint(state)).toBeNull();
+  });
 });
