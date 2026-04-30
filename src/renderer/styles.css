@@ -73,6 +73,9 @@
   --card-overlap: calc(var(--card-min-width) * 1.04);
   --card-overlap-up: var(--card-overlap);
   --card-overlap-down: calc(var(--card-overlap-up) / 2);
+  --card-hover-expand-up: 8px;
+  --card-hover-expand-down: 18px;
+  --card-hover-compensate: 6px;
   --stock-width: 92px;
   --complete-columns: 8;
 }
@@ -835,6 +838,40 @@ body.celebrate::before {
 }
 .card[data-face="down"] + .card-run.hint-source-set:not(:first-child) {
   margin-top: calc(var(--card-overlap-down) * -1);
+}
+
+/* In dense columns, temporarily spread cards around hover so target cards are
+   easier to inspect and click without changing the base stack layout. */
+@media (hover: hover) and (pointer: fine) {
+  .column > .card,
+  .card-run > .card {
+    transition:
+      margin-top 120ms ease,
+      margin-bottom 120ms ease;
+  }
+
+  .column > .card[data-face="up"]:hover,
+  .card-run > .card[data-face="up"]:hover {
+    /* Keep hovered card anchored to avoid hover jitter. */
+    margin-top: calc(var(--card-overlap-up) * -1);
+    margin-bottom: 0;
+  }
+
+  .column > .card[data-face="down"] + .card[data-face="up"]:hover {
+    margin-top: calc(var(--card-overlap-down) * -1);
+  }
+
+  .column > .card[data-face="up"]:hover + .card,
+  .card-run > .card[data-face="up"]:hover + .card {
+    /* Reveal more of the hovered card body below the cursor. */
+    margin-top: calc((var(--card-overlap-up) * -1) + var(--card-hover-expand-down));
+  }
+
+  .column > .card[data-face="up"]:hover + .card + .card,
+  .card-run > .card[data-face="up"]:hover + .card + .card {
+    /* Mild compensation to reduce total stack growth without reintroducing jitter. */
+    margin-top: calc((var(--card-overlap-up) * -1) - var(--card-hover-compensate));
+  }
 }
 
 .card.selected {
