@@ -17,6 +17,58 @@ const statsButtonEl = document.getElementById("statsButton");
 const fullscreenButtonEl = document.getElementById("fullscreenButton");
 const helpButtonEl = document.getElementById("helpButton");
 
+// User preferences (UI customization). Loaded from disk in bootstrap();
+// applied to the document via data-* attributes and body classes.
+let userPreferences = (window.spiderPreferencesSchema
+  ? window.spiderPreferencesSchema.createDefaultPreferences()
+  : null);
+
+function applyUserPreferences() {
+  if (!userPreferences) return;
+  const root = document.documentElement;
+  const body = document.body;
+
+  root.dataset.uiDensity = userPreferences.ui.density;
+  root.dataset.animationSpeed = userPreferences.animation.speed;
+  root.dataset.focusColor = userPreferences.accessibility.focusColor;
+  root.dataset.focusThickness = userPreferences.accessibility.focusThickness;
+  root.dataset.cardShadows = userPreferences.board.showCardShadows ? "on" : "off";
+  root.dataset.selectionGlow = userPreferences.animation.selectionGlow ? "on" : "off";
+  root.dataset.victoryAnimation = userPreferences.animation.victoryAnimation ? "on" : "off";
+
+  if (userPreferences.ui.fullWidthMode) {
+    body.classList.add("fullwidth-mode");
+  } else {
+    body.classList.remove("fullwidth-mode");
+  }
+
+  if (userPreferences.accessibility.showKeyboardShortcuts) {
+    body.dataset.showShortcuts = "1";
+  } else {
+    delete body.dataset.showShortcuts;
+  }
+}
+
+function persistUserPreferences() {
+  if (!window.spiderApi || !window.spiderApi.savePreferences) return;
+  window.spiderApi.savePreferences(userPreferences).catch((err) => {
+    console.warn("Failed to save preferences:", err);
+  });
+}
+
+function setPreferencePath(path, value) {
+  if (!userPreferences) return;
+  const segments = path.split(".");
+  let obj = userPreferences;
+  for (let i = 0; i < segments.length - 1; i += 1) {
+    if (!obj[segments[i]] || typeof obj[segments[i]] !== "object") return;
+    obj = obj[segments[i]];
+  }
+  obj[segments[segments.length - 1]] = value;
+  applyUserPreferences();
+  persistUserPreferences();
+}
+
 // Asset configuration — changeable at runtime via the Settings dialog.
 // Use relative paths from src/renderer/ so Electron's file:// protocol works.
 let CARD_ASSET_SET = 'hayeah';
@@ -1656,9 +1708,9 @@ function bindKeyboard() {
     } else if (action === "redo") {
       redoMove();
     } else if (action === "new_game") {
-      startNewGame(randomSeed());
+      confirmAndStartNewGame(randomSeed());
     } else if (action === "restart_seed") {
-      startNewGame(activeSeed);
+      confirmAndStartNewGame(activeSeed);
     } else if (action === "deal_stock") {
       handleDealStock();
     } else if (action === "hint") {
@@ -1843,6 +1895,8 @@ function ensureBoardColumns(count) {
     const colEl = document.createElement('div');
     colEl.className = 'column';
     colEl.dataset.column = String(i);
+    colEl.setAttribute('role', 'group');
+    colEl.setAttribute('aria-label', `Column ${i + 1}`);
     boardEl.appendChild(colEl);
     boardColumnEls.push(colEl);
   }
@@ -1993,9 +2047,27 @@ async function toggleFullscreen() {
   }
 }
 
+function isGameActive() {
+  return state && state.status === "in_progress" && state.moves > 0;
+}
+
+function confirmAndStartNewGame(seed) {
+  if (
+    userPreferences &&
+    userPreferences.accessibility.confirmNewGame &&
+    isGameActive()
+  ) {
+    const ok = window.confirm(
+      "Start a new game? Your current game will be recorded as a loss."
+    );
+    if (!ok) return;
+  }
+  startNewGame(seed);
+}
+
 function wireControls() {
-  newGameButtonEl.addEventListener("click", () => startNewGame(randomSeed()));
-  restartButtonEl.addEventListener("click", () => startNewGame(activeSeed));
+  newGameButtonEl.addEventListener("click", () => confirmAndStartNewGame(randomSeed()));
+  restartButtonEl.addEventListener("click", () => confirmAndStartNewGame(activeSeed));
   dealButtonEl.addEventListener("click", handleDealStock);
   undoButtonEl.addEventListener("click", undoMove);
   redoButtonEl.addEventListener("click", redoMove);
@@ -2116,7 +2188,32 @@ function wireSettings() {
   const settingsMaxFaceUpEl = document.getElementById('settingsMaxFaceUp');
   const settingsWinnableEl  = document.getElementById('settingsWinnableGuarantee');
 
+  // Customization preference inputs
+  const settingsUIDensityEl         = document.getElementById('settingsUIDensity');
+  const settingsAnimationSpeedEl    = document.getElementById('settingsAnimationSpeed');
+  const settingsShowCardShadowsEl   = document.getElementById('settingsShowCardShadows');
+  const settingsSelectionGlowEl     = document.getElementById('settingsSelectionGlow');
+  const settingsVictoryAnimationEl  = document.getElementById('settingsVictoryAnimation');
+  const settingsFocusColorEl        = document.getElementById('settingsFocusColor');
+  const settingsFocusThicknessEl    = document.getElementById('settingsFocusThickness');
+  const settingsConfirmNewGameEl    = document.getElementById('settingsConfirmNewGame');
+  const settingsShowShortcutsEl     = document.getElementById('settingsShowKeyboardShortcuts');
+  const settingsResetButtonEl       = document.getElementById('settingsResetButton');
+
   if (!settingsDialogEl || !settingsButtonEl) return;
+
+  function syncPreferenceInputs() {
+    if (!userPreferences) return;
+    if (settingsUIDensityEl)        settingsUIDensityEl.value = userPreferences.ui.density;
+    if (settingsAnimationSpeedEl)   settingsAnimationSpeedEl.value = userPreferences.animation.speed;
+    if (settingsShowCardShadowsEl)  settingsShowCardShadowsEl.checked = userPreferences.board.showCardShadows;
+    if (settingsSelectionGlowEl)    settingsSelectionGlowEl.checked = userPreferences.animation.selectionGlow;
+    if (settingsVictoryAnimationEl) settingsVictoryAnimationEl.checked = userPreferences.animation.victoryAnimation;
+    if (settingsFocusColorEl)       settingsFocusColorEl.value = userPreferences.accessibility.focusColor;
+    if (settingsFocusThicknessEl)   settingsFocusThicknessEl.value = userPreferences.accessibility.focusThickness;
+    if (settingsConfirmNewGameEl)   settingsConfirmNewGameEl.checked = userPreferences.accessibility.confirmNewGame;
+    if (settingsShowShortcutsEl)    settingsShowShortcutsEl.checked = userPreferences.accessibility.showKeyboardShortcuts;
+  }
 
   settingsButtonEl.addEventListener('click', () => {
     // Sync current values into the dialog before opening
@@ -2125,6 +2222,7 @@ function wireSettings() {
     if (settingsStackingEl) settingsStackingEl.value = stackingMode || 'compact';
     if (settingsMaxFaceUpEl) settingsMaxFaceUpEl.value = String(maxFaceUpCards || '');
     if (settingsWinnableEl) settingsWinnableEl.checked = winnableGuaranteeMode;
+    syncPreferenceInputs();
     settingsDialogEl.showModal();
   });
 
@@ -2174,6 +2272,63 @@ function wireSettings() {
       queueSave();
     });
   }
+
+  // ── User preference inputs ───────────────────────────────────
+  if (settingsUIDensityEl) {
+    settingsUIDensityEl.addEventListener('change', () => {
+      setPreferencePath('ui.density', settingsUIDensityEl.value);
+    });
+  }
+  if (settingsAnimationSpeedEl) {
+    settingsAnimationSpeedEl.addEventListener('change', () => {
+      setPreferencePath('animation.speed', settingsAnimationSpeedEl.value);
+    });
+  }
+  if (settingsShowCardShadowsEl) {
+    settingsShowCardShadowsEl.addEventListener('change', () => {
+      setPreferencePath('board.showCardShadows', settingsShowCardShadowsEl.checked);
+    });
+  }
+  if (settingsSelectionGlowEl) {
+    settingsSelectionGlowEl.addEventListener('change', () => {
+      setPreferencePath('animation.selectionGlow', settingsSelectionGlowEl.checked);
+    });
+  }
+  if (settingsVictoryAnimationEl) {
+    settingsVictoryAnimationEl.addEventListener('change', () => {
+      setPreferencePath('animation.victoryAnimation', settingsVictoryAnimationEl.checked);
+    });
+  }
+  if (settingsFocusColorEl) {
+    settingsFocusColorEl.addEventListener('change', () => {
+      setPreferencePath('accessibility.focusColor', settingsFocusColorEl.value);
+    });
+  }
+  if (settingsFocusThicknessEl) {
+    settingsFocusThicknessEl.addEventListener('change', () => {
+      setPreferencePath('accessibility.focusThickness', settingsFocusThicknessEl.value);
+    });
+  }
+  if (settingsConfirmNewGameEl) {
+    settingsConfirmNewGameEl.addEventListener('change', () => {
+      setPreferencePath('accessibility.confirmNewGame', settingsConfirmNewGameEl.checked);
+    });
+  }
+  if (settingsShowShortcutsEl) {
+    settingsShowShortcutsEl.addEventListener('change', () => {
+      setPreferencePath('accessibility.showKeyboardShortcuts', settingsShowShortcutsEl.checked);
+    });
+  }
+  if (settingsResetButtonEl) {
+    settingsResetButtonEl.addEventListener('click', () => {
+      if (window.spiderPreferencesSchema) {
+        userPreferences = window.spiderPreferencesSchema.createDefaultPreferences();
+        applyUserPreferences();
+        persistUserPreferences();
+        syncPreferenceInputs();
+      }
+    });
+  }
 }
 
 function wireResize() {
@@ -2207,6 +2362,19 @@ function wireTimerVisibility() {
 }
 
 async function bootstrap() {
+  // Load user preferences first so initial render uses correct UI state.
+  if (window.spiderApi && window.spiderApi.loadPreferences) {
+    try {
+      const loaded = await window.spiderApi.loadPreferences();
+      if (loaded && window.spiderPreferencesSchema) {
+        userPreferences = window.spiderPreferencesSchema.normalizePreferences(loaded);
+      }
+    } catch (err) {
+      console.warn("Failed to load preferences:", err);
+    }
+  }
+  applyUserPreferences();
+
   // Card set chooser hookup (if present in the DOM)
   const cardSetSelectEl = document.getElementById('cardSetSelect');
   if (cardSetSelectEl) {

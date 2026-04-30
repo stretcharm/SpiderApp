@@ -1,0 +1,94 @@
+// Shared schema for user-customizable UI preferences.
+// Used by main (persistence) and renderer (apply preferences).
+
+const ALLOWED = {
+  uiDensity: ["compact", "normal", "large"],
+  animationSpeed: ["slow", "normal", "fast", "off"],
+  focusColor: ["yellow", "green", "cyan", "red"],
+  focusThickness: ["thin", "normal", "thick"],
+  cardOverlapMode: ["compact", "normal", "expanded"],
+  hintAutoDelay: [0, 5000, 10000, 20000, 30000]
+};
+
+function createDefaultPreferences() {
+  return {
+    version: 1,
+    ui: {
+      density: "normal",
+      fullWidthMode: false
+    },
+    animation: {
+      speed: "normal",
+      selectionGlow: true,
+      victoryAnimation: true
+    },
+    accessibility: {
+      focusColor: "yellow",
+      focusThickness: "normal",
+      showKeyboardShortcuts: false,
+      confirmNewGame: true
+    },
+    board: {
+      cardOverlapMode: "compact",
+      showCardShadows: true
+    },
+    hints: {
+      autoHintDelay: 0
+    }
+  };
+}
+
+function pickEnum(value, allowed, fallback) {
+  return allowed.includes(value) ? value : fallback;
+}
+
+function pickBool(value, fallback) {
+  return typeof value === "boolean" ? value : fallback;
+}
+
+// Tolerantly merge an arbitrary input over the defaults; unknown keys are dropped,
+// invalid enum values fall back to the default.
+function normalizePreferences(input) {
+  const defaults = createDefaultPreferences();
+  if (!input || typeof input !== "object") return defaults;
+
+  const inUi = input.ui || {};
+  const inAn = input.animation || {};
+  const inAcc = input.accessibility || {};
+  const inBd = input.board || {};
+  const inHt = input.hints || {};
+
+  return {
+    version: 1,
+    ui: {
+      density: pickEnum(inUi.density, ALLOWED.uiDensity, defaults.ui.density),
+      fullWidthMode: pickBool(inUi.fullWidthMode, defaults.ui.fullWidthMode)
+    },
+    animation: {
+      speed: pickEnum(inAn.speed, ALLOWED.animationSpeed, defaults.animation.speed),
+      selectionGlow: pickBool(inAn.selectionGlow, defaults.animation.selectionGlow),
+      victoryAnimation: pickBool(inAn.victoryAnimation, defaults.animation.victoryAnimation)
+    },
+    accessibility: {
+      focusColor: pickEnum(inAcc.focusColor, ALLOWED.focusColor, defaults.accessibility.focusColor),
+      focusThickness: pickEnum(inAcc.focusThickness, ALLOWED.focusThickness, defaults.accessibility.focusThickness),
+      showKeyboardShortcuts: pickBool(inAcc.showKeyboardShortcuts, defaults.accessibility.showKeyboardShortcuts),
+      confirmNewGame: pickBool(inAcc.confirmNewGame, defaults.accessibility.confirmNewGame)
+    },
+    board: {
+      cardOverlapMode: pickEnum(inBd.cardOverlapMode, ALLOWED.cardOverlapMode, defaults.board.cardOverlapMode),
+      showCardShadows: pickBool(inBd.showCardShadows, defaults.board.showCardShadows)
+    },
+    hints: {
+      autoHintDelay: ALLOWED.hintAutoDelay.includes(inHt.autoHintDelay)
+        ? inHt.autoHintDelay
+        : defaults.hints.autoHintDelay
+    }
+  };
+}
+
+module.exports = {
+  createDefaultPreferences,
+  normalizePreferences,
+  ALLOWED
+};

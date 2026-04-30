@@ -12,15 +12,15 @@
         <div class="title-row">
           <h1>Spider Solitaire <span id="suitBadge" class="suit-badge"></span></h1>
           <div class="controls">
-            <button id="newGameButton" type="button">New Game</button>
-            <button id="restartButton" type="button">Restart Seed</button>
-            <button id="dealButton" type="button">Deal Stock</button>
-            <button id="undoButton" type="button">Undo</button>
-            <button id="redoButton" type="button">Redo</button>
-            <button id="hintButton" type="button">Hint</button>
+            <button id="newGameButton" type="button" data-shortcut="N">New Game</button>
+            <button id="restartButton" type="button" data-shortcut="R">Restart Seed</button>
+            <button id="dealButton" type="button" data-shortcut="D">Deal Stock</button>
+            <button id="undoButton" type="button" data-shortcut="Ctrl+Z">Undo</button>
+            <button id="redoButton" type="button" data-shortcut="Ctrl+Y">Redo</button>
+            <button id="hintButton" type="button" data-shortcut="H">Hint</button>
             <button id="statsButton" type="button">Stats</button>
             <button id="settingsButton" type="button">Settings</button>
-            <button id="fullscreenButton" type="button" aria-label="Toggle fullscreen" title="Toggle fullscreen">⛶</button>
+            <button id="fullscreenButton" type="button" aria-label="Toggle fullscreen" title="Toggle fullscreen (F11)">⛶</button>
             <button id="helpButton" type="button">Help</button>
           </div>
         </div>
@@ -40,7 +40,7 @@ Runs: 0</p>
         <div class="complete-run-slots" id="completeRunSlots" aria-label="Completed suit runs"></div>
       </section>
 
-      <section class="board" id="board"></section>
+      <section class="board" id="board" role="grid" aria-label="Spider Solitaire tableau"></section>
     </main>
 
     <dialog id="helpDialog" class="help-dialog">
@@ -132,6 +132,72 @@ Runs: 0</p>
           </label>
           <p class="settings-hint">When enabled, only deals games that the solver estimates are winnable. Searching may take a moment on harder modes.</p>
         </section>
+
+        <section class="settings-section">
+          <h3>Interface</h3>
+          <label class="settings-row">
+            UI Density
+            <select id="settingsUIDensity">
+              <option value="compact">Compact</option>
+              <option value="normal" selected>Normal</option>
+              <option value="large">Large</option>
+            </select>
+          </label>
+          <label class="settings-row">
+            Animation Speed
+            <select id="settingsAnimationSpeed">
+              <option value="slow">Slow</option>
+              <option value="normal" selected>Normal</option>
+              <option value="fast">Fast</option>
+              <option value="off">Off</option>
+            </select>
+          </label>
+          <label class="settings-row">
+            Show Card Shadows
+            <input id="settingsShowCardShadows" type="checkbox" checked />
+          </label>
+          <label class="settings-row">
+            Selection Glow (hints)
+            <input id="settingsSelectionGlow" type="checkbox" checked />
+          </label>
+          <label class="settings-row">
+            Victory Animation
+            <input id="settingsVictoryAnimation" type="checkbox" checked />
+          </label>
+        </section>
+
+        <section class="settings-section">
+          <h3>Accessibility</h3>
+          <label class="settings-row">
+            Focus Indicator Color
+            <select id="settingsFocusColor">
+              <option value="yellow" selected>Yellow</option>
+              <option value="green">Green</option>
+              <option value="cyan">Cyan</option>
+              <option value="red">Red</option>
+            </select>
+          </label>
+          <label class="settings-row">
+            Focus Indicator Thickness
+            <select id="settingsFocusThickness">
+              <option value="thin">Thin</option>
+              <option value="normal" selected>Normal</option>
+              <option value="thick">Thick</option>
+            </select>
+          </label>
+          <label class="settings-row">
+            Confirm Before New Game
+            <input id="settingsConfirmNewGame" type="checkbox" checked />
+          </label>
+          <label class="settings-row">
+            Show Keyboard Shortcut Hints
+            <input id="settingsShowKeyboardShortcuts" type="checkbox" />
+          </label>
+        </section>
+
+        <div class="settings-footer">
+          <button type="button" id="settingsResetButton" class="settings-reset">Reset Preferences</button>
+        </div>
       </form>
     </dialog>
 

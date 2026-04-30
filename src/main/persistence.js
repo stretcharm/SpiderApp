@@ -44,7 +44,8 @@ function makeStorePaths(baseDir) {
   return {
     game: path.join(baseDir, "game-state.json"),
     stats: path.join(baseDir, "stats.json"),
-    achievements: path.join(baseDir, "achievements.json")
+    achievements: path.join(baseDir, "achievements.json"),
+    preferences: path.join(baseDir, "preferences.json")
   };
 }
 

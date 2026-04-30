@@ -3,6 +3,7 @@ const { IPC_CHANNELS } = require("../shared/ipc-contracts");
 const engine = require("../engine");
 const progression = require("../shared/progression");
 const interaction = require("../shared/interaction");
+const preferencesSchema = require("../shared/preferences-schema");
 
 const api = {
   saveGame: (payload) => ipcRenderer.invoke(IPC_CHANNELS.SAVE_GAME, payload),
@@ -10,7 +11,9 @@ const api = {
   saveStats: (payload) => ipcRenderer.invoke(IPC_CHANNELS.SAVE_STATS, payload),
   loadStats: () => ipcRenderer.invoke(IPC_CHANNELS.LOAD_STATS),
   saveAchievements: (payload) => ipcRenderer.invoke(IPC_CHANNELS.SAVE_ACHIEVEMENTS, payload),
-  loadAchievements: () => ipcRenderer.invoke(IPC_CHANNELS.LOAD_ACHIEVEMENTS)
+  loadAchievements: () => ipcRenderer.invoke(IPC_CHANNELS.LOAD_ACHIEVEMENTS),
+  savePreferences: (payload) => ipcRenderer.invoke(IPC_CHANNELS.SAVE_PREFERENCES, payload),
+  loadPreferences: () => ipcRenderer.invoke(IPC_CHANNELS.LOAD_PREFERENCES)
 };
 
 contextBridge.exposeInMainWorld("spiderApi", api);
@@ -38,4 +41,10 @@ contextBridge.exposeInMainWorld("spiderInteraction", {
   resolveCycledMove: interaction.resolveCycledMove,
   resolveCycledHint: interaction.resolveCycledHint,
   keyboardActionFromEvent: interaction.keyboardActionFromEvent
+});
+
+contextBridge.exposeInMainWorld("spiderPreferencesSchema", {
+  createDefaultPreferences: preferencesSchema.createDefaultPreferences,
+  normalizePreferences: preferencesSchema.normalizePreferences,
+  ALLOWED: preferencesSchema.ALLOWED
 });

@@ -1,6 +1,7 @@
 const { ipcMain } = require("electron");
 const { IPC_CHANNELS } = require("../shared/ipc-contracts");
 const { atomicWriteJson, readJsonOrDefault } = require("./persistence");
+const { createDefaultPreferences, normalizePreferences } = require("../shared/preferences-schema");
 
 function registerIpcHandlers({ storePaths }) {
   ipcMain.handle(IPC_CHANNELS.SAVE_GAME, async (_event, payload) => {
@@ -57,6 +58,27 @@ function registerIpcHandlers({ storePaths }) {
     } catch (err) {
       console.error("[ipc] LOAD_ACHIEVEMENTS failed:", err);
       return null;
+    }
+  });
+
+  ipcMain.handle(IPC_CHANNELS.SAVE_PREFERENCES, async (_event, payload) => {
+    try {
+      const normalized = normalizePreferences(payload);
+      await atomicWriteJson(storePaths.preferences, normalized);
+      return { ok: true, prefs: normalized };
+    } catch (err) {
+      console.error("[ipc] SAVE_PREFERENCES failed:", err);
+      return { ok: false, error: err.message };
+    }
+  });
+
+  ipcMain.handle(IPC_CHANNELS.LOAD_PREFERENCES, async () => {
+    try {
+      const stored = await readJsonOrDefault(storePaths.preferences, null);
+      return stored ? normalizePreferences(stored) : createDefaultPreferences();
+    } catch (err) {
+      console.error("[ipc] LOAD_PREFERENCES failed:", err);
+      return createDefaultPreferences();
     }
   });
 }
