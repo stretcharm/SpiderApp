@@ -16,7 +16,8 @@ module.exports = [
         window: "readonly",
         document: "readonly",
         getComputedStyle: "readonly",
-        localStorage: "readonly"
+        localStorage: "readonly",
+        structuredClone: "readonly"
       }
     },
     rules: {

@@ -34,7 +34,7 @@ async function readJsonOrDefault(filePath, defaultValue) {
     await fsPromises.access(filePath, fs.constants.F_OK);
     const raw = await fsPromises.readFile(filePath, "utf-8");
     return JSON.parse(raw);
-  } catch (err) {
+  } catch {
     // Return default on any error (file not found, parse error, etc.)
     return defaultValue;
   }
