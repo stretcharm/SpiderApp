@@ -5,6 +5,8 @@ const stockPileEl = document.getElementById("stockPile");
 const stockStackEl = document.getElementById("stockStack");
 const completeRunSlotsEl = document.getElementById("completeRunSlots");
 const helpDialogEl = document.getElementById("helpDialog");
+const statsDialogEl = document.getElementById("statsDialog");
+const statsDialogBodyEl = document.getElementById("statsDialogBody");
 const modeSelectEl = document.getElementById("settingsMode");
 const themeSelectEl = document.getElementById("settingsTheme");
 const newGameButtonEl = document.getElementById("newGameButton");
@@ -16,6 +18,10 @@ const hintButtonEl = document.getElementById("hintButton");
 const statsButtonEl = document.getElementById("statsButton");
 const fullscreenButtonEl = document.getElementById("fullscreenButton");
 const helpButtonEl = document.getElementById("helpButton");
+const statChipScoreValueEl = document.getElementById("statChipScoreValue");
+const statChipMovesValueEl = document.getElementById("statChipMovesValue");
+const statChipTimeValueEl = document.getElementById("statChipTimeValue");
+const statChipRunsValueEl = document.getElementById("statChipRunsValue");
 
 // User preferences (UI customization). Loaded from disk in bootstrap();
 // applied to the document via data-* attributes and body classes.
@@ -302,6 +308,9 @@ let winnableGuaranteeMode = false; // only deal games estimated to be winnable
 let pendingAnimationPlan = null;
 let pendingVictoryReturnAnimation = null;
 let victoryReturnAnimationRunning = false;
+let progressionRevision = 0;
+let statsDialogRenderKey = "";
+let statsDialogRenderFrame = 0;
 
 const COMPLETION_RUN_CARD_COUNT = 13;
 const COMPLETION_CARD_STAGGER_MS = 55;
@@ -1025,12 +1034,15 @@ function formatScoreList(entries, formatter) {
 }
 
 function renderStatisticsDialog() {
-  const statsDialogBodyEl = document.getElementById("statsDialogBody");
   if (!statsDialogBodyEl) {
     return;
   }
 
   const activeMode = Number(modeSelectEl.value || state?.mode || 1);
+  const cacheKey = `${activeMode}:${progressionRevision}`;
+  if (statsDialogRenderKey === cacheKey) {
+    return;
+  }
   const currentStats = getModeStats(activeMode);
       const winRate = currentStats.completedGames === 0 ? "-" : formatPercent(currentStats.wins / currentStats.completedGames);
   const averagePoints = currentStats.completedGames === 0
@@ -1142,6 +1154,7 @@ function renderStatisticsDialog() {
       </ul>
     </section>
   `;
+  statsDialogRenderKey = cacheKey;
 }
 
 function startNewGame(seed) {
@@ -1358,6 +1371,8 @@ function persistProgression() {
   if (!window.spiderApi) {
     return;
   }
+  progressionRevision += 1;
+  statsDialogRenderKey = "";
   window.spiderApi.saveStats(progressionState.byMode);
   window.spiderApi.saveAchievements(progressionState.achievements);
 }
@@ -1480,6 +1495,8 @@ async function restoreFromPersistence() {
   if (savedAchievements) {
     progressionState.achievements = savedAchievements;
   }
+  progressionRevision += 1;
+  statsDialogRenderKey = "";
 
   if (!savedGame || !savedGame.state) {
     return false;
@@ -1984,14 +2001,10 @@ function render() {
   if (statusEl) {
     statusEl.textContent = `Score: ${state.score}\nMoves: ${state.moves}\nTime: ${formatElapsed(elapsedMs())}\nRuns: ${state.completedRuns}`;
   }
-  const _scoreVal = document.getElementById('statChipScoreValue');
-  const _movesVal = document.getElementById('statChipMovesValue');
-  const _timeVal = document.getElementById('statChipTimeValue');
-  const _runsVal = document.getElementById('statChipRunsValue');
-  if (_scoreVal) _scoreVal.textContent = String(state.score);
-  if (_movesVal) _movesVal.textContent = String(state.moves);
-  if (_timeVal) _timeVal.textContent = formatElapsed(elapsedMs());
-  if (_runsVal) _runsVal.textContent = `${state.completedRuns}/8`;
+  if (statChipScoreValueEl) statChipScoreValueEl.textContent = String(state.score);
+  if (statChipMovesValueEl) statChipMovesValueEl.textContent = String(state.moves);
+  if (statChipTimeValueEl) statChipTimeValueEl.textContent = formatElapsed(elapsedMs());
+  if (statChipRunsValueEl) statChipRunsValueEl.textContent = `${state.completedRuns}/8`;
 
   window.requestAnimationFrame(playPendingAnimations);
 }
@@ -2088,12 +2101,19 @@ function wireControls() {
   redoButtonEl.addEventListener("click", redoMove);
   hintButtonEl.addEventListener("click", showHint);
   statsButtonEl?.addEventListener("click", () => {
-    const statsDialogEl = document.getElementById("statsDialog");
     if (!statsDialogEl) {
       return;
     }
-    renderStatisticsDialog();
-    statsDialogEl.showModal();
+    if (!statsDialogEl.open) {
+      statsDialogEl.showModal();
+    }
+    if (statsDialogRenderFrame) {
+      window.cancelAnimationFrame(statsDialogRenderFrame);
+    }
+    statsDialogRenderFrame = window.requestAnimationFrame(() => {
+      statsDialogRenderFrame = 0;
+      renderStatisticsDialog();
+    });
   });
   if (fullscreenButtonEl) {
     fullscreenButtonEl.addEventListener("click", () => {
