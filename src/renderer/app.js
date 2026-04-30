@@ -1984,6 +1984,14 @@ function render() {
   if (statusEl) {
     statusEl.textContent = `Score: ${state.score}\nMoves: ${state.moves}\nTime: ${formatElapsed(elapsedMs())}\nRuns: ${state.completedRuns}`;
   }
+  const _scoreVal = document.getElementById('statChipScoreValue');
+  const _movesVal = document.getElementById('statChipMovesValue');
+  const _timeVal = document.getElementById('statChipTimeValue');
+  const _runsVal = document.getElementById('statChipRunsValue');
+  if (_scoreVal) _scoreVal.textContent = String(state.score);
+  if (_movesVal) _movesVal.textContent = String(state.moves);
+  if (_timeVal) _timeVal.textContent = formatElapsed(elapsedMs());
+  if (_runsVal) _runsVal.textContent = `${state.completedRuns}/8`;
 
   window.requestAnimationFrame(playPendingAnimations);
 }
@@ -2030,7 +2038,14 @@ function updateFullscreenButtonState() {
   const inFullscreen = Boolean(document.fullscreenElement);
   document.body.classList.toggle("fullscreen-active", inFullscreen);
   if (!fullscreenButtonEl) return;
-  fullscreenButtonEl.textContent = inFullscreen ? "🗗" : "⛶";
+  const iconHost = fullscreenButtonEl.querySelector('.btn-icon');
+  const expandSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/></svg>';
+  const collapseSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v3a2 2 0 0 1-2 2H3M16 3v3a2 2 0 0 0 2 2h3M3 16h3a2 2 0 0 1 2 2v3M21 16h-3a2 2 0 0 0-2 2v3"/></svg>';
+  if (iconHost) {
+    iconHost.innerHTML = inFullscreen ? collapseSvg : expandSvg;
+  } else {
+    fullscreenButtonEl.textContent = inFullscreen ? "🗗" : "⛶";
+  }
   fullscreenButtonEl.setAttribute("aria-label", inFullscreen ? "Exit fullscreen" : "Enter fullscreen");
   fullscreenButtonEl.title = inFullscreen ? "Exit fullscreen" : "Enter fullscreen";
 }
@@ -2396,7 +2411,10 @@ async function bootstrap() {
   bindKeyboard();
   wireSettings();
   wireTimerVisibility();
-  document.documentElement.dataset.theme = themeSelectEl.value;
+  document.documentElement.dataset.theme = themeSelectEl.value || 'midnight';
+  if (!themeSelectEl.value) {
+    themeSelectEl.value = 'midnight';
+  }
 
   try {
     const restored = await restoreFromPersistence();
