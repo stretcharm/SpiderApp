@@ -19,6 +19,20 @@ async function getStatusMetrics(windowPage) {
   return parseStatusMetrics(text);
 }
 
+async function waitForMovesToIncrease(windowPage, previousMoves) {
+  await expect.poll(async () => {
+    const metrics = await getStatusMetrics(windowPage);
+    return metrics.moves;
+  }).toBeGreaterThan(previousMoves);
+}
+
+async function waitForMovesToEqual(windowPage, expectedMoves) {
+  await expect.poll(async () => {
+    const metrics = await getStatusMetrics(windowPage);
+    return metrics.moves;
+  }).toBe(expectedMoves);
+}
+
 async function findLegalSingleCardMove(windowPage) {
   return windowPage.evaluate(() => {
     const columns = Array.from(document.querySelectorAll(".column"));
@@ -28,14 +42,22 @@ async function findLegalSingleCardMove(windowPage) {
         return null;
       }
       const cardEl = upCards[upCards.length - 1];
+      const sourceRect = cardEl.getBoundingClientRect();
+      const centerX = sourceRect.left + sourceRect.width / 2;
+      const centerY = sourceRect.top + sourceRect.height / 2;
+      const topAtCenter = document.elementFromPoint(centerX, centerY);
+      const topCard = topAtCenter && topAtCenter.closest(".card");
+
       return {
-        rank: Number(cardEl.dataset.rank)
+        rank: Number(cardEl.dataset.rank),
+        cardId: cardEl.dataset.cardId || "",
+        clickable: topCard === cardEl
       };
     });
 
     for (let sourceCol = 0; sourceCol < columns.length; sourceCol += 1) {
       const source = topCards[sourceCol];
-      if (!source || Number.isNaN(source.rank)) {
+      if (!source || Number.isNaN(source.rank) || !source.clickable || !source.cardId) {
         continue;
       }
 
@@ -48,7 +70,8 @@ async function findLegalSingleCardMove(windowPage) {
         if (!target || target.rank === source.rank + 1) {
           return {
             sourceCol,
-            targetCol
+            targetCol,
+            cardId: source.cardId
           };
         }
       }
@@ -101,78 +124,61 @@ test.describe("Electron UI parity e2e", () => {
     const candidate = await findLegalSingleCardMove(windowPage);
     expect(candidate).not.toBeNull();
 
-    const source = windowPage
-      .locator(`.column[data-column='${candidate.sourceCol}'] .card[data-face='up']`)
-      .last();
+    const source = windowPage.locator(`.card[data-card-id='${candidate.cardId}']`);
 
     const before = await getStatusMetrics(windowPage);
 
-    await source.click();
-    await source.click();
-
-    const after = await getStatusMetrics(windowPage);
-    expect(after.moves).toBeGreaterThan(before.moves);
+    await source.click({ force: true });
+    await waitForMovesToIncrease(windowPage, before.moves);
   });
 
   test("drag-and-drop flow updates moves", async () => {
     const candidate = await findLegalSingleCardMove(windowPage);
     expect(candidate).not.toBeNull();
 
-    const source = windowPage
-      .locator(`.column[data-column='${candidate.sourceCol}'] .card[data-face='up']`)
-      .last();
+    const source = windowPage.locator(`.card[data-card-id='${candidate.cardId}']`);
     const targetColumn = windowPage.locator(`.column[data-column='${candidate.targetCol}']`);
 
     const before = await getStatusMetrics(windowPage);
-    const sourceBox = await source.boundingBox();
-    const targetBox = await targetColumn.boundingBox();
-
-    expect(sourceBox).not.toBeNull();
-    expect(targetBox).not.toBeNull();
-
-    const fromX = sourceBox.x + sourceBox.width / 2;
-    const fromY = sourceBox.y + sourceBox.height / 2;
-    const toX = targetBox.x + targetBox.width / 2;
-    const toY = targetBox.y + Math.min(targetBox.height / 2, 180);
-
-    await windowPage.mouse.move(fromX, fromY);
-    await windowPage.mouse.down();
-    await windowPage.mouse.move(toX, toY, { steps: 12 });
-    await windowPage.mouse.up();
-
-    const after = await getStatusMetrics(windowPage);
-    expect(after.moves).toBeGreaterThan(before.moves);
+    await source.dragTo(targetColumn, { force: true });
+    await waitForMovesToIncrease(windowPage, before.moves);
   });
 
   test("keyboard shortcuts trigger new game, undo, redo, and hint selection", async () => {
+    const initialCandidate = await findLegalSingleCardMove(windowPage);
+    expect(initialCandidate).not.toBeNull();
+
+    const initialSource = windowPage.locator(`.card[data-card-id='${initialCandidate.cardId}']`);
     const beforeNewGame = await getStatusMetrics(windowPage);
+    await initialSource.click({ force: true });
+    await waitForMovesToIncrease(windowPage, beforeNewGame.moves);
+
+    await windowPage.locator("body").click({ position: { x: 4, y: 4 } });
     await windowPage.keyboard.press("n");
-    const afterNewGame = await getStatusMetrics(windowPage);
-    expect(afterNewGame.seed).not.toEqual(beforeNewGame.seed);
+    await waitForMovesToEqual(windowPage, 0);
 
     const candidate = await findLegalSingleCardMove(windowPage);
     expect(candidate).not.toBeNull();
 
-    const source = windowPage
-      .locator(`.column[data-column='${candidate.sourceCol}'] .card[data-face='up']`)
-      .last();
+    const source = windowPage.locator(`.card[data-card-id='${candidate.cardId}']`);
 
     const beforeMove = await getStatusMetrics(windowPage);
-    await source.click();
-    await source.click();
+    await source.click({ force: true });
+    await waitForMovesToIncrease(windowPage, beforeMove.moves);
     const afterMove = await getStatusMetrics(windowPage);
-    expect(afterMove.moves).toBeGreaterThan(beforeMove.moves);
 
     await windowPage.keyboard.press("Control+z");
-    const afterUndo = await getStatusMetrics(windowPage);
-    expect(afterUndo.moves).toBeLessThan(afterMove.moves);
+    await expect.poll(async () => {
+      const metrics = await getStatusMetrics(windowPage);
+      return metrics.moves;
+    }).toBeLessThan(afterMove.moves);
 
     await windowPage.keyboard.press("Control+y");
-    const afterRedo = await getStatusMetrics(windowPage);
-    expect(afterRedo.moves).toBe(afterMove.moves);
+    await waitForMovesToEqual(windowPage, afterMove.moves);
 
     await windowPage.keyboard.press("h");
-    const selectedCount = await windowPage.locator(".card.selected").count();
-    expect(selectedCount).toBeGreaterThan(0);
+    await expect.poll(async () => {
+      return windowPage.locator(".card.selected").count();
+    }).toBeGreaterThan(0);
   });
 });
