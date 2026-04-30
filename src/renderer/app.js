@@ -265,6 +265,7 @@ let boardColumnEls = null;
 let lastSizingSignature = null;
 
 const STACK_SIZING_STEP = 3;
+const TOUCH_PEEK_DELAY_MS = 320;
 // Face-up cards: maximum visible strip (20% of card height).
 // Tightens automatically for long stacks; never goes below minimum.
 const COMPACT_VISIBLE_RATIO = 0.20;
@@ -281,6 +282,7 @@ let clickCycle = null;
 let hintCycle = null;
 let pointerContext = null;
 let dragState = null;
+let touchPeekCardId = null;
 let hintPreview = null;
 let historyPast = [];
 let historyFuture = [];
@@ -1631,14 +1633,58 @@ function onPointerDown(event) {
     pointerId: event.pointerId,
     sourceColumn: Number(cardEl.dataset.column),
     startIndex: Number(cardEl.dataset.index),
+    cardId: cardEl.dataset.cardId,
     startX: event.clientX,
     startY: event.clientY,
     grabOffsetX: event.clientX - rect.left,
     grabOffsetY: event.clientY - rect.top,
-    moved: false
+    moved: false,
+    isTouch: event.pointerType === "touch",
+    touchPeekTimer: null,
+    touchPeekActive: false
   };
 
+  if (pointerContext.isTouch) {
+    scheduleTouchPeek(pointerContext);
+  }
+
   boardEl.setPointerCapture(event.pointerId);
+}
+
+function clearTouchPeek() {
+  if (!touchPeekCardId) {
+    return;
+  }
+  const peekEl = boardEl.querySelector(`.card[data-card-id="${touchPeekCardId}"]`);
+  if (peekEl) {
+    peekEl.classList.remove("touch-peek");
+  }
+  touchPeekCardId = null;
+}
+
+function clearTouchPeekTimer(context) {
+  if (!context || !context.touchPeekTimer) {
+    return;
+  }
+  window.clearTimeout(context.touchPeekTimer);
+  context.touchPeekTimer = null;
+}
+
+function scheduleTouchPeek(context) {
+  clearTouchPeekTimer(context);
+  context.touchPeekTimer = window.setTimeout(() => {
+    if (pointerContext !== context || context.moved) {
+      return;
+    }
+    const peekEl = boardEl.querySelector(`.card[data-card-id="${context.cardId}"]`);
+    if (!peekEl) {
+      return;
+    }
+    clearTouchPeek();
+    peekEl.classList.add("touch-peek");
+    touchPeekCardId = context.cardId;
+    context.touchPeekActive = true;
+  }, TOUCH_PEEK_DELAY_MS);
 }
 
 function onPointerMove(event) {
@@ -1658,6 +1704,11 @@ function onPointerMove(event) {
     }) === "drag";
 
   if (pointerContext.moved) {
+    clearTouchPeekTimer(pointerContext);
+    if (pointerContext.touchPeekActive) {
+      clearTouchPeek();
+      pointerContext.touchPeekActive = false;
+    }
     if (!wasDragging) {
       startDragVisual(pointerContext.sourceColumn, pointerContext.startIndex, event.clientX, event.clientY);
     }
@@ -1672,7 +1723,10 @@ function onPointerUp(event) {
   }
 
   const release = pointerContext;
+  clearTouchPeekTimer(release);
   pointerContext = null;
+  const releasedAfterTouchPeek = release.touchPeekActive;
+  clearTouchPeek();
   boardEl.releasePointerCapture(event.pointerId);
   endDragVisual();
 
@@ -1695,6 +1749,10 @@ function onPointerUp(event) {
     return;
   }
 
+  if (releasedAfterTouchPeek) {
+    return;
+  }
+
   onCardActivate(release.sourceColumn, release.startIndex);
 }
 
@@ -1702,6 +1760,8 @@ function onPointerCancel(event) {
   if (!pointerContext || event.pointerId !== pointerContext.pointerId) {
     return;
   }
+  clearTouchPeekTimer(pointerContext);
+  clearTouchPeek();
   pointerContext = null;
   endDragVisual();
 }
@@ -1717,7 +1777,8 @@ function bindKeyboard() {
     const action = window.spiderInteraction.keyboardActionFromEvent({
       key: event.key,
       ctrlKey: event.ctrlKey,
-      metaKey: event.metaKey
+      metaKey: event.metaKey,
+      shiftKey: event.shiftKey
     });
 
     if (action === "undo") {

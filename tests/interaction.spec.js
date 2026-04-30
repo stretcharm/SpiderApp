@@ -66,5 +66,7 @@ describe("interaction helpers", () => {
     expect(keyboardActionFromEvent({ key: "z", ctrlKey: true, metaKey: false })).toBe("undo");
     expect(keyboardActionFromEvent({ key: "Y", ctrlKey: true, metaKey: false })).toBe("redo");
     expect(keyboardActionFromEvent({ key: "h", ctrlKey: false, metaKey: false })).toBe("hint");
+    expect(keyboardActionFromEvent({ key: "?", ctrlKey: false, metaKey: false })).toBe("hint");
+    expect(keyboardActionFromEvent({ key: "/", ctrlKey: false, metaKey: false, shiftKey: true })).toBe("hint");
   });
 });

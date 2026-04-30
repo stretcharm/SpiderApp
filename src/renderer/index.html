@@ -30,7 +30,7 @@
                 <span class="btn-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M5 12l7 7 7-7"/></svg></span>
                 Deal
               </button>
-              <button id="hintButton" type="button" class="is-primary" data-shortcut="H" title="Show hint (H)">
+              <button id="hintButton" type="button" class="is-primary" data-shortcut="H / ?" title="Show hint (H or ?)">
                 <span class="btn-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.1V18h6v-1.2c0-.8.4-1.6 1-2.1A7 7 0 0 0 12 2z"/></svg></span>
                 Hint
               </button>
@@ -111,11 +111,12 @@
         <p>Build descending sequences. Same-suit runs from King to Ace are removed automatically.</p>
         <p>You can move a stack only when it is descending and same suit. Any card or legal stack can move to an empty column.</p>
         <p>Stock deals one card to each column and is blocked while any column is empty.</p>
+        <p>Touch controls: long-press a face-up card to temporarily spread the next card and peek more of the stack, then release to cancel peek.</p>
         <h3>Shortcuts</h3>
         <ul>
           <li>N: New Game</li>
           <li>R: Restart Seed</li>
-          <li>H: Hint</li>
+          <li>H or ?: Hint</li>
           <li>D: Deal Stock</li>
           <li>Ctrl+Z: Undo</li>
           <li>Ctrl+Y: Redo</li>

@@ -54,7 +54,7 @@ function resolveCycledHint({ rankedMoves, boardHash, priorCycle }) {
   };
 }
 
-function keyboardActionFromEvent({ key, ctrlKey, metaKey }) {
+function keyboardActionFromEvent({ key, ctrlKey, metaKey, shiftKey }) {
   const normalized = String(key || "").toLowerCase();
   if ((ctrlKey || metaKey) && normalized === "z") {
     return "undo";
@@ -72,6 +72,9 @@ function keyboardActionFromEvent({ key, ctrlKey, metaKey }) {
     return "deal_stock";
   }
   if (normalized === "h") {
+    return "hint";
+  }
+  if (normalized === "?" || (normalized === "/" && Boolean(shiftKey))) {
     return "hint";
   }
   return null;

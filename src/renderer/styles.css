@@ -857,6 +857,19 @@ body.celebrate::before {
   }
 }
 
+@media (hover: none), (pointer: coarse) {
+  .column > .card,
+  .card-run > .card {
+    transition: transform 80ms linear;
+  }
+
+  .column > .card.touch-peek + .card,
+  .card-run > .card.touch-peek + .card {
+    transform: translateY(var(--card-hover-expand-down));
+    pointer-events: none;
+  }
+}
+
 .card.selected {
   outline: 3px solid #ffe17a;
   outline-offset: -2px;
