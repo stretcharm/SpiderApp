@@ -1017,6 +1017,7 @@ body.celebrate::before {
   display: block;
 }
 
+
 @keyframes cardSettle {
   from {
     transform: translateY(-8px) scale(0.98);

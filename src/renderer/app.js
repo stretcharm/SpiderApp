@@ -68,6 +68,12 @@ function applyUserPreferences() {
   root.dataset.selectionGlow = userPreferences.animation.selectionGlow ? "on" : "off";
   root.dataset.victoryAnimation = userPreferences.animation.victoryAnimation ? "on" : "off";
 
+  // Respect user's preferred card overlap/stacking mode (compact | normal | expanded)
+  const overlapMode = (userPreferences.board && userPreferences.board.cardOverlapMode) || stackingMode;
+  root.dataset.cardOverlapMode = overlapMode || 'compact';
+  // Mirror into the runtime stackingMode variable used by sizing logic
+  stackingMode = overlapMode || stackingMode;
+
   if (userPreferences.ui.fullWidthMode) {
     body.classList.add("fullwidth-mode");
   } else {
@@ -325,12 +331,14 @@ const STACK_SIZING_STEP = 3;
 const TOUCH_PEEK_DELAY_MS = 320;
 // Threshold (pixels) for touch movement to be considered a drag vs tap.
 const TOUCH_MOVE_THRESHOLD = 20;
-// Face-up cards: maximum visible strip (20% of card height).
-// Tightens automatically for long stacks; never goes below minimum.
-const COMPACT_VISIBLE_RATIO = 0.20;
+// Face-up cards: default visible strip when stacking is compact. Increased
+// defaults make the top portion of face-up cards easier to inspect (suit
+// and rank) even in dense stacks.
+const COMPACT_VISIBLE_RATIO = 0.25;
 // Absolute minimum visible strip for face-up cards in very long stacks.
-const MIN_VISIBLE_UP_RATIO = 0.10;
-const ABSOLUTE_MIN_VISIBLE_PX = 14;
+// Raised so the top-label/pip area remains readable in most layouts.
+const MIN_VISIBLE_UP_RATIO = 0.14;
+const ABSOLUTE_MIN_VISIBLE_PX = 28;
 // Face-down cards always show a fixed-pixel strip regardless of stack depth.
 const VISIBLE_DOWN_PX = 12;
 
@@ -437,6 +445,9 @@ function clearTransientUiState() {
   clickCycle = null;
   hintCycle = null;
   hintPreview = null;
+  // If we clear transient UI state (selection/hint), also clear any hover
+  // transforms that were applied to expand stacks for inspection.
+  clearHoverTransforms();
 }
 
 function cardLabel(card) {
@@ -1907,6 +1918,16 @@ function onCardActivate(column, index) {
   hintPreview = null;
   selection = source;
   render();
+
+  // After selecting a run, expand the clicked run so the suits/ranks of the
+  // following cards are easier to inspect. This helps users see whether a
+  // run is same-suit before attempting a move.
+  try {
+    const selectedCardEl = boardEl.querySelector(`.card[data-column="${source.sourceColumn}"][data-index="${source.startIndex}"]`);
+    if (selectedCardEl) applyHoverTransforms(selectedCardEl);
+  } catch (e) {
+    // best-effort; don't fail selection on UI update issues
+  }
 }
 
 function onPointerDown(event) {
@@ -2212,8 +2233,20 @@ function optimizeCardSizing() {
   }
   if (availableHeight <= cardHeight) return;
 
-  // Default visible strip for face-up cards in compact mode.
-  const defaultVisibleUp = cardHeight * COMPACT_VISIBLE_RATIO;
+  // Default visible strip for face-up cards. Allow user preference to bias
+  // the default visible ratio via stackingMode / preferences (compact|normal|expanded).
+  let defaultRatio = COMPACT_VISIBLE_RATIO;
+  const overlapPref = stackingMode || (userPreferences && userPreferences.board && userPreferences.board.cardOverlapMode) || 'compact';
+  // Increase the visible portion for each stacking preset so suits and top
+  // labels are much easier to see. 'expanded' shows the most of each card.
+  if (overlapPref === 'expanded') {
+    defaultRatio = 0.46;
+  } else if (overlapPref === 'normal') {
+    defaultRatio = 0.34;
+  } else {
+    defaultRatio = COMPACT_VISIBLE_RATIO;
+  }
+  const defaultVisibleUp = cardHeight * defaultRatio;
   const minVisibleUp = Math.max(ABSOLUTE_MIN_VISIBLE_PX, cardHeight * MIN_VISIBLE_UP_RATIO);
 
   // Find the column that most tightly constrains visibleUp.
@@ -2768,6 +2801,7 @@ function wireSettings() {
     if (settingsStartFullScreenEl)  settingsStartFullScreenEl.checked = Boolean(userPreferences.ui.startFullScreen);
     if (settingsIconSizeEl)         settingsIconSizeEl.value = userPreferences.ui.iconSize || 'normal';
     if (settingsShowIconTextEl)     settingsShowIconTextEl.checked = Boolean(userPreferences.ui.showIconText);
+    if (settingsStackingEl)         settingsStackingEl.value = (userPreferences.board && userPreferences.board.cardOverlapMode) || stackingMode || 'compact';
   }
 
   settingsButtonEl.addEventListener('click', () => {
@@ -2810,8 +2844,12 @@ function wireSettings() {
   });
   if (settingsStackingEl) {
     settingsStackingEl.addEventListener('change', () => {
-      stackingMode = settingsStackingEl.value || 'compact';
+      const v = settingsStackingEl.value || 'compact';
+      // Persist preference and immediately apply sizing changes
+      setPreferencePath('board.cardOverlapMode', v);
+      stackingMode = v;
       queueSave();
+      optimizeCardSizing();
       render();
     });
   }
