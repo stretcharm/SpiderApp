@@ -2651,6 +2651,30 @@ function wireResize() {
   // Initial optimization on page load and attach resize handler
   optimizeCardSizing();
   window.addEventListener('resize', handleWindowResize);
+
+  // Watch the board for size changes (images, fonts, or layout shifts can
+  // change dimensions after initial paint). Use a short-lived observer to
+  // re-run sizing and render a few times when changes occur.
+  try {
+    if (typeof ResizeObserver !== 'undefined' && boardEl) {
+      let changeCount = 0;
+      const ro = new ResizeObserver(() => {
+        try {
+          optimizeCardSizing();
+          render();
+        } catch (e) {
+          console.warn('board ResizeObserver sizing failed', e);
+        }
+        changeCount += 1;
+        if (changeCount > 5) {
+          try { ro.disconnect(); } catch (e) { /* ignore */ }
+        }
+      });
+      ro.observe(boardEl);
+    }
+  } catch (e) {
+    /* ignore ResizeObserver failures */
+  }
 }
 
 function wireTimerVisibility() {
@@ -2725,6 +2749,33 @@ async function bootstrap() {
       pendingAnimationPlan = null;
       updateSuitBadge();
       render();
+      // After the initial render the card elements exist — recompute sizing
+      // and re-render a few times (rAF + timed retries + load event) so
+      // overlap calculations use real measurements and catch late shifts
+      // (fonts, image art, or layout changes). This helps avoid the board
+      // showing an incorrect layout until the first move.
+      try {
+        // RequestAnimationFrame pass
+        window.requestAnimationFrame(() => {
+          try { optimizeCardSizing(); render(); } catch (e) { console.warn('post-restore sizing failed', e); }
+        });
+
+        // Timed retries to catch late-loading assets or font swaps
+        [100, 300, 800].forEach((delay) => {
+          window.setTimeout(() => {
+            try { optimizeCardSizing(); render(); } catch (e) { console.warn('post-restore sizing failed', e); }
+          }, delay);
+        });
+
+        // Also ensure we fix layout once all resources have loaded.
+        const onLoad = () => {
+          try { optimizeCardSizing(); render(); } catch (e) { console.warn('post-restore sizing failed', e); }
+          window.removeEventListener('load', onLoad);
+        };
+        window.addEventListener('load', onLoad);
+      } catch (e) {
+        console.warn('scheduling post-restore sizing retries failed', e);
+      }
       // Kick off background precompute for the next game
       schedulePrecomputeNextGame();
     }
