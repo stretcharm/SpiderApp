@@ -5,6 +5,16 @@ const { getRankedMoves } = require('./hint');
 
 const MAX_GREEDY_STEPS = 700;
 
+function computeDifficulty(mode, status, runsCompleted) {
+  if (mode === 1) return 'winnable';
+  if (status === 'likely_winnable') return 'winnable';
+  if (status === 'uncertain') return 'challenging';
+  if (status === 'likely_unwinnable') {
+    return (runsCompleted && runsCompleted > 0) ? 'hard' : 'impossible';
+  }
+  return 'unknown';
+}
+
 /**
  * Runs a fast greedy simulation to assess how likely a deal is to be winnable.
  *
@@ -18,7 +28,7 @@ const MAX_GREEDY_STEPS = 700;
  */
 function analyzeWinnability(mode, seed) {
   if (mode === 1) {
-    return { status: 'likely_winnable', runsCompleted: 8 };
+    return { status: 'likely_winnable', runsCompleted: 8, difficulty: computeDifficulty(mode, 'likely_winnable', 8) };
   }
 
   let state;
@@ -32,10 +42,11 @@ function analyzeWinnability(mode, seed) {
 
   while (steps < MAX_GREEDY_STEPS) {
     if (state.status === 'won') {
-      return { status: 'likely_winnable', runsCompleted: 8 };
+      return { status: 'likely_winnable', runsCompleted: 8, difficulty: computeDifficulty(mode, 'likely_winnable', 8) };
     }
     if (state.status === 'lost') {
-      return { status: 'likely_unwinnable', runsCompleted: state.completedRuns || 0 };
+      const runsCompleted = state.completedRuns || 0;
+      return { status: 'likely_unwinnable', runsCompleted, difficulty: computeDifficulty(mode, 'likely_unwinnable', runsCompleted) };
     }
 
     const moves = getRankedMoves(state);
@@ -58,7 +69,7 @@ function analyzeWinnability(mode, seed) {
   }
 
   if (state.status === 'won') {
-    return { status: 'likely_winnable', runsCompleted: 8 };
+    return { status: 'likely_winnable', runsCompleted: 8, difficulty: computeDifficulty(mode, 'likely_winnable', 8) };
   }
 
   const runsCompleted = state.completedRuns || 0;
@@ -66,19 +77,19 @@ function analyzeWinnability(mode, seed) {
   // Thresholds differ by mode because 4-suit is inherently harder.
   if (mode === 2) {
     if (runsCompleted === 0) {
-      return { status: 'likely_unwinnable', runsCompleted };
+      return { status: 'likely_unwinnable', runsCompleted, difficulty: computeDifficulty(mode, 'likely_unwinnable', runsCompleted) };
     }
-    return { status: 'uncertain', runsCompleted };
+    return { status: 'uncertain', runsCompleted, difficulty: computeDifficulty(mode, 'uncertain', runsCompleted) };
   }
 
   // mode === 4
   if (runsCompleted === 0) {
-    return { status: 'likely_unwinnable', runsCompleted };
+    return { status: 'likely_unwinnable', runsCompleted, difficulty: computeDifficulty(mode, 'likely_unwinnable', runsCompleted) };
   }
   if (runsCompleted >= 3) {
-    return { status: 'uncertain', runsCompleted };
+    return { status: 'uncertain', runsCompleted, difficulty: computeDifficulty(mode, 'uncertain', runsCompleted) };
   }
-  return { status: 'likely_unwinnable', runsCompleted };
+  return { status: 'likely_unwinnable', runsCompleted, difficulty: computeDifficulty(mode, 'likely_unwinnable', runsCompleted) };
 }
 
 /**
@@ -94,7 +105,7 @@ function analyzeWinnability(mode, seed) {
 function findWinnableSeed(mode, seedGenerator, maxAttempts = 20) {
   if (mode === 1) {
     const seed = seedGenerator();
-    return { seed, analysis: { status: 'likely_winnable', runsCompleted: 8 } };
+    return { seed, analysis: { status: 'likely_winnable', runsCompleted: 8, difficulty: computeDifficulty(mode, 'likely_winnable', 8) } };
   }
 
   let lastSeed = null;

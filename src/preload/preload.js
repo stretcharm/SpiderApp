@@ -1,5 +1,5 @@
 const { contextBridge, ipcRenderer } = require("electron");
-const { IPC_CHANNELS } = require("../shared/ipc-contracts");
+const { IPC_CHANNELS, IPC_ASYNC } = require("../shared/ipc-contracts");
 const engine = require("../engine");
 const progression = require("../shared/progression");
 const interaction = require("../shared/interaction");
@@ -29,6 +29,10 @@ contextBridge.exposeInMainWorld("spiderEngine", {
   getBestHint: engine.getBestHint,
   analyzeWinnability: engine.analyzeWinnability,
   findWinnableSeed: engine.findWinnableSeed
+  ,
+  // Async variants backed by main-process worker threads
+  analyzeWinnabilityAsync: (mode, seed) => ipcRenderer.invoke(IPC_ASYNC.ANALYZE_WINNABILITY_ASYNC, { mode, seed }),
+  findWinnableSeedAsync: (mode, maxAttempts) => ipcRenderer.invoke(IPC_ASYNC.FIND_WINNABLE_SEED_ASYNC, { mode, maxAttempts })
 });
 
 contextBridge.exposeInMainWorld("spiderProgression", {

@@ -8,7 +8,12 @@ const IPC_CHANNELS = {
   SAVE_PREFERENCES: "spider:save-preferences",
   LOAD_PREFERENCES: "spider:load-preferences"
 };
+const IPC_ASYNC = {
+  ANALYZE_WINNABILITY_ASYNC: "spider:analyze-winnability-async",
+  FIND_WINNABLE_SEED_ASYNC: "spider:find-winnable-seed-async"
+};
 
 module.exports = {
-  IPC_CHANNELS
+  IPC_CHANNELS,
+  IPC_ASYNC
 };
