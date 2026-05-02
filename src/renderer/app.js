@@ -23,6 +23,7 @@ const statChipScoreValueEl = document.getElementById("statChipScoreValue");
 const statChipMovesValueEl = document.getElementById("statChipMovesValue");
 const statChipTimeValueEl = document.getElementById("statChipTimeValue");
 const statChipRunsValueEl = document.getElementById("statChipRunsValue");
+const bottomControlsEl = document.querySelector('.bottom-controls');
 
 // User preferences (UI customization). Loaded from disk in bootstrap();
 // applied to the document via data-* attributes and body classes.
@@ -1847,7 +1848,18 @@ function optimizeCardSizing() {
 
   // Available vertical space inside the board element.
   const boardPad = 20; // 10px top + 10px bottom
-  const availableHeight = boardEl.clientHeight - boardPad;
+  // If the control overlay is positioned over the board, subtract its height
+  // so the card sizing algorithm avoids overlapping the controls.
+  let overlayHeight = 0;
+  try {
+    if (bottomControlsEl) {
+      const r = bottomControlsEl.getBoundingClientRect();
+      overlayHeight = Math.ceil(r.height) + 8; // small margin
+    }
+  } catch (e) {
+    overlayHeight = 0;
+  }
+  const availableHeight = Math.max(0, boardEl.clientHeight - boardPad - overlayHeight);
 
   // Build a sizing signature bucketed to STACK_SIZING_STEP so that overlap
   // only changes at coarse depth intervals, not on every single move.
@@ -1917,7 +1929,30 @@ function handleWindowResize() {
   if (resizeTimeout) {
     window.clearTimeout(resizeTimeout);
   }
-  resizeTimeout = window.setTimeout(optimizeCardSizing, 150);
+  resizeTimeout = window.setTimeout(() => {
+    optimizeCardSizing();
+    // reposition overlay after sizing changes
+    positionBottomControls();
+  }, 150);
+}
+
+function positionBottomControls() {
+  if (!bottomControlsEl || !boardEl) return;
+  const container = document.querySelector('.table-shell');
+  if (!container) return;
+  const boardRect = boardEl.getBoundingClientRect();
+  const containerRect = container.getBoundingClientRect();
+  const overlayRect = bottomControlsEl.getBoundingClientRect();
+
+  // Compute left/top relative to .table-shell so the overlay visually sits
+  // inside the board area with a small margin.
+  const left = Math.max(12, boardRect.left - containerRect.left + 12);
+  const top = Math.max(12, boardRect.top - containerRect.top + boardRect.height - overlayRect.height - 12);
+  const width = Math.max(260, boardRect.width - 24);
+
+  bottomControlsEl.style.left = `${left}px`;
+  bottomControlsEl.style.top = `${top}px`;
+  bottomControlsEl.style.width = `${width}px`;
 }
 
 
@@ -2084,6 +2119,8 @@ function render() {
   if (statChipRunsValueEl) statChipRunsValueEl.textContent = `${state.completedRuns}/8`;
 
   window.requestAnimationFrame(playPendingAnimations);
+  // Position overlay controls so they sit visually inside the board area.
+  try { positionBottomControls(); } catch (e) { /* ignore */ }
 }
 
 function updateSuitBadge() {
