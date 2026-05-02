@@ -24,6 +24,29 @@ const statChipTimeValueEl = document.getElementById("statChipTimeValue");
 const statChipRunsValueEl = document.getElementById("statChipRunsValue");
 const bottomControlsEl = document.querySelector('.bottom-controls');
 
+// Close modal dialogs when user clicks/touches outside them (backdrop).
+function enableDialogBackdropClose(dialog) {
+  if (!dialog) return;
+  dialog.addEventListener('pointerdown', (evt) => {
+    // Coordinates relative to viewport
+    const rect = dialog.getBoundingClientRect();
+    const x = evt.clientX;
+    const y = evt.clientY;
+    if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) {
+      try {
+        if (typeof dialog.close === 'function') dialog.close();
+        else dialog.open = false;
+      } catch (err) {
+        // ignore errors closing dialog
+      }
+    }
+  });
+}
+
+// Enable backdrop-close for built-in dialogs
+enableDialogBackdropClose(helpDialogEl);
+enableDialogBackdropClose(statsDialogEl);
+
 // User preferences (UI customization). Loaded from disk in bootstrap();
 // applied to the document via data-* attributes and body classes.
 let userPreferences = (window.spiderPreferencesSchema
@@ -2491,6 +2514,9 @@ function wireSettings() {
   const settingsResetButtonEl       = document.getElementById('settingsResetButton');
 
   if (!settingsDialogEl || !settingsButtonEl) return;
+
+  // Allow clicking/tapping outside the settings dialog to close it
+  enableDialogBackdropClose(settingsDialogEl);
 
   function syncPreferenceInputs() {
     if (!userPreferences) return;
