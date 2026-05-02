@@ -502,6 +502,25 @@ body.fullscreen-active .topbar h1 {
   height: 14px;
 }
 
+/* Icon sizing preference */
+:root[data-icon-size="small"] .controls button .btn-icon,
+:root[data-icon-size="small"] .btn-icon {
+  width: 12px;
+  height: 12px;
+}
+:root[data-icon-size="large"] .controls button .btn-icon,
+:root[data-icon-size="large"] .btn-icon {
+  width: 20px;
+  height: 20px;
+}
+
+/* Optionally hide text labels that accompany icons */
+:root[data-show-icon-text="false"] .stat-chip-label,
+:root[data-show-icon-text="false"] .stock-label,
+:root[data-show-icon-text="false"] .controls button .btn-icon ~ * {
+  display: none;
+}
+
 /* ── Stat chips row (replaces single status text node) ──── */
 
 .lane-status {

@@ -1,13 +1,14 @@
 const path = require("node:path");
 const { app, BrowserWindow } = require("electron");
 const { registerIpcHandlers } = require("./ipc");
-const { makeStorePaths } = require("./persistence");
+const { makeStorePaths, readJsonOrDefault } = require("./persistence");
+const { normalizePreferences, createDefaultPreferences } = require("../shared/preferences-schema");
 
 if (process.env.SPIDER_USER_DATA_DIR) {
   app.setPath("userData", process.env.SPIDER_USER_DATA_DIR);
 }
 
-function createWindow() {
+function createWindow(startFullScreen = false) {
   const mainWindow = new BrowserWindow({
     width: 1366,
     height: 900,
@@ -16,6 +17,7 @@ function createWindow() {
     backgroundColor: "#133229",
     icon: path.join(__dirname, "../../assets/icon.png"),
     autoHideMenuBar: true,
+    fullscreen: Boolean(startFullScreen),
     webPreferences: {
       preload: path.join(__dirname, "../preload/preload.js"),
       contextIsolation: true,
@@ -43,10 +45,19 @@ function createWindow() {
   });
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   const userDataStoreDir = path.join(app.getPath("userData"), "savedata");
-  registerIpcHandlers({ storePaths: makeStorePaths(userDataStoreDir) });
-  createWindow();
+  const storePaths = makeStorePaths(userDataStoreDir);
+  registerIpcHandlers({ storePaths });
+  // Load preferences and honor startFullScreen when creating the window.
+  let prefs = null;
+  try {
+    const raw = await readJsonOrDefault(storePaths.preferences, null);
+    prefs = raw ? normalizePreferences(raw) : createDefaultPreferences();
+  } catch (e) {
+    prefs = createDefaultPreferences();
+  }
+  createWindow(prefs && prefs.ui && prefs.ui.startFullScreen);
 
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) {

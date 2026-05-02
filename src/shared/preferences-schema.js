@@ -3,6 +3,7 @@
 
 const ALLOWED = {
   uiDensity: ["compact", "normal", "large"],
+  iconSize: ["small", "normal", "large"],
   animationSpeed: ["slow", "normal", "fast", "off"],
   focusColor: ["yellow", "green", "cyan", "red"],
   focusThickness: ["thin", "normal", "thick"],
@@ -15,6 +16,9 @@ function createDefaultPreferences() {
     version: 1,
     ui: {
       density: "normal",
+      startFullScreen: false,
+      iconSize: "normal",
+      showIconText: true,
       fullWidthMode: false
     },
     animation: {
@@ -62,7 +66,10 @@ function normalizePreferences(input) {
     version: 1,
     ui: {
       density: pickEnum(inUi.density, ALLOWED.uiDensity, defaults.ui.density),
-      fullWidthMode: pickBool(inUi.fullWidthMode, defaults.ui.fullWidthMode)
+      fullWidthMode: pickBool(inUi.fullWidthMode, defaults.ui.fullWidthMode),
+      startFullScreen: pickBool(inUi.startFullScreen, defaults.ui.startFullScreen),
+      iconSize: pickEnum(inUi.iconSize, ALLOWED.iconSize, defaults.ui.iconSize),
+      showIconText: pickBool(inUi.showIconText, defaults.ui.showIconText)
     },
     animation: {
       speed: pickEnum(inAn.speed, ALLOWED.animationSpeed, defaults.animation.speed),

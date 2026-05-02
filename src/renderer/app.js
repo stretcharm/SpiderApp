@@ -62,6 +62,8 @@ function applyUserPreferences() {
   root.dataset.animationSpeed = userPreferences.animation.speed;
   root.dataset.focusColor = userPreferences.accessibility.focusColor;
   root.dataset.focusThickness = userPreferences.accessibility.focusThickness;
+  root.dataset.iconSize = userPreferences.ui.iconSize || 'normal';
+  root.dataset.showIconText = userPreferences.ui.showIconText ? 'true' : 'false';
   root.dataset.cardShadows = userPreferences.board.showCardShadows ? "on" : "off";
   root.dataset.selectionGlow = userPreferences.animation.selectionGlow ? "on" : "off";
   root.dataset.victoryAnimation = userPreferences.animation.victoryAnimation ? "on" : "off";
@@ -76,6 +78,17 @@ function applyUserPreferences() {
     body.dataset.showShortcuts = "1";
   } else {
     delete body.dataset.showShortcuts;
+  }
+
+  // If user requested starting in fullscreen, try to enter fullscreen now.
+  // This is best-effort; some platforms may restrict programmatic fullscreen.
+  try {
+    if (userPreferences.ui && userPreferences.ui.startFullScreen && !document.fullscreenElement) {
+      // toggleFullscreen is hoisted, safe to call here.
+      toggleFullscreen().catch(() => {});
+    }
+  } catch (e) {
+    // ignore failures
   }
 }
 
@@ -2623,6 +2636,9 @@ function wireSettings() {
   const settingsStackingEl = document.getElementById('settingsStackingMode');
   const settingsMaxFaceUpEl = document.getElementById('settingsMaxFaceUp');
   const settingsWinnableEl  = document.getElementById('settingsWinnableGuarantee');
+  const settingsStartFullScreenEl = document.getElementById('settingsStartFullScreen');
+  const settingsIconSizeEl = document.getElementById('settingsIconSize');
+  const settingsShowIconTextEl = document.getElementById('settingsShowIconText');
 
   // Customization preference inputs
   const settingsUIDensityEl         = document.getElementById('settingsUIDensity');
@@ -2652,6 +2668,9 @@ function wireSettings() {
     if (settingsFocusThicknessEl)   settingsFocusThicknessEl.value = userPreferences.accessibility.focusThickness;
     if (settingsConfirmNewGameEl)   settingsConfirmNewGameEl.checked = userPreferences.accessibility.confirmNewGame;
     if (settingsShowShortcutsEl)    settingsShowShortcutsEl.checked = userPreferences.accessibility.showKeyboardShortcuts;
+    if (settingsStartFullScreenEl)  settingsStartFullScreenEl.checked = Boolean(userPreferences.ui.startFullScreen);
+    if (settingsIconSizeEl)         settingsIconSizeEl.value = userPreferences.ui.iconSize || 'normal';
+    if (settingsShowIconTextEl)     settingsShowIconTextEl.checked = Boolean(userPreferences.ui.showIconText);
   }
 
   settingsButtonEl.addEventListener('click', () => {
@@ -2661,6 +2680,7 @@ function wireSettings() {
     if (settingsStackingEl) settingsStackingEl.value = stackingMode || 'compact';
     if (settingsMaxFaceUpEl) settingsMaxFaceUpEl.value = String(maxFaceUpCards || '');
     if (settingsWinnableEl) settingsWinnableEl.checked = winnableGuaranteeMode;
+    // Sync the newly added preference inputs as well
     syncPreferenceInputs();
     settingsDialogEl.showModal();
   });
@@ -2731,6 +2751,25 @@ function wireSettings() {
   if (settingsSelectionGlowEl) {
     settingsSelectionGlowEl.addEventListener('change', () => {
       setPreferencePath('animation.selectionGlow', settingsSelectionGlowEl.checked);
+    });
+  }
+  if (settingsStartFullScreenEl) {
+    settingsStartFullScreenEl.addEventListener('change', () => {
+      setPreferencePath('ui.startFullScreen', settingsStartFullScreenEl.checked);
+      // Immediately try to toggle fullscreen if user enabled it.
+      if (settingsStartFullScreenEl.checked) {
+        try { toggleFullscreen(); } catch (e) { /* ignore */ }
+      }
+    });
+  }
+  if (settingsIconSizeEl) {
+    settingsIconSizeEl.addEventListener('change', () => {
+      setPreferencePath('ui.iconSize', settingsIconSizeEl.value);
+    });
+  }
+  if (settingsShowIconTextEl) {
+    settingsShowIconTextEl.addEventListener('change', () => {
+      setPreferencePath('ui.showIconText', settingsShowIconTextEl.checked);
     });
   }
   if (settingsVictoryAnimationEl) {
