@@ -720,6 +720,45 @@ function buildAnimationPlan(move, prevState, nextState, beforeCardRects) {
   };
 }
 
+// Build a simple, generic animation plan by diffing card positions between
+// two states. Used for undo/redo so UI changes animate smoothly instead of
+// snapping, which reduces perceived flicker.
+function buildDiffAnimationPlan(prevState, nextState, beforeCardRects) {
+  if (isReducedMotionPreferred()) return null;
+  if (!prevState || !nextState || !beforeCardRects) return null;
+
+  const moveAnimations = [];
+  const completionAnimations = [];
+
+  const prevMap = new Map();
+  prevState.columns.forEach((col, colIndex) => {
+    (col.down || []).forEach((card) => prevMap.set(card.id, { column: colIndex }));
+    (col.up || []).forEach((card) => prevMap.set(card.id, { column: colIndex }));
+  });
+
+  const nextMap = new Map();
+  nextState.columns.forEach((col, colIndex) => {
+    (col.down || []).forEach((card) => nextMap.set(card.id, { column: colIndex }));
+    (col.up || []).forEach((card) => nextMap.set(card.id, { column: colIndex }));
+  });
+
+  let delayIndex = 0;
+  nextMap.forEach((nextPos, cardId) => {
+    const prevPos = prevMap.get(cardId);
+    if (!prevPos) return;
+    if (prevPos.column !== nextPos.column) {
+      const fromRect = beforeCardRects.get(cardId);
+      if (fromRect) {
+        moveAnimations.push({ cardId, fromRect, delayMs: delayIndex * 16, durationMs: 260 });
+        delayIndex += 1;
+      }
+    }
+  });
+
+  if (moveAnimations.length === 0 && completionAnimations.length === 0) return null;
+  return { moveAnimations, completionAnimations };
+}
+
 function animateElementFromRect(element, fromRect, options = {}) {
   if (!element || !fromRect) {
     return;
@@ -1429,11 +1468,17 @@ function undoMove() {
     setStatusDetail("No undo history.");
     return;
   }
-  historyFuture.push(snapshotForHistory(state));
-  state = ensureStateShape(historyPast.pop());
+  // Capture geometry of current DOM so we can animate from these rects
+  // into the post-undo layout, reducing visual flicker.
+  const beforeCardRects = captureCardRects();
+  const prevSnapshot = snapshotForHistory(state);
+  historyFuture.push(prevSnapshot);
+  const nextState = ensureStateShape(historyPast.pop());
+  const plan = buildDiffAnimationPlan(prevSnapshot, nextState, beforeCardRects);
+  state = nextState;
   clearTransientUiState();
   completionRecorded = state.status !== "in_progress";
-  pendingAnimationPlan = null;
+  pendingAnimationPlan = plan || null;
   pendingVictoryReturnAnimation = null;
   victoryReturnAnimationRunning = false;
   setStatusDetail("Undid the last move.");
@@ -1446,14 +1491,18 @@ function redoMove() {
     setStatusDetail("No redo history.");
     return;
   }
-  historyPast.push(snapshotForHistory(state));
+  const beforeCardRects = captureCardRects();
+  const prevSnapshot = snapshotForHistory(state);
+  historyPast.push(prevSnapshot);
   if (historyPast.length > MAX_HISTORY_DEPTH) {
     historyPast.shift();
   }
-  state = ensureStateShape(historyFuture.pop());
+  const nextState = ensureStateShape(historyFuture.pop());
+  const plan = buildDiffAnimationPlan(prevSnapshot, nextState, beforeCardRects);
+  state = nextState;
   clearTransientUiState();
   completionRecorded = state.status !== "in_progress";
-  pendingAnimationPlan = null;
+  pendingAnimationPlan = plan || null;
   pendingVictoryReturnAnimation = null;
   victoryReturnAnimationRunning = false;
   setStatusDetail("Redid the move.");
@@ -1927,6 +1976,10 @@ function bindKeyboard() {
       metaKey: event.metaKey,
       shiftKey: event.shiftKey
     });
+
+    if (action) {
+      try { event.preventDefault(); } catch (e) {}
+    }
 
     if (action === "undo") {
       undoMove();

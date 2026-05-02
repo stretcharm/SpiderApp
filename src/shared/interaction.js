@@ -59,7 +59,15 @@ function keyboardActionFromEvent({ key, ctrlKey, metaKey, shiftKey }) {
   if ((ctrlKey || metaKey) && normalized === "z") {
     return "undo";
   }
+  // Allow left-arrow as an additional undo shortcut
+  if (normalized === "arrowleft") {
+    return "undo";
+  }
   if ((ctrlKey || metaKey) && normalized === "y") {
+    return "redo";
+  }
+  // Allow right-arrow as an additional redo shortcut
+  if (normalized === "arrowright") {
     return "redo";
   }
   if (normalized === "n") {
