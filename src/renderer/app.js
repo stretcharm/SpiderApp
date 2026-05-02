@@ -229,12 +229,23 @@ function applyCardArt(cardEl, card, isFaceDown) {
     const backUrl = getCardBackUrl();
     if (!backUrl) return;
     withCachedArtImage(backUrl, 'card back', (img) => {
+      // Replace only the art node when new art is ready to avoid
+      // clearing the element (which causes a visual flash).
+      const existing = cardEl.querySelector('.card-art');
+      if (existing) existing.replaceWith(img);
+      else cardEl.appendChild(img);
       cardEl.classList.remove('pending-art');
-      cardEl.innerHTML = '';
-      cardEl.appendChild(img);
     }, () => {
+      // On error, replace existing art with inline SVG fallback.
+      const tmp = document.createElement('div');
+      tmp.innerHTML = cardSvgMarkup(card, true);
+      const svgNode = tmp.firstElementChild;
+      const existing = cardEl.querySelector('.card-art');
+      if (svgNode) {
+        if (existing) existing.replaceWith(svgNode);
+        else cardEl.appendChild(svgNode);
+      }
       cardEl.classList.remove('pending-art');
-      cardEl.innerHTML = cardSvgMarkup(card, true);
     });
     return;
   }
@@ -258,12 +269,21 @@ function applyCardArt(cardEl, card, isFaceDown) {
   if (!url) return;
 
   withCachedArtImage(url, cardFullLabel(card), (img) => {
+    // Replace only the art node to keep other DOM stable and avoid flash.
+    const existing = cardEl.querySelector('.card-art');
+    if (existing) existing.replaceWith(img);
+    else cardEl.appendChild(img);
     cardEl.classList.remove('pending-art');
-    cardEl.innerHTML = '';
-    cardEl.appendChild(img);
   }, () => {
+    const tmp = document.createElement('div');
+    tmp.innerHTML = cardSvgMarkup(card, false);
+    const svgNode = tmp.firstElementChild;
+    const existing = cardEl.querySelector('.card-art');
+    if (svgNode) {
+      if (existing) existing.replaceWith(svgNode);
+      else cardEl.appendChild(svgNode);
+    }
     cardEl.classList.remove('pending-art');
-    cardEl.innerHTML = cardSvgMarkup(card, false);
   });
 }
 
@@ -1037,12 +1057,9 @@ function createCompletedRunPreview(card) {
     backEl.style.top = `0px`;
     // Render matching back art (use external back asset when configured)
     const dummyBack = { id: `run-back-${card.id}-${i}` };
-    if (shouldUseDeferredArt(true)) {
-      backEl.classList.add('pending-art');
-      applyCardArt(backEl, dummyBack, true);
-    } else {
-      backEl.innerHTML = cardSvgMarkup(dummyBack, true);
-    }
+    // Use inline SVG markup for run-slot preview to avoid flashing while
+    // external assets load. This keeps the preview visually stable.
+    backEl.innerHTML = cardSvgMarkup(dummyBack, true);
     stackEl.appendChild(backEl);
   }
 
@@ -1053,13 +1070,10 @@ function createCompletedRunPreview(card) {
   aceEl.dataset.rank = String(card.rank);
   aceEl.dataset.suit = card.suit;
   aceEl.dataset.label = cardFullLabel(card);
-  if (shouldUseDeferredArt(false)) {
-    aceEl.classList.add('pending-art');
-  } else {
-    aceEl.innerHTML = cardSvgMarkup(card, false);
-  }
+  // Render the preview with inline SVG to avoid flash when undo/redo
+  // replaces nodes while external assets may still be loading.
+  aceEl.innerHTML = cardSvgMarkup(card, false);
   stackEl.appendChild(aceEl);
-  applyCardArt(aceEl, card, false);
 
   return stackEl;
 }
@@ -2186,13 +2200,21 @@ function getOrCreateCardEl(card, isFaceDown) {
     // Card was flipped (face-down revealed as face-up) — regenerate content.
     cardEl.dataset.face = targetFace;
     cardEl.className = 'card';
-    cardEl.innerHTML = '';
+    // Replace only the art node to avoid clearing other transient DOM and
+    // prevent a visual flash while new art loads.
     if (shouldUseDeferredArt(isFaceDown)) {
       cardEl.classList.add('pending-art');
+      applyCardArt(cardEl, card, isFaceDown);
     } else {
-      cardEl.innerHTML = cardSvgMarkup(card, isFaceDown);
+      const tmp = document.createElement('div');
+      tmp.innerHTML = cardSvgMarkup(card, isFaceDown);
+      const svgNode = tmp.firstElementChild;
+      const existing = cardEl.querySelector('.card-art');
+      if (svgNode) {
+        if (existing) existing.replaceWith(svgNode);
+        else cardEl.appendChild(svgNode);
+      }
     }
-    applyCardArt(cardEl, card, isFaceDown);
   } else {
     // Same face, same card — reset only transient state classes.
     cardEl.className = 'card';
