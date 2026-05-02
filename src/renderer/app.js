@@ -320,6 +320,7 @@ let statsDialogRenderFrame = 0;
 // Precomputed next-game analysis (non-blocking background work)
 let precomputedNextGame = null; // { mode, seed, analysis }
 let precomputeRequestToken = 0;
+let currentWinnabilityAnalysis = null; // analysis for the activeSeed
 
 const COMPLETION_RUN_CARD_COUNT = 13;
 const COMPLETION_CARD_STAGGER_MS = 55;
@@ -1246,6 +1247,8 @@ async function startNewGame(seed) {
   }
 
   activeSeed = resolvedSeed;
+  // Remember the analysis for the currently active seed so UI (help) can display it.
+  currentWinnabilityAnalysis = winnabilityResult || null;
   state = ensureStateShape(window.spiderEngine.createInitialState({ mode, seed: activeSeed }));
   clearTransientUiState();
   historyPast = [];
@@ -1274,6 +1277,13 @@ async function startNewGame(seed) {
     }
   } else {
     setStatusDetail('');
+  }
+
+  // Also update the short status element for screen-readers and quick glance.
+  if (statusEl) {
+    statusEl.textContent = (winnabilityResult && winnabilityResult.difficulty)
+      ? `Difficulty: ${winnabilityResult.difficulty}`
+      : '';
   }
 
   updateSuitBadge();
@@ -2335,11 +2345,41 @@ function wireControls() {
   }
   stockPileEl.addEventListener("click", handleDealStock);
   helpButtonEl.addEventListener("click", () => {
-    const helpSeedEl = document.getElementById('helpSeed');
-    if (helpSeedEl) {
-      helpSeedEl.textContent = activeSeed ? `Seed: ${activeSeed}` : 'Seed: (not set)';
-    }
-    helpDialogEl.showModal();
+    (async () => {
+      const helpSeedEl = document.getElementById('helpSeed');
+      const helpDifficultyEl = document.getElementById('helpDifficulty');
+      const helpStatusEl = document.getElementById('helpStatus');
+      if (helpSeedEl) {
+        helpSeedEl.textContent = activeSeed ? `Seed: ${activeSeed}` : 'Seed: (not set)';
+      }
+
+      if (helpDifficultyEl) {
+        if (currentWinnabilityAnalysis) {
+          helpDifficultyEl.textContent = `Difficulty: ${currentWinnabilityAnalysis.difficulty || currentWinnabilityAnalysis.status || 'unknown'}`;
+        } else if (window.spiderEngine && window.spiderEngine.analyzeWinnabilityAsync && activeSeed) {
+          helpDifficultyEl.textContent = 'Difficulty: analyzing...';
+          try {
+            const analysis = await window.spiderEngine.analyzeWinnabilityAsync(Number(modeSelectEl.value), activeSeed);
+            if (analysis) {
+              currentWinnabilityAnalysis = analysis;
+              helpDifficultyEl.textContent = `Difficulty: ${analysis.difficulty || analysis.status || 'unknown'}`;
+            } else {
+              helpDifficultyEl.textContent = 'Difficulty: unknown';
+            }
+          } catch (err) {
+            console.warn('help analyze failed', err);
+            helpDifficultyEl.textContent = 'Difficulty: unknown';
+          }
+        } else {
+          helpDifficultyEl.textContent = 'Difficulty: unknown';
+        }
+      }
+
+      if (helpStatusEl) {
+        helpStatusEl.textContent = statusDetailEl ? statusDetailEl.textContent : '';
+      }
+      helpDialogEl.showModal();
+    })();
   });
 }
 
