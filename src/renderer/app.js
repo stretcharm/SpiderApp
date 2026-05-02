@@ -1070,9 +1070,17 @@ function createCompletedRunPreview(card) {
   aceEl.dataset.rank = String(card.rank);
   aceEl.dataset.suit = card.suit;
   aceEl.dataset.label = cardFullLabel(card);
-  // Render the preview with inline SVG to avoid flash when undo/redo
-  // replaces nodes while external assets may still be loading.
-  aceEl.innerHTML = cardSvgMarkup(card, false);
+  // Render the preview using the same art pipeline as board cards. When an
+  // external asset set is configured we prefer to load that art (and mark
+  // the node as pending) so the run-slot preview matches the table cards.
+  if (shouldUseDeferredArt(false)) {
+    aceEl.classList.add('pending-art');
+  } else {
+    aceEl.innerHTML = cardSvgMarkup(card, false);
+  }
+  // applyCardArt will append or replace the .card-art node as appropriate,
+  // and will fall back to inline SVG markup on error.
+  applyCardArt(aceEl, card, false);
   stackEl.appendChild(aceEl);
 
   return stackEl;
@@ -2088,7 +2096,31 @@ function optimizeCardSizing() {
   lastSizingSignature = sizingSignature;
 
   document.documentElement.style.setProperty('--card-display-width', `${Math.round(cardWidth)}px`);
+  
+  // Keep the top-lane "mini" card sizes in sync with the board card size so
+  // stock / run placeholders scale with the viewport. Historically these
+  // used fixed CSS vars (--lane-card-width) which caused the placeholders to
+  // remain a static pixel size even when the board reflowed (fullscreen,
+  // window resize). Calculate a lane width proportionally and clamp to the
+  // configured minimum.
+  try {
+    const rootStyles = getComputedStyle(document.documentElement);
+    const minCard = parseFloat(rootStyles.getPropertyValue('--card-min-width')) || 52;
+    // Maintain the ratio between lane-card-width and card-display-width.
+    // Reduce the factor to make deal/run placeholders noticeably smaller
+    // so the main board gains more vertical space for long stacks.
+    const laneFactor = 0.60;
+    const laneCardWidth = Math.max(minCard, Math.round(cardWidth * laneFactor));
+    document.documentElement.style.setProperty('--lane-card-width', `${laneCardWidth}px`);
 
+    // Update derived mini sizes explicitly so CSS calc() doesn't need to wait
+    // for recomputation on some browsers — keep values stable and predictable.
+    document.documentElement.style.setProperty('--stock-card-width', `${Math.round(laneCardWidth * 1.25)}px`);
+    document.documentElement.style.setProperty('--run-slot-width', `${Math.round(laneCardWidth * 1.25)}px`);
+  } catch (e) {
+    // If sizing fails for any reason, we don't want the whole function to fail.
+    console.warn('Failed to sync lane/stock/run sizing:', e);
+  }
   if (availableHeight <= cardHeight) return;
 
   // Default visible strip for face-up cards in compact mode.
