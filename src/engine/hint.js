@@ -30,7 +30,57 @@ function evaluateMove(state, move) {
     score += 80;
 
     if (destinationTop.suit === movingHead.suit) {
+      // Prefer moves that form longer same-suit continuations.
+      // Compute how many same-suit consecutive cards we would create by
+      // moving this run onto the destination. This counts contiguous same-
+      // suit descending cards at the destination top plus the same-suit
+      // prefix length of the moved run.
+      const movedRun = source.up.slice(move.startIndex);
+      // Count same-suit prefix in the moved run (starting at movingHead)
+      let movedSameSuitPrefix = 1;
+      for (let i = 1; i < movedRun.length; i += 1) {
+        const prev = movedRun[i - 1];
+        const curr = movedRun[i];
+        if (curr.suit === prev.suit && curr.rank === prev.rank - 1 && curr.suit === movingHead.suit) {
+          movedSameSuitPrefix += 1;
+        } else {
+          break;
+        }
+      }
+
+      // Count contiguous same-suit suffix in destination.up (starting at top)
+      let destSuffixCount = 0;
+      for (let i = destination.up.length - 1, lastRank = null; i >= 0; i -= 1) {
+        const c = destination.up[i];
+        if (c.suit !== movingHead.suit) {
+          break;
+        }
+        if (destSuffixCount === 0) {
+          // Ensure top card is the immediate predecessor of movingHead
+          if (c.rank === movingHead.rank + 1) {
+            destSuffixCount = 1;
+            lastRank = c.rank;
+          } else {
+            break;
+          }
+        } else {
+          if (c.rank === lastRank - 1) {
+            destSuffixCount += 1;
+            lastRank = c.rank;
+          } else {
+            break;
+          }
+        }
+      }
+
+      const continuation = destSuffixCount + movedSameSuitPrefix;
+      // Base bonus for same-suit target
       score += 120;
+      // Extra bonus per additional card in the same-suit continuation
+      const SAME_SUIT_BONUS_PER_CARD = 40;
+      if (continuation > 1) {
+        score += (continuation - 1) * SAME_SUIT_BONUS_PER_CARD;
+      }
     }
   }
 

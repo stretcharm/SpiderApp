@@ -266,6 +266,8 @@ let lastSizingSignature = null;
 
 const STACK_SIZING_STEP = 3;
 const TOUCH_PEEK_DELAY_MS = 320;
+// Threshold (pixels) for touch movement to be considered a drag vs tap.
+const TOUCH_MOVE_THRESHOLD = 20;
 // Face-up cards: maximum visible strip (20% of card height).
 // Tightens automatically for long stacks; never goes below minimum.
 const COMPACT_VISIBLE_RATIO = 0.20;
@@ -1700,7 +1702,7 @@ function onPointerMove(event) {
       startY: pointerContext.startY,
       endX: event.clientX,
       endY: event.clientY,
-      threshold: 8
+      threshold: pointerContext.isTouch ? TOUCH_MOVE_THRESHOLD : 8
     }) === "drag";
 
   if (pointerContext.moved) {
@@ -1731,6 +1733,16 @@ function onPointerUp(event) {
   endDragVisual();
 
   if (release.moved) {
+    // On touch devices, small accidental drifts should be treated as taps.
+    if (release.isTouch) {
+      const dx = Math.abs(event.clientX - release.startX);
+      const dy = Math.abs(event.clientY - release.startY);
+      if (dx <= TOUCH_MOVE_THRESHOLD && dy <= TOUCH_MOVE_THRESHOLD) {
+        onCardActivate(release.sourceColumn, release.startIndex);
+        return;
+      }
+    }
+
     const element = document.elementFromPoint(event.clientX, event.clientY);
     const targetCol = element?.closest(".column");
     if (targetCol) {
