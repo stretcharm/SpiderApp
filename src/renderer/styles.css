@@ -83,6 +83,8 @@
   /* Button/icon sizing (customizable via preferences) */
   --btn-icon-size: 14px;
   --btn-icon-padding: 6px;
+  /* Panel background (opaque) used for menus/dialog panels */
+  --panel-bg: #0f1a28; /* default dark panel color */
   --complete-columns: 8;
 }
 
@@ -459,6 +461,105 @@ body.fullscreen-active .topbar h1 {
   background: var(--surface-2);
   border-color: var(--surface-border-strong);
   color: var(--ink);
+}
+
+/* ── Improve select dropdown / option readability to match theme ── */
+.settings-panel select,
+.settings-row select,
+.controls select,
+select {
+  background: linear-gradient(180deg, rgba(255,255,255,0.02), rgba(0,0,0,0.02));
+  color: var(--ink);
+  border: 1px solid var(--surface-border);
+  padding: 6px 8px;
+  border-radius: 8px;
+  -webkit-appearance: none;
+  appearance: none;
+  backdrop-filter: blur(6px) saturate(120%);
+}
+
+/* Options in the native dropdown — aim for dark surface and readable text */
+.settings-panel select option,
+.settings-row select option,
+.controls select option,
+select option {
+  background: var(--surface-1);
+  color: var(--ink);
+}
+
+/* Selected or hovered option in dropdown */
+select option:checked,
+select option[selected] {
+  background: var(--accent);
+  color: #08151f; /* dark text on accent */
+}
+
+/* Disabled options — still readable */
+select option:disabled {
+  color: var(--ink-faint);
+}
+
+/* Menu elements used inside dialogs */
+.settings-panel menu,
+.settings-panel .settings-menu,
+.settings-panel .settings-footer {
+  color: var(--ink);
+}
+
+/* Themed custom select used for settings dialog to avoid native dropdown issues */
+.themed-select-wrapper {
+  position: relative;
+  display: inline-block;
+}
+.themed-select-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--surface-1);
+  border: 1px solid var(--surface-border);
+  color: var(--ink);
+  cursor: pointer;
+  min-width: 140px;
+}
+.themed-select-button:focus {
+  outline: var(--focus-thickness) solid var(--focus-color);
+  outline-offset: var(--focus-offset);
+}
+.themed-select-menu {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 6px);
+  min-width: 160px;
+  max-width: 340px;
+  max-height: 260px;
+  overflow: auto;
+  border-radius: 10px;
+  background: var(--panel-bg);
+  border: 1px solid var(--surface-border-strong);
+  box-shadow: 0 8px 30px rgba(0,0,0,0.45);
+  z-index: 9999;
+  padding: 6px;
+  opacity: 1;
+}
+.themed-select-option {
+  padding: 8px 10px;
+  border-radius: 6px;
+  color: var(--ink);
+  cursor: pointer;
+}
+.themed-select-option:hover {
+  background: var(--surface-2);
+}
+.themed-select-option[aria-selected="true"] {
+  background: var(--accent);
+  color: #08151f;
+}
+.themed-select-option[aria-disabled="true"] {
+  color: var(--ink-faint);
+  cursor: default;
+  opacity: 0.9;
 }
 
 .controls button:active:not(:disabled) {
