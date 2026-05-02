@@ -1,7 +1,6 @@
 const boardEl = document.getElementById("board");
 const statusEl = document.getElementById("status");
 const statusDetailEl = document.getElementById("statusDetail");
-const ticketEl = document.getElementById("ticket");
 const stockPileEl = document.getElementById("stockPile");
 const stockStackEl = document.getElementById("stockStack");
 const completeRunSlotsEl = document.getElementById("completeRunSlots");
@@ -1788,6 +1787,13 @@ function bindKeyboard() {
       return;
     }
 
+    // F11: toggle fullscreen
+    if (event.key === 'F11') {
+      try { event.preventDefault(); } catch (e) {}
+      toggleFullscreen();
+      return;
+    }
+
     const action = window.spiderInteraction.keyboardActionFromEvent({
       key: event.key,
       ctrlKey: event.ctrlKey,
@@ -2107,11 +2113,8 @@ function render() {
     columnEl.replaceChildren(...newChildren);
   });
 
-  if (ticketEl) {
-    ticketEl.textContent = activeSeed ? `Seed: ${activeSeed}` : "";
-  }
   if (statusEl) {
-    statusEl.textContent = `Seed: ${activeSeed} | Score: ${state.score} | Moves: ${state.moves} | Time: ${formatElapsed(elapsedMs())} | Runs: ${state.completedRuns}/8`;
+    statusEl.textContent = `Score: ${state.score}\nMoves: ${state.moves}\nTime: ${formatElapsed(elapsedMs())}\nRuns: ${state.completedRuns}`;
   }
   if (statChipScoreValueEl) statChipScoreValueEl.textContent = String(state.score);
   if (statChipMovesValueEl) statChipMovesValueEl.textContent = String(state.moves);
@@ -2238,6 +2241,10 @@ function wireControls() {
   }
   stockPileEl.addEventListener("click", handleDealStock);
   helpButtonEl.addEventListener("click", () => {
+    const helpSeedEl = document.getElementById('helpSeed');
+    if (helpSeedEl) {
+      helpSeedEl.textContent = activeSeed ? `Seed: ${activeSeed}` : 'Seed: (not set)';
+    }
     helpDialogEl.showModal();
   });
 }

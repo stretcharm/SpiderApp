@@ -15,6 +15,7 @@ function createWindow() {
     minHeight: 720,
     backgroundColor: "#133229",
     icon: path.join(__dirname, "../../assets/icon.png"),
+    autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, "../preload/preload.js"),
       contextIsolation: true,
@@ -27,10 +28,17 @@ function createWindow() {
   // Hide the native menu when the renderer enters fullscreen (HTML fullscreen)
   // and restore it when leaving fullscreen — this removes the Windows menu
   // while the game is in fullscreen mode.
+  // Handle both HTML- and native-fullscreen events to reliably hide the menu bar
   mainWindow.webContents.on('enter-html-full-screen', () => {
     try { mainWindow.setMenuBarVisibility(false); } catch (e) { /* ignore */ }
   });
   mainWindow.webContents.on('leave-html-full-screen', () => {
+    try { mainWindow.setMenuBarVisibility(true); } catch (e) { /* ignore */ }
+  });
+  mainWindow.on('enter-full-screen', () => {
+    try { mainWindow.setMenuBarVisibility(false); } catch (e) { /* ignore */ }
+  });
+  mainWindow.on('leave-full-screen', () => {
     try { mainWindow.setMenuBarVisibility(true); } catch (e) { /* ignore */ }
   });
 }

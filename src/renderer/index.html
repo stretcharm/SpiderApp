@@ -15,7 +15,12 @@
           <span class="stock-label">Stock</span>
         </button>
         <div class="lane-status" aria-live="polite">
-          <div id="ticket" class="ticket" aria-hidden="true"></div>
+          <div class="title-block compact-title" aria-hidden="false">
+            <span class="brand-mark" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M12 2c-.6 1.6-1.8 3-3.5 4.5C6 8.7 4 10.6 4 13.2 4 16 6.2 18 8.8 18c.9 0 1.7-.2 2.4-.7l-.7 3.7h3l-.7-3.7c.7.5 1.5.7 2.4.7C17.8 18 20 16 20 13.2c0-2.6-2-4.5-4.5-6.7C13.8 5 12.6 3.6 12 2z"/></svg>
+            </span>
+            <h1>Spider Solitaire <span id="suitBadge" class="suit-badge"></span></h1>
+          </div>
           <div class="stat-chips" id="statChips" role="status">
             <div class="stat-chip" id="statChipScore">
               <svg class="stat-chip-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l3 7h7l-5.5 4.5L18.5 21 12 17l-6.5 4 1.5-7.5L1.5 9h7L12 2z"/></svg>
@@ -63,6 +68,7 @@
           <li>Ctrl+Z: Undo</li>
           <li>Ctrl+Y: Redo</li>
         </ul>
+        <p id="helpSeed" class="help-seed" aria-hidden="false"></p>
         <menu>
           <button value="close" type="submit">Close</button>
         </menu>
