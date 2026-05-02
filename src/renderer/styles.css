@@ -76,6 +76,8 @@
   --card-hover-expand-up: 8px;
   --card-hover-expand-down: 18px;
   --card-hover-compensate: 0px;
+  --hover-transition-duration: calc(180ms * var(--animation-scale));
+  --hover-transition-easing: cubic-bezier(0.2, 0.9, 0.2, 1);
   --stock-width: 92px;
   --stock-card-width: calc(var(--lane-card-width) * 1.25);
   --run-slot-width: calc(var(--lane-card-width) * 1.25);
@@ -1051,14 +1053,13 @@ body.celebrate::before {
 @media (hover: hover) and (pointer: fine) {
   .column > .card,
   .card-run > .card {
-    transition: transform 80ms linear;
+    transition: transform var(--hover-transition-duration) var(--hover-transition-easing);
   }
 
   .column > .card[data-face="up"]:hover + .card,
   .card-run > .card[data-face="up"]:hover + .card {
-    /* Reveal more of the hovered card body without triggering layout reflow. */
+    /* Fallback for browsers without JS hover expansion — keep a small reveal. */
     transform: translateY(var(--card-hover-expand-down));
-    /* Prevent hover handoff while this card is being shifted. */
     pointer-events: none;
   }
 }
@@ -1066,11 +1067,11 @@ body.celebrate::before {
 @media (hover: none), (pointer: coarse) {
   .column > .card,
   .card-run > .card {
-    transition: transform 80ms linear;
+    transition: transform var(--hover-transition-duration) var(--hover-transition-easing);
   }
 
-  .column > .card.touch-peek + .card,
-  .card-run > .card.touch-peek + .card {
+  .column > .card[data-face="up"].touch-peek + .card,
+  .card-run > .card[data-face="up"].touch-peek + .card {
     transform: translateY(var(--card-hover-expand-down));
     pointer-events: none;
   }

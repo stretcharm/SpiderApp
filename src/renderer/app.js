@@ -342,6 +342,7 @@ let hintCycle = null;
 let pointerContext = null;
 let dragState = null;
 let touchPeekCardId = null;
+let hoverState = { cardId: null, columnEl: null, index: null, affectedEls: [] };
 let hintPreview = null;
 let historyPast = [];
 let historyFuture = [];
@@ -633,6 +634,68 @@ function getVisibleCardOffsets() {
     up: Math.max(1, cardHeight - overlapUp),
     down: Math.max(1, cardHeight - overlapDown)
   };
+}
+
+// Apply smooth, decaying hover transforms to the hovered card and following
+// cards in the same column. The hovered card receives the largest spacing
+// (moves slightly up) and subsequent cards move down by incrementally
+// smaller amounts. Reduced-motion users are respected and skipped.
+function applyHoverTransforms(cardEl) {
+  if (!cardEl || isReducedMotionPreferred()) return;
+  // Only apply to face-up cards
+  if (cardEl.dataset.face !== 'up') return;
+  // Don't apply hover transforms while a drag visual is active — avoids
+  // conflicting transforms and pointer-event churn that causes jitter.
+  if (document.body.classList.contains('is-dragging')) return;
+  clearHoverTransforms();
+  const columnEl = cardEl.closest('.column');
+  if (!columnEl) return;
+
+  hoverState.cardId = cardEl.dataset.cardId;
+  hoverState.columnEl = columnEl;
+  hoverState.index = Number(cardEl.dataset.index);
+  hoverState.affectedEls = [];
+
+  // Only consider face-up cards for spacing adjustments
+  const faceUpCards = Array.from(columnEl.querySelectorAll('.card[data-card-id][data-face="up"]'));
+  // If there's only one face-up card, nothing to space out
+  if (faceUpCards.length <= 1) return;
+  // Find the hovered card index among the face-up list (be robust against dataset mismatch)
+  const hoveredIndex = faceUpCards.findIndex((el) => el.dataset.cardId === cardEl.dataset.cardId);
+  if (hoveredIndex < 0) return;
+  // If hovering the bottom-most face-up card, nothing to reveal below
+  if (hoveredIndex === faceUpCards.length - 1) return;
+  const maxDepth = 8; // limit number of siblings we adjust for performance
+  const rootStyles = getComputedStyle(document.documentElement);
+  const maxUp = parseFloat(rootStyles.getPropertyValue('--card-hover-expand-up')) || 8;
+  const maxDown = parseFloat(rootStyles.getPropertyValue('--card-hover-expand-down')) || 18;
+  const decayBase = 0.62;
+
+  // Move all face-up cards after the hovered card downward by the same amount
+  // so their spacing remains unchanged. Do not move the hovered card itself.
+  const translateAll = Math.round(maxDown);
+  for (let i = hoveredIndex + 1; i < faceUpCards.length; i += 1) {
+    const el = faceUpCards[i];
+    // Only disable pointer events on the immediate next card to avoid handoff
+    if (i === hoveredIndex + 1) el.style.pointerEvents = 'none';
+    el.style.transform = `translateY(${translateAll}px)`;
+    el.style.willChange = 'transform';
+    hoverState.affectedEls.push(el);
+  }
+}
+
+function clearHoverTransforms() {
+  if (!hoverState || !hoverState.affectedEls) return;
+  hoverState.affectedEls.forEach((el) => {
+    el.style.transform = '';
+    el.style.willChange = '';
+    // Only clear pointerEvents if we explicitly set it to 'none'
+    if (el.style.pointerEvents === 'none') el.style.pointerEvents = '';
+  });
+  hoverState.cardId = null;
+  hoverState.columnEl = null;
+  hoverState.index = null;
+  hoverState.affectedEls = [];
 }
 
 function getCompletionSourceRect(move, prevState, card, fallbackRect) {
@@ -1501,6 +1564,11 @@ function handleDealStock() {
   try {
     applyMove({ type: "DEAL_STOCK" });
   } catch {
+    // Don't show an error when the stock is simply empty — ignore silently.
+    if (state && state.stockDeals && state.stockDeals.length === 0) {
+      return;
+    }
+
     setStatusDetail("Cannot deal stock right now.");
   }
 }
@@ -1880,6 +1948,8 @@ function clearTouchPeek() {
   if (peekEl) {
     peekEl.classList.remove("touch-peek");
   }
+  // Also clear any hover transforms applied for the touch peek
+  clearHoverTransforms();
   touchPeekCardId = null;
 }
 
@@ -1901,10 +1971,16 @@ function scheduleTouchPeek(context) {
     if (!peekEl) {
       return;
     }
-    clearTouchPeek();
-    peekEl.classList.add("touch-peek");
-    touchPeekCardId = context.cardId;
-    context.touchPeekActive = true;
+    // Only apply touch-peek expansion for face-up cards
+    if (peekEl.dataset.face === 'up') {
+      clearTouchPeek();
+      peekEl.classList.add("touch-peek");
+      touchPeekCardId = context.cardId;
+      context.touchPeekActive = true;
+      // Apply the same hover expansion logic as mouse hover so touch-peek shows
+      // the decaying spacing for subsequent cards.
+      applyHoverTransforms(peekEl);
+    }
   }, TOUCH_PEEK_DELAY_MS);
 }
 
@@ -2624,6 +2700,27 @@ function wirePointer() {
   boardEl.addEventListener("pointermove", onPointerMove);
   boardEl.addEventListener("pointerup", onPointerUp);
   boardEl.addEventListener("pointercancel", onPointerCancel);
+  // Pointer hover handling for smooth stacked expansion (mouse only).
+  boardEl.addEventListener('pointerover', (e) => {
+    // Ignore touch hover; touch-peek handles long-press expansions
+    if (e.pointerType === 'touch') return;
+    // Only consider face-up card elements for hover expansion
+    const cardEl = e.target.closest('.card[data-card-id][data-face="up"]');
+    if (!cardEl) {
+      clearHoverTransforms();
+      return;
+    }
+    if (hoverState.cardId === cardEl.dataset.cardId) return;
+    applyHoverTransforms(cardEl);
+  });
+
+  boardEl.addEventListener('pointerout', (e) => {
+    // Only clear when pointer leaves the board entirely; pointerover
+    // will handle switching between cards.
+    const to = e.relatedTarget;
+    if (to && boardEl.contains(to)) return;
+    clearHoverTransforms();
+  });
   // Suppress native HTML drag-and-drop so it doesn't show the "no entry" cursor.
   boardEl.addEventListener("dragstart", (e) => e.preventDefault());
 }
