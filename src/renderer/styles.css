@@ -79,6 +79,10 @@
   --stock-width: 92px;
   --stock-card-width: calc(var(--lane-card-width) * 1.25);
   --run-slot-width: calc(var(--lane-card-width) * 1.25);
+  --run-slot-width: calc(var(--lane-card-width) * 1.25);
+  /* Button/icon sizing (customizable via preferences) */
+  --btn-icon-size: 14px;
+  --btn-icon-padding: 6px;
   --complete-columns: 8;
 }
 
@@ -437,8 +441,8 @@ body.fullscreen-active .topbar h1 {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 14px;
-  height: 14px;
+  width: var(--btn-icon-size);
+  height: var(--btn-icon-size);
   color: var(--accent-strong);
   flex-shrink: 0;
 }
@@ -495,30 +499,39 @@ body.fullscreen-active .topbar h1 {
 
 /* Icon-only buttons (fullscreen) get tighter padding */
 .controls button.icon-only {
-  padding: 6px;
+  padding: var(--btn-icon-padding);
 }
 .controls button.icon-only .btn-icon {
-  width: 14px;
-  height: 14px;
+  width: var(--btn-icon-size);
+  height: var(--btn-icon-size);
 }
 
 /* Icon sizing preference */
-:root[data-icon-size="small"] .controls button .btn-icon,
-:root[data-icon-size="small"] .btn-icon {
-  width: 12px;
-  height: 12px;
+/* Icon sizing preference: set CSS variables for presets */
+:root[data-icon-size="small"] {
+  --btn-icon-size: 12px;
+  --btn-icon-padding: 4px;
 }
-:root[data-icon-size="large"] .controls button .btn-icon,
-:root[data-icon-size="large"] .btn-icon {
-  width: 20px;
-  height: 20px;
+:root[data-icon-size="large"] {
+  --btn-icon-size: 24px;
+  --btn-icon-padding: 10px;
 }
 
 /* Optionally hide text labels that accompany icons */
+:root[data-show-icon-text="false"] .btn-label,
 :root[data-show-icon-text="false"] .stat-chip-label,
-:root[data-show-icon-text="false"] .stock-label,
-:root[data-show-icon-text="false"] .controls button .btn-icon ~ * {
+:root[data-show-icon-text="false"] .stock-label {
   display: none;
+}
+
+/* Button label element next to icons */
+.btn-label {
+  display: inline-block;
+  margin-left: 8px;
+  font-size: 0.86rem;
+  font-weight: 500;
+  color: var(--ink);
+  line-height: 1;
 }
 
 /* ── Stat chips row (replaces single status text node) ──── */
