@@ -1028,14 +1028,21 @@ function createCompletedRunPreview(card) {
   stackEl.className = "run-slot-stack";
 
   const { cardWidth, cardHeight } = getCardDimensions();
-  const verticalOffset = Math.round(cardHeight * 0.2); // 1/5 of card height
   const horizontalOffset = Math.round(cardWidth * 0.07);
 
   for (let i = 0; i < 2; i += 1) {
     const backEl = document.createElement("div");
     backEl.className = "run-slot-back";
     backEl.style.left = `${i * horizontalOffset}px`;
-    backEl.style.top = `${i * verticalOffset}px`;
+    backEl.style.top = `0px`;
+    // Render matching back art (use external back asset when configured)
+    const dummyBack = { id: `run-back-${card.id}-${i}` };
+    if (shouldUseDeferredArt(true)) {
+      backEl.classList.add('pending-art');
+      applyCardArt(backEl, dummyBack, true);
+    } else {
+      backEl.innerHTML = cardSvgMarkup(dummyBack, true);
+    }
     stackEl.appendChild(backEl);
   }
 
@@ -2317,11 +2324,20 @@ function renderTopLane() {
   stockStackEl.innerHTML = "";
   const dealCount = state.stockDeals.length;
   const stackVisible = Math.min(dealCount, 5);
+  const { cardWidth } = getCardDimensions();
+  const horizOffset = Math.round(cardWidth * 0.08);
   for (let i = 0; i < stackVisible; i += 1) {
     const back = document.createElement("div");
     back.className = "card-back-mini";
-    back.style.left = `${i * 6}px`;
-    back.style.top = `${i * 2}px`;
+    back.style.left = `${i * horizOffset}px`;
+    back.style.top = `0px`;
+    const dummyBack = { id: `stock-back-${i}` };
+    if (shouldUseDeferredArt(true)) {
+      back.classList.add('pending-art');
+      applyCardArt(back, dummyBack, true);
+    } else {
+      back.innerHTML = cardSvgMarkup(dummyBack, true);
+    }
     stockStackEl.appendChild(back);
   }
 
