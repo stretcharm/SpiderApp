@@ -24,6 +24,15 @@ function createWindow() {
   });
 
   mainWindow.loadFile(path.join(__dirname, "../renderer/index.html"));
+  // Hide the native menu when the renderer enters fullscreen (HTML fullscreen)
+  // and restore it when leaving fullscreen — this removes the Windows menu
+  // while the game is in fullscreen mode.
+  mainWindow.webContents.on('enter-html-full-screen', () => {
+    try { mainWindow.setMenuBarVisibility(false); } catch (e) { /* ignore */ }
+  });
+  mainWindow.webContents.on('leave-html-full-screen', () => {
+    try { mainWindow.setMenuBarVisibility(true); } catch (e) { /* ignore */ }
+  });
 }
 
 app.whenReady().then(() => {

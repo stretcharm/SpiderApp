@@ -1,6 +1,7 @@
 const boardEl = document.getElementById("board");
 const statusEl = document.getElementById("status");
 const statusDetailEl = document.getElementById("statusDetail");
+const ticketEl = document.getElementById("ticket");
 const stockPileEl = document.getElementById("stockPile");
 const stockStackEl = document.getElementById("stockStack");
 const completeRunSlotsEl = document.getElementById("completeRunSlots");
@@ -2071,8 +2072,11 @@ function render() {
     columnEl.replaceChildren(...newChildren);
   });
 
+  if (ticketEl) {
+    ticketEl.textContent = activeSeed ? `Seed: ${activeSeed}` : "";
+  }
   if (statusEl) {
-    statusEl.textContent = `Score: ${state.score}\nMoves: ${state.moves}\nTime: ${formatElapsed(elapsedMs())}\nRuns: ${state.completedRuns}`;
+    statusEl.textContent = `Seed: ${activeSeed} | Score: ${state.score} | Moves: ${state.moves} | Time: ${formatElapsed(elapsedMs())} | Runs: ${state.completedRuns}/8`;
   }
   if (statChipScoreValueEl) statChipScoreValueEl.textContent = String(state.score);
   if (statChipMovesValueEl) statChipMovesValueEl.textContent = String(state.moves);
