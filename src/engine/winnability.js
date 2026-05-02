@@ -10,7 +10,8 @@ function computeDifficulty(mode, status, runsCompleted) {
   if (status === 'likely_winnable') return 'winnable';
   if (status === 'uncertain') return 'challenging';
   if (status === 'likely_unwinnable') {
-    return (runsCompleted && runsCompleted > 0) ? 'hard' : 'impossible';
+    // Heuristic search is not exhaustive, so avoid absolute labels like "impossible".
+    return 'hard';
   }
   return 'unknown';
 }

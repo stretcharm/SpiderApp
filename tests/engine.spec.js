@@ -1,5 +1,6 @@
 const {
   applyCommand,
+  analyzeWinnability,
   createInitialState,
   enumerateLegalMoves,
   legalStockDeal,
@@ -123,5 +124,13 @@ describe("engine rules", () => {
     expect(next.completedRuns).toBe(1);
     expect(next.completedRunCards).toEqual([card("a", "S", 1)]);
     expect(next.score).toBe(599);
+  });
+});
+
+describe("winnability difficulty labeling", () => {
+  it("does not label heuristic results as impossible", () => {
+    const analysis = analyzeWinnability(4, "1777715564311-486590");
+
+    expect(analysis.difficulty).not.toBe("impossible");
   });
 });
