@@ -335,14 +335,13 @@ const STACK_SIZING_STEP = 3;
 const TOUCH_PEEK_DELAY_MS = 320;
 // Threshold (pixels) for touch movement to be considered a drag vs tap.
 const TOUCH_MOVE_THRESHOLD = 20;
-// Face-up cards: default visible strip when stacking is compact. Increased
-// defaults make the top portion of face-up cards easier to inspect (suit
-// and rank) even in dense stacks.
-const COMPACT_VISIBLE_RATIO = 0.25;
+// Face-up cards: default visible strip when stacking is compact. Lower values
+// show less of each card so long stacks fit without scrolling.
+const COMPACT_VISIBLE_RATIO = 0.14;
 // Absolute minimum visible strip for face-up cards in very long stacks.
-// Raised so the top-label/pip area remains readable in most layouts.
-const MIN_VISIBLE_UP_RATIO = 0.14;
-const ABSOLUTE_MIN_VISIBLE_PX = 28;
+// Kept low so columns with many cards stay within the board height.
+const MIN_VISIBLE_UP_RATIO = 0.08;
+const ABSOLUTE_MIN_VISIBLE_PX = 18;
 // Face-down cards always show a fixed-pixel strip regardless of stack depth.
 const VISIBLE_DOWN_PX = 12;
 
@@ -2161,6 +2160,8 @@ function optimizeCardSizing() {
   const boardStyles = getComputedStyle(boardEl);
   const paddingLeft = parseFloat(boardStyles.paddingLeft) || 0;
   const paddingRight = parseFloat(boardStyles.paddingRight) || 0;
+  const paddingTop = parseFloat(boardStyles.paddingTop) || 0;
+  const paddingBottom = parseFloat(boardStyles.paddingBottom) || 0;
   const gapX = parseFloat(boardStyles.columnGap || boardStyles.gap) || 0;
   const boardInner = Math.max(0, boardEl.clientWidth - paddingLeft - paddingRight);
   const gaps = Math.max(0, (numCols - 1) * gapX);
@@ -2168,6 +2169,7 @@ function optimizeCardSizing() {
   const rootStyles = getComputedStyle(document.documentElement);
   const minCard = parseFloat(rootStyles.getPropertyValue('--card-min-width')) || 52;
   const cardSizePref = (userPreferences && userPreferences.ui && userPreferences.ui.cardSize) || 'medium';
+  const densityPref = (userPreferences && userPreferences.ui && userPreferences.ui.density) || 'normal';
   let sizeFactor = 0.88; // default (medium)
   if (cardSizePref === 'large') {
     sizeFactor = 1.00;
@@ -2181,12 +2183,15 @@ function optimizeCardSizing() {
   const cardHeight = cardWidth * (250 / 180);
 
   // Available vertical space inside the board element.
-  const boardPad = 20; // 10px top + 10px bottom
+  const boardPad = paddingTop + paddingBottom;
   // If the control overlay is positioned over the board, subtract its height
   // so the card sizing algorithm avoids overlapping the controls.
   let overlayHeight = 0;
   try {
     if (bottomControlsEl) {
+      // Force reflow to ensure CSS changes (e.g. density) have been applied
+      // before measuring the element's rendered height.
+      void bottomControlsEl.offsetHeight;
       const r = bottomControlsEl.getBoundingClientRect();
       overlayHeight = Math.ceil(r.height) + 8; // small margin
     }
@@ -2209,12 +2214,19 @@ function optimizeCardSizing() {
     Math.round(availableHeight),
     bucketedTotal,
     stackingMode,
-    maxFaceUpCards
+    maxFaceUpCards,
+    densityPref
   ].join('|');
   if (sizingSignature === lastSizingSignature) return;
   lastSizingSignature = sizingSignature;
 
   document.documentElement.style.setProperty('--card-display-width', `${Math.round(cardWidth)}px`);
+  const usedWidth = (numCols * cardWidth) + gaps;
+  const leftGapWidth = Math.max(0, Math.round((boardInner - usedWidth) + paddingLeft));
+  const leftGapBuffer = 16;
+  const leftGapTintWidth = Math.max(0, leftGapWidth - leftGapBuffer);
+  document.documentElement.style.setProperty('--board-left-gap-width', `${leftGapWidth}px`);
+  document.documentElement.style.setProperty('--board-left-gap-tint-width', `${leftGapTintWidth}px`);
   
   // Keep the top-lane "mini" card sizes in sync with the board card size so
   // stock / run placeholders scale with the viewport. Historically these
@@ -2247,14 +2259,27 @@ function optimizeCardSizing() {
   // Increase the visible portion for each stacking preset so suits and top
   // labels are much easier to see. 'expanded' shows the most of each card.
   if (overlapPref === 'expanded') {
-    defaultRatio = 0.46;
+    defaultRatio = 0.32;
   } else if (overlapPref === 'normal') {
-    defaultRatio = 0.34;
+    defaultRatio = 0.22;
   } else {
     defaultRatio = COMPACT_VISIBLE_RATIO;
   }
-  const defaultVisibleUp = cardHeight * defaultRatio;
-  const minVisibleUp = Math.max(ABSOLUTE_MIN_VISIBLE_PX, cardHeight * MIN_VISIBLE_UP_RATIO);
+  // Density should visibly change stack compactness: compact reveals less,
+  // large reveals more, normal stays neutral.
+  const compactDensityScale = 0.58;
+  const largeDensityScale = 1.34;
+  const normalDensityScale = (compactDensityScale + largeDensityScale) / 2;
+  let densityScale = normalDensityScale;
+  if (densityPref === 'compact') {
+    densityScale = compactDensityScale;
+  } else if (densityPref === 'large') {
+    densityScale = largeDensityScale;
+  }
+
+  const defaultVisibleUp = cardHeight * defaultRatio * densityScale;
+  const minVisiblePx = Math.max(10, Math.round(ABSOLUTE_MIN_VISIBLE_PX * densityScale));
+  const minVisibleUp = Math.max(minVisiblePx, cardHeight * MIN_VISIBLE_UP_RATIO * densityScale);
 
   // Find the column that most tightly constrains visibleUp.
   let maxAllowedVisibleUp = defaultVisibleUp;
@@ -2882,6 +2907,11 @@ function wireSettings() {
   if (settingsUIDensityEl) {
     settingsUIDensityEl.addEventListener('change', () => {
       setPreferencePath('ui.density', settingsUIDensityEl.value);
+      // Defer sizing to next frame so CSS density changes have time to apply
+      window.requestAnimationFrame(() => {
+        optimizeCardSizing();
+        render();
+      });
     });
   }
   if (settingsAnimationSpeedEl) {
