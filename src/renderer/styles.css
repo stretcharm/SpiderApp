@@ -82,6 +82,7 @@
   --stock-card-width: calc(var(--lane-card-width) * 1.25);
   --run-slot-width: calc(var(--lane-card-width) * 1.25);
   --run-slot-width: calc(var(--lane-card-width) * 1.25);
+  --board-column-gap: 8px;
   /* Button/icon sizing (customizable via preferences) */
   --btn-icon-size: 14px;
   --btn-icon-padding: 6px;
@@ -831,10 +832,11 @@ select option:disabled {
   backdrop-filter: blur(8px) saturate(130%);
   -webkit-backdrop-filter: blur(8px) saturate(130%);
   display: grid;
-  grid-template-columns: repeat(var(--board-columns), minmax(var(--card-min-width), 1fr));
+  grid-template-columns: repeat(var(--board-columns), var(--card-display-width));
   align-items: start;
   align-content: start;
-  gap: 8px;
+  justify-content: end;
+  gap: var(--board-column-gap);
   overflow-y: auto;
   overflow-x: hidden;
   scrollbar-gutter: stable;

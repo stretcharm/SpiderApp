@@ -2158,8 +2158,12 @@ function optimizeCardSizing() {
   // factor based on the `ui.cardSize` preference so users can choose
   // Small / Medium / Large card sizing.
   const numCols = state.columns.length || 10;
-  const boardInner = boardEl.clientWidth - 20; // 10px padding each side
-  const gaps = (numCols - 1) * 6;              // 6px grid gap
+  const boardStyles = getComputedStyle(boardEl);
+  const paddingLeft = parseFloat(boardStyles.paddingLeft) || 0;
+  const paddingRight = parseFloat(boardStyles.paddingRight) || 0;
+  const gapX = parseFloat(boardStyles.columnGap || boardStyles.gap) || 0;
+  const boardInner = Math.max(0, boardEl.clientWidth - paddingLeft - paddingRight);
+  const gaps = Math.max(0, (numCols - 1) * gapX);
   const colWidth = (boardInner - gaps) / numCols;
   const rootStyles = getComputedStyle(document.documentElement);
   const minCard = parseFloat(rootStyles.getPropertyValue('--card-min-width')) || 52;
