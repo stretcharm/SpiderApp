@@ -691,8 +691,6 @@ function applyHoverTransforms(cardEl) {
   const translateAll = Math.round(maxDown);
   for (let i = hoveredIndex + 1; i < faceUpCards.length; i += 1) {
     const el = faceUpCards[i];
-    // Only disable pointer events on the immediate next card to avoid handoff
-    if (i === hoveredIndex + 1) el.style.pointerEvents = 'none';
     el.style.transform = `translateY(${translateAll}px)`;
     el.style.willChange = 'transform';
     hoverState.affectedEls.push(el);
@@ -704,8 +702,6 @@ function clearHoverTransforms() {
   hoverState.affectedEls.forEach((el) => {
     el.style.transform = '';
     el.style.willChange = '';
-    // Only clear pointerEvents if we explicitly set it to 'none'
-    if (el.style.pointerEvents === 'none') el.style.pointerEvents = '';
   });
   hoverState.cardId = null;
   hoverState.columnEl = null;

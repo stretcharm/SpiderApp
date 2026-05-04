@@ -1061,7 +1061,6 @@ body.celebrate::before {
   .card-run > .card[data-face="up"]:hover + .card {
     /* Fallback for browsers without JS hover expansion — keep a small reveal. */
     transform: translateY(var(--card-hover-expand-down));
-    pointer-events: none;
   }
 }
 
@@ -1074,7 +1073,6 @@ body.celebrate::before {
   .column > .card[data-face="up"].touch-peek + .card,
   .card-run > .card[data-face="up"].touch-peek + .card {
     transform: translateY(var(--card-hover-expand-down));
-    pointer-events: none;
   }
 }
 
