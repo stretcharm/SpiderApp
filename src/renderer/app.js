@@ -1,3 +1,4 @@
+/* global Event, ResizeObserver */
 const boardEl = document.getElementById("board");
 const statusEl = document.getElementById("status");
 const statusDetailEl = document.getElementById("statusDetail");
@@ -36,8 +37,7 @@ function enableDialogBackdropClose(dialog) {
       try {
         if (typeof dialog.close === 'function') dialog.close();
         else dialog.open = false;
-      } catch (err) {
-        // ignore errors closing dialog
+      } catch (err) { void err; // ignore errors closing dialog
       }
     }
   });
@@ -97,8 +97,7 @@ function applyUserPreferences() {
       // toggleFullscreen is hoisted, safe to call here.
       toggleFullscreen().catch(() => {});
     }
-  } catch (e) {
-    // ignore failures
+  } catch (e) { void e; // ignore failures
   }
 }
 
@@ -679,11 +678,7 @@ function applyHoverTransforms(cardEl) {
   if (hoveredIndex < 0) return;
   // If hovering the bottom-most face-up card, nothing to reveal below
   if (hoveredIndex === faceUpCards.length - 1) return;
-  const maxDepth = 8; // limit number of siblings we adjust for performance
-  const rootStyles = getComputedStyle(document.documentElement);
-  const maxUp = parseFloat(rootStyles.getPropertyValue('--card-hover-expand-up')) || 8;
-  const maxDown = parseFloat(rootStyles.getPropertyValue('--card-hover-expand-down')) || 18;
-  const decayBase = 0.62;
+  const maxDown = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--card-hover-expand-down')) || 18;
 
   // Move all face-up cards after the hovered card downward by the same amount
   // so their spacing remains unchanged. Do not move the hovered card itself.
@@ -1133,7 +1128,7 @@ function createCompletedRunPreview(card) {
   const stackEl = document.createElement("div");
   stackEl.className = "run-slot-stack";
 
-  const { cardWidth, cardHeight } = getCardDimensions();
+  const { cardWidth } = getCardDimensions();
   const horizontalOffset = Math.round(cardWidth * 0.07);
 
   for (let i = 0; i < 2; i += 1) {
@@ -1924,8 +1919,7 @@ function onCardActivate(column, index) {
   try {
     const selectedCardEl = boardEl.querySelector(`.card[data-column="${source.sourceColumn}"][data-index="${source.startIndex}"]`);
     if (selectedCardEl) applyHoverTransforms(selectedCardEl);
-  } catch (e) {
-    // best-effort; don't fail selection on UI update issues
+  } catch (e) { void e; // best-effort; don't fail selection on UI update issues
   }
 }
 
@@ -2103,7 +2097,7 @@ function bindKeyboard() {
 
     // F11: toggle fullscreen
     if (event.key === 'F11') {
-      try { event.preventDefault(); } catch (e) {}
+      try { event.preventDefault(); } catch (e) { void e; }
       toggleFullscreen();
       return;
     }
@@ -2116,7 +2110,7 @@ function bindKeyboard() {
     });
 
     if (action) {
-      try { event.preventDefault(); } catch (e) {}
+      try { event.preventDefault(); } catch (e) { void e; }
     }
 
     if (action === "undo") {
@@ -2195,9 +2189,7 @@ function optimizeCardSizing() {
       const r = bottomControlsEl.getBoundingClientRect();
       overlayHeight = Math.ceil(r.height) + 8; // small margin
     }
-  } catch (e) {
-    overlayHeight = 0;
-  }
+  } catch (e) { void e; overlayHeight = 0; }
   const availableHeight = Math.max(0, boardEl.clientHeight - boardPad - overlayHeight);
 
   // Build a sizing signature bucketed to STACK_SIZING_STEP so that overlap
@@ -2518,7 +2510,7 @@ function render() {
 
   window.requestAnimationFrame(playPendingAnimations);
   // Position overlay controls so they sit visually inside the board area.
-  try { positionBottomControls(); } catch (e) { /* ignore */ }
+  try { positionBottomControls(); } catch (e) { void e; }
 }
 
 function updateSuitBadge() {
@@ -2848,7 +2840,7 @@ function wireSettings() {
     // Sync the newly added preference inputs as well
     syncPreferenceInputs();
     // Enhance selects with themed dropdowns for better readability
-    try { enhanceSettingsSelects(); } catch (e) { /* ignore */ }
+    try { enhanceSettingsSelects(); } catch (e) { void e; }
     settingsDialogEl.showModal();
   });
 
@@ -2934,7 +2926,7 @@ function wireSettings() {
       setPreferencePath('ui.startFullScreen', settingsStartFullScreenEl.checked);
       // Immediately try to toggle fullscreen if user enabled it.
       if (settingsStartFullScreenEl.checked) {
-        try { toggleFullscreen(); } catch (e) { /* ignore */ }
+        try { toggleFullscreen(); } catch (e) { void e; }
       }
     });
   }
@@ -3031,7 +3023,7 @@ function wireSettings() {
         if (opt.selected) {
           item.setAttribute('aria-selected', 'true');
         }
-        item.addEventListener('click', (ev) => {
+        item.addEventListener('click', (_ev) => {
           if (opt.disabled) return;
           sel.value = opt.value;
           // Fire native change event so existing listeners react
@@ -3050,7 +3042,7 @@ function wireSettings() {
         menu.style.display = '';
         button.setAttribute('aria-expanded', 'true');
         // small timeout to allow focus
-        setTimeout(() => menu.focus(), 0);
+        window.setTimeout(() => menu.focus(), 0);
         document.addEventListener('pointerdown', onDocPointerDown);
       }
       function closeMenu() {
@@ -3132,14 +3124,12 @@ function wireResize() {
         }
         changeCount += 1;
         if (changeCount > 5) {
-          try { ro.disconnect(); } catch (e) { /* ignore */ }
+          try { ro.disconnect(); } catch (e) { void e; }
         }
       });
       ro.observe(boardEl);
     }
-  } catch (e) {
-    /* ignore ResizeObserver failures */
-  }
+  } catch (e) { void e; /* ignore ResizeObserver failures */ }
 }
 
 function wireTimerVisibility() {

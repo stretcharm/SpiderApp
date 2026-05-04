@@ -32,16 +32,16 @@ function createWindow(startFullScreen = false) {
   // while the game is in fullscreen mode.
   // Handle both HTML- and native-fullscreen events to reliably hide the menu bar
   mainWindow.webContents.on('enter-html-full-screen', () => {
-    try { mainWindow.setMenuBarVisibility(false); } catch (e) { /* ignore */ }
+    try { mainWindow.setMenuBarVisibility(false); } catch (_e) { void _e; }
   });
   mainWindow.webContents.on('leave-html-full-screen', () => {
-    try { mainWindow.setMenuBarVisibility(true); } catch (e) { /* ignore */ }
+    try { mainWindow.setMenuBarVisibility(true); } catch (_e) { void _e; }
   });
   mainWindow.on('enter-full-screen', () => {
-    try { mainWindow.setMenuBarVisibility(false); } catch (e) { /* ignore */ }
+    try { mainWindow.setMenuBarVisibility(false); } catch (_e) { void _e; }
   });
   mainWindow.on('leave-full-screen', () => {
-    try { mainWindow.setMenuBarVisibility(true); } catch (e) { /* ignore */ }
+    try { mainWindow.setMenuBarVisibility(true); } catch (_e) { void _e; }
   });
 }
 
@@ -54,7 +54,8 @@ app.whenReady().then(async () => {
   try {
     const raw = await readJsonOrDefault(storePaths.preferences, null);
     prefs = raw ? normalizePreferences(raw) : createDefaultPreferences();
-  } catch (e) {
+  } catch (_e) {
+    void _e;
     prefs = createDefaultPreferences();
   }
   createWindow(prefs && prefs.ui && prefs.ui.startFullScreen);

@@ -5,7 +5,7 @@ const { getRankedMoves } = require('./hint');
 
 const MAX_GREEDY_STEPS = 700;
 
-function computeDifficulty(mode, status, runsCompleted) {
+function computeDifficulty(mode, status, _runsCompleted) {
   if (mode === 1) return 'winnable';
   if (status === 'likely_winnable') return 'winnable';
   if (status === 'uncertain') return 'challenging';

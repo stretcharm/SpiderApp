@@ -25,6 +25,7 @@ function checkPlaywrightInstalled() {
     require.resolve('playwright');
     return true;
   } catch (e) {
+    void e;
     return false;
   }
 }
@@ -95,11 +96,13 @@ function cleanupOldTempFiles() {
           fs.unlinkSync(filePath);
         } catch (e) {
           // Ignore errors - file might be in use or already deleted
+          void e;
         }
       });
     }
   } catch (e) {
     // Ignore directory read errors
+    void e;
   }
 }
 
