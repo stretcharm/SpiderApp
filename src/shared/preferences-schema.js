@@ -4,6 +4,7 @@
 const ALLOWED = {
   uiDensity: ["compact", "normal", "large"],
   iconSize: ["small", "normal", "large"],
+  cardSize: ["small", "medium", "large"],
   animationSpeed: ["slow", "normal", "fast", "off"],
   focusColor: ["yellow", "green", "cyan", "red"],
   focusThickness: ["thin", "normal", "thick"],
@@ -18,6 +19,7 @@ function createDefaultPreferences() {
       density: "normal",
       startFullScreen: false,
       iconSize: "normal",
+      cardSize: "medium",
       showIconText: true,
       fullWidthMode: false
     },
@@ -69,6 +71,7 @@ function normalizePreferences(input) {
       fullWidthMode: pickBool(inUi.fullWidthMode, defaults.ui.fullWidthMode),
       startFullScreen: pickBool(inUi.startFullScreen, defaults.ui.startFullScreen),
       iconSize: pickEnum(inUi.iconSize, ALLOWED.iconSize, defaults.ui.iconSize),
+      cardSize: pickEnum(inUi.cardSize, ALLOWED.cardSize, defaults.ui.cardSize),
       showIconText: pickBool(inUi.showIconText, defaults.ui.showIconText)
     },
     animation: {

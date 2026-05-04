@@ -74,6 +74,10 @@ function applyUserPreferences() {
   // Mirror into the runtime stackingMode variable used by sizing logic
   stackingMode = overlapMode || stackingMode;
 
+  // Card size preference (small | medium | large)
+  const cardSize = userPreferences.ui && userPreferences.ui.cardSize ? userPreferences.ui.cardSize : 'medium';
+  root.dataset.cardSize = cardSize;
+
   if (userPreferences.ui.fullWidthMode) {
     body.classList.add("fullwidth-mode");
   } else {
@@ -2153,21 +2157,26 @@ function bindKeyboard() {
 function optimizeCardSizing() {
   if (!state || !state.columns) return;
 
-  // --- Measure actual card width ---
-  // Prefer a rendered card for accuracy. If no cards exist yet (first call
-  // before first render) fall back to an estimate from the board dimensions.
-  const firstCard = boardEl.querySelector('.column .card');
-  let cardWidth = 0;
-  if (firstCard) {
-    cardWidth = firstCard.getBoundingClientRect().width;
+  // --- Measure/compute card width using user-selected card size ---
+  // Compute column width from the board inner area and apply a size
+  // factor based on the `ui.cardSize` preference so users can choose
+  // Small / Medium / Large card sizing.
+  const numCols = state.columns.length || 10;
+  const boardInner = boardEl.clientWidth - 20; // 10px padding each side
+  const gaps = (numCols - 1) * 6;              // 6px grid gap
+  const colWidth = (boardInner - gaps) / numCols;
+  const rootStyles = getComputedStyle(document.documentElement);
+  const minCard = parseFloat(rootStyles.getPropertyValue('--card-min-width')) || 52;
+  const cardSizePref = (userPreferences && userPreferences.ui && userPreferences.ui.cardSize) || 'medium';
+  let sizeFactor = 0.88; // default (medium)
+  if (cardSizePref === 'large') {
+    sizeFactor = 1.00;
+  } else if (cardSizePref === 'medium') {
+    sizeFactor = 0.88;
+  } else if (cardSizePref === 'small') {
+    sizeFactor = 0.72;
   }
-  if (cardWidth <= 0) {
-    const numCols = state.columns.length || 10;
-    const boardInner = boardEl.clientWidth - 20; // 10px padding each side
-    const gaps = (numCols - 1) * 6;              // 6px grid gap
-    const colWidth = (boardInner - gaps) / numCols;
-    cardWidth = Math.max(52, colWidth - 16);     // subtract 8px column padding each side
-  }
+  let cardWidth = Math.max(minCard, Math.round(colWidth * sizeFactor));
 
   const cardHeight = cardWidth * (250 / 180);
 
@@ -2214,8 +2223,6 @@ function optimizeCardSizing() {
   // window resize). Calculate a lane width proportionally and clamp to the
   // configured minimum.
   try {
-    const rootStyles = getComputedStyle(document.documentElement);
-    const minCard = parseFloat(rootStyles.getPropertyValue('--card-min-width')) || 52;
     // Maintain the ratio between lane-card-width and card-display-width.
     // Reduce the factor to make deal/run placeholders noticeably smaller
     // so the main board gains more vertical space for long stacks.
@@ -2768,6 +2775,7 @@ function wireSettings() {
   const settingsWinnableEl  = document.getElementById('settingsWinnableGuarantee');
   const settingsStartFullScreenEl = document.getElementById('settingsStartFullScreen');
   const settingsIconSizeEl = document.getElementById('settingsIconSize');
+  const settingsCardSizeEl = document.getElementById('settingsCardSize');
   const settingsShowIconTextEl = document.getElementById('settingsShowIconText');
 
   // Customization preference inputs
@@ -2800,6 +2808,7 @@ function wireSettings() {
     if (settingsShowShortcutsEl)    settingsShowShortcutsEl.checked = userPreferences.accessibility.showKeyboardShortcuts;
     if (settingsStartFullScreenEl)  settingsStartFullScreenEl.checked = Boolean(userPreferences.ui.startFullScreen);
     if (settingsIconSizeEl)         settingsIconSizeEl.value = userPreferences.ui.iconSize || 'normal';
+    if (settingsCardSizeEl)         settingsCardSizeEl.value = (userPreferences.ui && userPreferences.ui.cardSize) || 'medium';
     if (settingsShowIconTextEl)     settingsShowIconTextEl.checked = Boolean(userPreferences.ui.showIconText);
     if (settingsStackingEl)         settingsStackingEl.value = (userPreferences.board && userPreferences.board.cardOverlapMode) || stackingMode || 'compact';
   }
@@ -2902,6 +2911,14 @@ function wireSettings() {
   if (settingsIconSizeEl) {
     settingsIconSizeEl.addEventListener('change', () => {
       setPreferencePath('ui.iconSize', settingsIconSizeEl.value);
+    });
+  }
+  if (settingsCardSizeEl) {
+    settingsCardSizeEl.addEventListener('change', () => {
+      setPreferencePath('ui.cardSize', settingsCardSizeEl.value);
+      // Immediately apply sizing change so user sees the effect
+      optimizeCardSizing();
+      render();
     });
   }
   if (settingsShowIconTextEl) {
