@@ -861,7 +861,9 @@ select option:disabled {
   grid-template-columns: repeat(var(--board-columns), var(--card-display-width));
   align-items: start;
   align-content: start;
-  justify-content: end;
+    /* Center the grid so left/right board gutters appear equal
+      (fixes visual imbalance on large card sizes). */
+    justify-content: center;
   gap: var(--board-column-gap);
   overflow-y: auto;
   overflow-x: hidden;
