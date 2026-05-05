@@ -329,6 +329,8 @@ const cardNodeCache = new Map();
 // Stable column element references — created once, reused every render.
 let boardColumnEls = null;
 let lastSizingSignature = null;
+let runSlotEls = null;
+let runSlotFreezeOverlay = null;
 
 const STACK_SIZING_STEP = 3;
 const TOUCH_PEEK_DELAY_MS = 320;
@@ -380,6 +382,7 @@ let winnableGuaranteeMode = false; // only deal games estimated to be winnable
 let pendingAnimationPlan = null;
 let pendingVictoryReturnAnimation = null;
 let victoryReturnAnimationRunning = false;
+let historyTransitionTimeout = null;
 let progressionRevision = 0;
 let statsDialogRenderKey = "";
 let statsDialogRenderFrame = 0;
@@ -1119,6 +1122,27 @@ function playPendingAnimations() {
     return Math.max(maxMs, endMs);
   }, 0);
 
+  // Schedule clearing the temporary history-transition marker after the
+  // longest animation in the plan finishes so sizing/layout can resume.
+  const moveTailMs = plan.moveAnimations.reduce((maxMs, item) => {
+    const endMs = (item.delayMs || 0) + (item.durationMs || 0);
+    return Math.max(maxMs, endMs);
+  }, 0);
+  const maxTail = Math.max(moveTailMs, completionTailMs);
+  if (maxTail > 0) {
+    const buffer = 120; // small buffer to ensure animations settle
+    if (historyTransitionTimeout) {
+      window.clearTimeout(historyTransitionTimeout);
+      historyTransitionTimeout = null;
+    }
+    historyTransitionTimeout = window.setTimeout(() => {
+      try { unfreezeRunSlots(); } catch (e) { void e; }
+      try { document.body.classList.remove('history-transition'); } catch (e) { void e; }
+      historyTransitionTimeout = null;
+      try { optimizeCardSizing(); render(); } catch (e) { void e; }
+    }, maxTail + buffer);
+  }
+
   if (pendingVictoryReturnAnimation) {
     window.setTimeout(playVictoryReturnAnimation, completionTailMs + 280);
   }
@@ -1596,6 +1620,17 @@ function undoMove() {
   pendingAnimationPlan = plan || null;
   pendingVictoryReturnAnimation = null;
   victoryReturnAnimationRunning = false;
+  // If there's an animation plan, mark the UI as in a history transition
+  // so sizing/layout recalculation is suppressed until animations finish.
+  if (plan) {
+    try { document.body.classList.add('history-transition'); } catch (e) { void e; }
+    if (historyTransitionTimeout) {
+      window.clearTimeout(historyTransitionTimeout);
+      historyTransitionTimeout = null;
+    }
+    // Pin run-slot positions to avoid them shifting while we animate.
+    try { freezeRunSlots(); } catch (e) { void e; }
+  }
   setStatusDetail("Undid the last move.");
   queueSave();
   render();
@@ -1620,6 +1655,14 @@ function redoMove() {
   pendingAnimationPlan = plan || null;
   pendingVictoryReturnAnimation = null;
   victoryReturnAnimationRunning = false;
+  if (plan) {
+    try { document.body.classList.add('history-transition'); } catch (e) { void e; }
+    if (historyTransitionTimeout) {
+      window.clearTimeout(historyTransitionTimeout);
+      historyTransitionTimeout = null;
+    }
+    try { freezeRunSlots(); } catch (e) { void e; }
+  }
   setStatusDetail("Redid the move.");
   queueSave();
   render();
@@ -2144,6 +2187,12 @@ function bindKeyboard() {
  * clamp between [minVisible, defaultVisible].
  */
 function optimizeCardSizing() {
+  // When a history (undo/redo) transition is in progress we avoid
+  // recomputing CSS sizing variables — this prevents subtle reflows that
+  // can move run-preview elements during the transition.
+  if (typeof document !== 'undefined' && document.body && document.body.classList.contains('history-transition')) {
+    return;
+  }
   if (!state || !state.columns) return;
 
   // --- Measure/compute card width using user-selected card size ---
@@ -2426,6 +2475,92 @@ function ensureBoardColumns(count) {
   }
 }
 
+function ensureRunSlots(count = 8) {
+  if (runSlotEls && runSlotEls.length === count) return;
+  runSlotEls = [];
+  // Create stable slot elements once and reuse them across renders.
+  completeRunSlotsEl.innerHTML = '';
+  for (let i = 0; i < count; i += 1) {
+    const slot = document.createElement('div');
+    slot.className = 'run-slot';
+    slot.dataset.slotIndex = String(i);
+    // Track which completed card id is currently rendered here to avoid
+    // unnecessary DOM updates that restart animations.
+    slot.dataset.completedCardId = '';
+    completeRunSlotsEl.appendChild(slot);
+    runSlotEls.push(slot);
+  }
+}
+
+function freezeRunSlots() {
+  try {
+    ensureRunSlots(8);
+    // If an overlay already exists, avoid creating another.
+    if (runSlotFreezeOverlay) return;
+
+    const overlay = document.createElement('div');
+    overlay.className = 'run-slot-freeze-overlay';
+    overlay.style.position = 'fixed';
+    overlay.style.left = '0';
+    overlay.style.top = '0';
+    overlay.style.width = '100%';
+    overlay.style.height = '100%';
+    overlay.style.pointerEvents = 'none';
+    overlay.style.zIndex = '10';
+    document.body.appendChild(overlay);
+    runSlotFreezeOverlay = overlay;
+
+    for (const slot of runSlotEls) {
+      const rect = slot.getBoundingClientRect();
+      // Create a visual clone to freeze in the overlay while keeping the
+      // original slot in the flow so layout doesn't collapse.
+      const clone = slot.cloneNode(true);
+      clone.dataset._frozenClone = '1';
+      clone.style.position = 'fixed';
+      clone.style.left = `${rect.left}px`;
+      clone.style.top = `${rect.top}px`;
+      clone.style.width = `${rect.width}px`;
+      clone.style.height = `${rect.height}px`;
+      clone.style.pointerEvents = 'none';
+      clone.style.margin = '0';
+      clone.style.willChange = 'transform, left, top';
+      clone.style.zIndex = '10';
+      overlay.appendChild(clone);
+
+      // Hide original visuals but keep layout space so the header/stats stay
+      // stable during the transition.
+      slot.dataset._frozen = '1';
+      slot.style.visibility = 'hidden';
+    }
+  } catch (e) { void e; }
+}
+
+function unfreezeRunSlots() {
+  try {
+    // Remove overlay clones
+    if (runSlotFreezeOverlay) {
+      runSlotFreezeOverlay.remove();
+      runSlotFreezeOverlay = null;
+    }
+
+    if (!runSlotEls) return;
+    for (const slot of runSlotEls) {
+      if (!slot || slot.dataset._frozen !== '1') continue;
+      delete slot.dataset._frozen;
+      slot.style.visibility = '';
+      // Clear any leftover inline styles from earlier attempts
+      slot.style.position = '';
+      slot.style.left = '';
+      slot.style.top = '';
+      slot.style.width = '';
+      slot.style.height = '';
+      slot.style.zIndex = '';
+      slot.style.pointerEvents = '';
+      slot.style.willChange = '';
+    }
+  } catch (e) { void e; }
+}
+
 // Reconcile DOM children to match `newChildren` with minimal moves.
 // This avoids removing/recreating nodes which can restart CSS animations
 // and cause visible flicker during undo/redo.
@@ -2579,23 +2714,35 @@ function renderTopLane() {
   reconcileChildren(stockStackEl, stockChildren);
 
   const completedRunCards = state.completedRunCards || [];
-  const slotChildren = [];
+  // Ensure there are stable slot elements to update in-place. This avoids
+  // recreating the DOM nodes every render which restarts the `card` settle
+  // animation on the preview ace and causes visual movement.
+  ensureRunSlots(8);
   for (let i = 0; i < 8; i += 1) {
-    const slot = document.createElement("div");
-    slot.className = "run-slot";
-    slot.dataset.slotIndex = String(i);
+    const slot = runSlotEls[i];
     const completedCard = completedRunCards[i];
+    // Clear transient classes/content unless we intentionally render a preview
+    slot.classList.remove('complete', 'receiving-complete', 'run-slot-landed');
+    const prevId = slot.dataset.completedCardId || '';
     if (completedCard) {
-      slot.classList.add("complete");
-      slot.setAttribute("aria-label", `Completed run ${i + 1}: ${cardFullLabel(completedCard)}`);
-      slot.appendChild(createCompletedRunPreview(completedCard));
+      slot.classList.add('complete');
+      slot.setAttribute('aria-label', `Completed run ${i + 1}: ${cardFullLabel(completedCard)}`);
+      // If the same completed card is already rendered in this slot, leave it
+      // untouched to avoid restarting animations. Otherwise replace the inner
+      // preview content with a fresh preview node.
+      if (String(prevId) !== String(completedCard.id)) {
+        slot.dataset.completedCardId = String(completedCard.id);
+        slot.replaceChildren(createCompletedRunPreview(completedCard));
+      }
     } else if (i < state.completedRuns) {
-      slot.classList.add("complete");
-      slot.textContent = "K-A";
+      slot.classList.add('complete');
+      slot.dataset.completedCardId = '';
+      slot.textContent = 'K-A';
+    } else {
+      slot.dataset.completedCardId = '';
+      slot.replaceChildren();
     }
-    slotChildren.push(slot);
   }
-  reconcileChildren(completeRunSlotsEl, slotChildren);
 }
 
 function updateFullscreenButtonState() {

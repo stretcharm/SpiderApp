@@ -913,6 +913,14 @@ select option:disabled {
   height: 100%;
 }
 
+/* Overlay used to freeze visual clones of run slots during history */
+.run-slot-freeze-overlay {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 10;
+}
+
 .run-slot-back {
   position: absolute;
   inset: 0;
@@ -1757,6 +1765,14 @@ body[data-show-shortcuts="1"] .controls button[data-shortcut]::after {
 body.fullwidth-mode .topbar h1,
 body.fullwidth-mode .lane-status {
   display: none;
+}
+
+/* Ensure header and stat chips remain above frozen run-slot overlay */
+body.history-transition .title-block,
+body.history-transition .lane-status,
+body.history-transition .stat-chips {
+  position: relative;
+  z-index: 1200;
 }
 
 @media (prefers-reduced-motion: reduce) {
