@@ -14,6 +14,17 @@ const api = {
   loadAchievements: () => ipcRenderer.invoke(IPC_CHANNELS.LOAD_ACHIEVEMENTS),
   savePreferences: (payload) => ipcRenderer.invoke(IPC_CHANNELS.SAVE_PREFERENCES, payload),
   loadPreferences: () => ipcRenderer.invoke(IPC_CHANNELS.LOAD_PREFERENCES)
+  ,
+  // Returns the app version string from main process (reads package.json)
+  getAppVersion: async () => {
+    try {
+      const res = await ipcRenderer.invoke(IPC_CHANNELS.GET_APP_VERSION);
+      if (res && res.ok && res.version) return res.version;
+      return null;
+    } catch (e) {
+      return null;
+    }
+  }
 };
 
 contextBridge.exposeInMainWorld("spiderApi", api);

@@ -3037,7 +3037,7 @@ function wireSettings() {
     if (settingsStackingEl)         settingsStackingEl.value = (userPreferences.board && userPreferences.board.cardOverlapMode) || stackingMode || 'compact';
   }
 
-  settingsButtonEl.addEventListener('click', () => {
+  settingsButtonEl.addEventListener('click', async () => {
     // Sync current values into the dialog before opening
     settingsFrontSetEl.value = CARD_ASSET_SET || 'builtin';
     settingsBackSetEl.value  = CARD_BACK_SET  || 'builtin';
@@ -3046,6 +3046,17 @@ function wireSettings() {
     if (settingsWinnableEl) settingsWinnableEl.checked = winnableGuaranteeMode;
     // Sync the newly added preference inputs as well
     syncPreferenceInputs();
+    // Try to fetch the app version from the main process and display it
+    try {
+      const verEl = document.getElementById('settingsVersion');
+      if (verEl && window.spiderApi && window.spiderApi.getAppVersion) {
+        const v = await window.spiderApi.getAppVersion();
+        verEl.textContent = v ? `Version: ${v}` : 'Version: unknown';
+      }
+    } catch (err) {
+      const verEl = document.getElementById('settingsVersion');
+      if (verEl) verEl.textContent = 'Version: unknown';
+    }
     // Enhance selects with themed dropdowns for better readability
     try { enhanceSettingsSelects(); } catch (e) { void e; }
     settingsDialogEl.showModal();

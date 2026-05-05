@@ -84,6 +84,20 @@ function registerIpcHandlers({ storePaths }) {
     }
   });
 
+  // Return the application version as declared in package.json
+  ipcMain.handle(IPC_CHANNELS.GET_APP_VERSION, async () => {
+    try {
+      const pkgPath = path.join(__dirname, '..', '..', 'package.json');
+      // Use require to benefit from Node's JSON loader
+      // eslint-disable-next-line global-require, import/no-dynamic-require
+      const pkg = require(pkgPath);
+      return { ok: true, version: pkg && pkg.version ? String(pkg.version) : null };
+    } catch (err) {
+      console.error('[ipc] GET_APP_VERSION failed:', err);
+      return { ok: false, error: err && err.message };
+    }
+  });
+
   // Offload winnability analysis to a worker thread so renderer stays responsive.
   ipcMain.handle(IPC_ASYNC.ANALYZE_WINNABILITY_ASYNC, async (_event, { mode, seed }) => {
     const workerPath = path.join(__dirname, 'winnability-worker.js');
