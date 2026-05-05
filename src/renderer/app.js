@@ -2517,14 +2517,36 @@ function freezeRunSlots() {
       const clone = slot.cloneNode(true);
       clone.dataset._frozenClone = '1';
       clone.style.position = 'fixed';
-      clone.style.left = `${rect.left}px`;
-      clone.style.top = `${rect.top}px`;
-      clone.style.width = `${rect.width}px`;
-      clone.style.height = `${rect.height}px`;
+      // Round coordinates to avoid sub-pixel jitter across frames
+      const left = Math.round(rect.left);
+      const top = Math.round(rect.top);
+      const width = Math.round(rect.width);
+      const height = Math.round(rect.height);
+      clone.style.left = `${left}px`;
+      clone.style.top = `${top}px`;
+      clone.style.width = `${width}px`;
+      clone.style.height = `${height}px`;
       clone.style.pointerEvents = 'none';
       clone.style.margin = '0';
       clone.style.willChange = 'transform, left, top';
       clone.style.zIndex = '10';
+
+      // Disable animations and transitions on the clone and its children so
+      // it remains visually static while the real slot animates in the DOM.
+      try {
+        clone.style.animation = 'none';
+        clone.style.transition = 'none';
+        const descendants = clone.querySelectorAll('*');
+        for (const d of descendants) {
+          d.style.animation = 'none';
+          d.style.transition = 'none';
+          // Remove dynamic classes that trigger animations
+          d.classList.remove('run-slot-incoming', 'run-slot-landed', 'receiving-complete');
+        }
+        // Also sanitize root clone classes
+        clone.classList.remove('run-slot-landed', 'receiving-complete');
+      } catch (e) { void e; }
+
       overlay.appendChild(clone);
 
       // Hide original visuals but keep layout space so the header/stats stay
