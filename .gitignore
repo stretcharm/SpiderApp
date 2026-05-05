@@ -5,3 +5,5 @@ coverage/
 .DS_Store
 *.log
 savedata/
+test-results/*
+test-results/.last-run.json

@@ -2394,8 +2394,13 @@ function getOrCreateCardEl(card, isFaceDown) {
       }
     }
   } else {
-    // Same face, same card — reset only transient state classes.
-    cardEl.className = 'card';
+    // Same face, same card — clear only transient state classes so we do
+    // not restart the base `card` animation or remove deferred-art state.
+    // Keep persistent classes like `pending-art` or any animation-related
+    // markers that should survive a simple re-render.
+    cardEl.classList.remove('selected', 'hint-target', 'touch-peek', 'dragging-source', 'motion-animating');
+    // Ensure base `card` class exists (defensive)
+    if (!cardEl.classList.contains('card')) cardEl.classList.add('card');
   }
 
   return cardEl;
@@ -2418,6 +2423,35 @@ function ensureBoardColumns(count) {
     colEl.setAttribute('aria-label', `Column ${i + 1}`);
     boardEl.appendChild(colEl);
     boardColumnEls.push(colEl);
+  }
+}
+
+// Reconcile DOM children to match `newChildren` with minimal moves.
+// This avoids removing/recreating nodes which can restart CSS animations
+// and cause visible flicker during undo/redo.
+function reconcileChildren(parentEl, newChildren) {
+  if (!parentEl) return;
+  // Quick path: if lengths and ordering already match, do nothing.
+  const existing = parentEl.children;
+  if (existing.length === newChildren.length) {
+    let identical = true;
+    for (let i = 0; i < newChildren.length; i += 1) {
+      if (existing[i] !== newChildren[i]) { identical = false; break; }
+    }
+    if (identical) return;
+  }
+
+  // Insert or move nodes into the correct position.
+  for (let i = 0; i < newChildren.length; i += 1) {
+    const desired = newChildren[i];
+    const current = parentEl.children[i];
+    if (current === desired) continue;
+    parentEl.insertBefore(desired, current || null);
+  }
+
+  // Remove any trailing nodes that are no longer desired.
+  while (parentEl.children.length > newChildren.length) {
+    parentEl.removeChild(parentEl.lastElementChild);
   }
 }
 
@@ -2484,9 +2518,9 @@ function render() {
       const lastChild = newChildren.length ? newChildren[newChildren.length - 1] : null;
       let topCardEl = null;
       if (lastChild) {
-        if (lastChild.classList.contains('card')) {
+        if (lastChild.classList && lastChild.classList.contains('card')) {
           topCardEl = lastChild;
-        } else if (lastChild.classList.contains('card-run') && lastChild.lastElementChild) {
+        } else if (lastChild.classList && lastChild.classList.contains('card-run') && lastChild.lastElementChild) {
           topCardEl = lastChild.lastElementChild;
         }
       }
@@ -2497,7 +2531,9 @@ function render() {
       }
     }
 
-    columnEl.replaceChildren(...newChildren);
+    // Reconcile existing DOM children with the desired set to avoid
+    // mass-removal/recreation which can restart animations and cause flicker.
+    reconcileChildren(columnEl, newChildren);
   });
 
   if (statusEl) {
@@ -2521,11 +2557,11 @@ function updateSuitBadge() {
 }
 
 function renderTopLane() {
-  stockStackEl.innerHTML = "";
   const dealCount = state.stockDeals.length;
   const stackVisible = Math.min(dealCount, 5);
   const { cardWidth } = getCardDimensions();
   const horizOffset = Math.round(cardWidth * 0.08);
+  const stockChildren = [];
   for (let i = 0; i < stackVisible; i += 1) {
     const back = document.createElement("div");
     back.className = "card-back-mini";
@@ -2538,11 +2574,12 @@ function renderTopLane() {
     } else {
       back.innerHTML = cardSvgMarkup(dummyBack, true);
     }
-    stockStackEl.appendChild(back);
+    stockChildren.push(back);
   }
+  reconcileChildren(stockStackEl, stockChildren);
 
-  completeRunSlotsEl.innerHTML = "";
   const completedRunCards = state.completedRunCards || [];
+  const slotChildren = [];
   for (let i = 0; i < 8; i += 1) {
     const slot = document.createElement("div");
     slot.className = "run-slot";
@@ -2556,8 +2593,9 @@ function renderTopLane() {
       slot.classList.add("complete");
       slot.textContent = "K-A";
     }
-    completeRunSlotsEl.appendChild(slot);
+    slotChildren.push(slot);
   }
+  reconcileChildren(completeRunSlotsEl, slotChildren);
 }
 
 function updateFullscreenButtonState() {

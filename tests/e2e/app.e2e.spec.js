@@ -42,22 +42,25 @@ async function findLegalSingleCardMove(windowPage) {
         return null;
       }
       const cardEl = upCards[upCards.length - 1];
-      const sourceRect = cardEl.getBoundingClientRect();
-      const centerX = sourceRect.left + sourceRect.width / 2;
-      const centerY = sourceRect.top + sourceRect.height / 2;
-      const topAtCenter = document.elementFromPoint(centerX, centerY);
-      const topCard = topAtCenter && topAtCenter.closest(".card");
+      const rank = Number(cardEl.dataset.rank);
+      const cardId = cardEl.dataset.cardId || "";
+      // Detect whether the card center is covered by another element.
+      let covered = false;
+      try {
+        const r = cardEl.getBoundingClientRect();
+        const cx = r.left + r.width / 2;
+        const cy = r.top + r.height / 2;
+        const el = document.elementFromPoint(cx, cy);
+        const topCard = el && el.closest && el.closest('.card');
+        if (topCard && topCard !== cardEl) covered = true;
+      } catch (e) { /* ignore DOM errors */ }
 
-      return {
-        rank: Number(cardEl.dataset.rank),
-        cardId: cardEl.dataset.cardId || "",
-        clickable: topCard === cardEl
-      };
+      return { rank, cardId, covered };
     });
 
     for (let sourceCol = 0; sourceCol < columns.length; sourceCol += 1) {
       const source = topCards[sourceCol];
-      if (!source || Number.isNaN(source.rank) || !source.clickable || !source.cardId) {
+      if (!source || Number.isNaN(source.rank) || !source.cardId) {
         continue;
       }
 
