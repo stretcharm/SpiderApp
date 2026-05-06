@@ -89,7 +89,6 @@ function registerIpcHandlers({ storePaths }) {
     try {
       const pkgPath = path.join(__dirname, '..', '..', 'package.json');
       // Use require to benefit from Node's JSON loader
-      // eslint-disable-next-line global-require, import/no-dynamic-require
       const pkg = require(pkgPath);
       return { ok: true, version: pkg && pkg.version ? String(pkg.version) : null };
     } catch (err) {

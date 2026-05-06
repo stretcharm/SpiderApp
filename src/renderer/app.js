@@ -3053,7 +3053,7 @@ function wireSettings() {
         const v = await window.spiderApi.getAppVersion();
         verEl.textContent = v ? `Version: ${v}` : 'Version: unknown';
       }
-    } catch (err) {
+    } catch {
       const verEl = document.getElementById('settingsVersion');
       if (verEl) verEl.textContent = 'Version: unknown';
     }

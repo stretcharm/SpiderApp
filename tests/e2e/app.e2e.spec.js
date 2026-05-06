@@ -53,7 +53,7 @@ async function findLegalSingleCardMove(windowPage) {
         const el = document.elementFromPoint(cx, cy);
         const topCard = el && el.closest && el.closest('.card');
         if (topCard && topCard !== cardEl) covered = true;
-      } catch (e) { /* ignore DOM errors */ }
+      } catch { /* ignore DOM errors */ }
 
       return { rank, cardId, covered };
     });

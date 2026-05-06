@@ -21,7 +21,7 @@ const api = {
       const res = await ipcRenderer.invoke(IPC_CHANNELS.GET_APP_VERSION);
       if (res && res.ok && res.version) return res.version;
       return null;
-    } catch (e) {
+    } catch {
       return null;
     }
   }
