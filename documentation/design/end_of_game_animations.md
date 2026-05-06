@@ -2,6 +2,16 @@ This is a fun design challenge — Spider solitaire’s end state (all 8 runs fr
 
 ---
 
+## Implementation status (Quick review)
+- **Reviewed**: the design doc is clear and the suggested animations map well to the renderer's capabilities.
+- **Implemented**: a set of end-of-game animations have been added to the app and wired to a new preference selector. The existing "return" animation is preserved as one option.
+- **Files changed**: See [src/renderer/app.js](src/renderer/app.js), [src/shared/preferences-schema.js](src/shared/preferences-schema.js), and the settings UI at [src/renderer/index.html](src/renderer/index.html).
+- **How to choose**: In Settings → Interface you can pick a specific animation or choose *Random* to have the app pick one at win.
+
+If you'd like, I can tweak timings, easing, or add an additional animation from the list — tell me which one to prioritize.
+
+---
+
 ## 1. **The Waterfall / Cascade**
 **Visual:** All cards travel to the center of the screen, then tumble downward like a waterfall, stacking perfectly into a single neat pile.
 

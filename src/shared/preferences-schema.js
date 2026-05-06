@@ -9,7 +9,19 @@ const ALLOWED = {
   focusColor: ["yellow", "green", "cyan", "red"],
   focusThickness: ["thin", "normal", "thick"],
   cardOverlapMode: ["compact", "normal", "expanded"],
-  hintAutoDelay: [0, 5000, 10000, 20000, 30000]
+  hintAutoDelay: [0, 5000, 10000, 20000, 30000],
+  // Available victory animation types. 'return' preserves the existing
+  // victory-return animation. 'random' picks one at runtime.
+  victoryAnimationType: [
+    'return',
+    'waterfall',
+    'fanout',
+    'royalMarch',
+    'reverseBuild',
+    'waterwheel',
+    'shuffle',
+    'random'
+  ]
 };
 
 function createDefaultPreferences() {
@@ -26,7 +38,8 @@ function createDefaultPreferences() {
     animation: {
       speed: "normal",
       selectionGlow: true,
-      victoryAnimation: true
+      victoryAnimation: true,
+      victoryAnimationType: "return"
     },
     accessibility: {
       focusColor: "yellow",
@@ -77,7 +90,8 @@ function normalizePreferences(input) {
     animation: {
       speed: pickEnum(inAn.speed, ALLOWED.animationSpeed, defaults.animation.speed),
       selectionGlow: pickBool(inAn.selectionGlow, defaults.animation.selectionGlow),
-      victoryAnimation: pickBool(inAn.victoryAnimation, defaults.animation.victoryAnimation)
+      victoryAnimation: pickBool(inAn.victoryAnimation, defaults.animation.victoryAnimation),
+      victoryAnimationType: pickEnum(inAn.victoryAnimationType, ALLOWED.victoryAnimationType, defaults.animation.victoryAnimationType)
     },
     accessibility: {
       focusColor: pickEnum(inAcc.focusColor, ALLOWED.focusColor, defaults.accessibility.focusColor),
