@@ -1,5 +1,5 @@
 const { contextBridge, ipcRenderer } = require("electron");
-const { IPC_CHANNELS, IPC_ASYNC } = require("../shared/ipc-contracts");
+const { IPC_CHANNELS, IPC_ASYNC, IPC_INTERNAL } = require("../shared/ipc-contracts");
 const engine = require("../engine");
 const progression = require("../shared/progression");
 const interaction = require("../shared/interaction");
@@ -15,6 +15,7 @@ const api = {
   savePreferences: (payload) => ipcRenderer.invoke(IPC_CHANNELS.SAVE_PREFERENCES, payload),
   loadPreferences: () => ipcRenderer.invoke(IPC_CHANNELS.LOAD_PREFERENCES)
   ,
+  exitApp: () => ipcRenderer.invoke(IPC_INTERNAL.EXIT_APP),
   // Returns the app version string from main process (reads package.json)
   getAppVersion: async () => {
     try {

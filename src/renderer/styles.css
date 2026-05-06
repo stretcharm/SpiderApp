@@ -1347,7 +1347,7 @@ dialog[open] > form {
 .settings-panel,
 .stats-panel,
 .help-panel {
-  width: min(560px, 94vw);
+  width: min(920px, 96vw);
   padding: 22px 24px;
   border-radius: 18px;
   border: 1px solid var(--surface-border-strong);
@@ -1359,12 +1359,19 @@ dialog[open] > form {
     0 1px 0 rgba(255, 255, 255, 0.06) inset,
     0 30px 80px rgba(0, 0, 0, 0.45),
     0 6px 20px rgba(0, 0, 0, 0.30);
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+  align-items: start;
 }
 
 .stats-panel {
-  width: min(820px, 96vw);
+  width: min(1040px, 96vw);
   max-height: min(88vh, 900px);
   overflow: auto;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px;
 }
 
 .help-panel {
@@ -1449,6 +1456,7 @@ dialog[open] > form {
   margin-bottom: 22px;
   padding-bottom: 16px;
   border-bottom: 1px solid var(--divider);
+  grid-column: 1 / -1;
 }
 
 .settings-header h2 {
@@ -1476,13 +1484,12 @@ dialog[open] > form {
 }
 
 .settings-section {
-  margin-bottom: 22px;
-  padding-bottom: 18px;
-  border-bottom: 1px solid var(--divider);
+  margin: 0 0 18px 0;
+  padding: 0 0 8px 0;
+  border-bottom: none;
 }
 
 .settings-section:last-of-type {
-  border-bottom: none;
   margin-bottom: 0;
   padding-bottom: 0;
 }
@@ -1587,6 +1594,7 @@ dialog[open] > form {
   padding-top: 18px;
   border-top: 1px solid var(--divider);
   margin-top: 22px;
+  grid-column: 1 / -1;
 }
 
 .settings-reset {
@@ -1611,6 +1619,7 @@ dialog[open] > form {
 .stats-body {
   display: grid;
   gap: 18px;
+  grid-template-columns: 1fr 1fr;
 }
 
 .stats-grid {

@@ -8,6 +8,7 @@ const completeRunSlotsEl = document.getElementById("completeRunSlots");
 const helpDialogEl = document.getElementById("helpDialog");
 const statsDialogEl = document.getElementById("statsDialog");
 const statsDialogBodyEl = document.getElementById("statsDialogBody");
+const clearStatsButtonEl = document.getElementById("clearStatsButton");
 const modeSelectEl = document.getElementById("settingsMode");
 const themeSelectEl = document.getElementById("settingsTheme");
 const newGameButtonEl = document.getElementById("newGameButton");
@@ -19,6 +20,7 @@ const hintButtonEl = document.getElementById("hintButton");
 const statsButtonEl = document.getElementById("statsButton");
 const fullscreenButtonEl = document.getElementById("fullscreenButton");
 const helpButtonEl = document.getElementById("helpButton");
+const exitButtonEl = document.getElementById("exitButton");
 const statChipScoreValueEl = document.getElementById("statChipScoreValue");
 const statChipMovesValueEl = document.getElementById("statChipMovesValue");
 const statChipTimeValueEl = document.getElementById("statChipTimeValue");
@@ -376,6 +378,8 @@ let progressionState = {
     elite95After20: false
   }
 };
+// Track seeds for which we've already recorded progression to avoid double-counting
+let recordedSeeds = new Set();
 let completionRecorded = false;
 let saveTimeout = null;
 let stackingMode = 'compact';
@@ -2248,6 +2252,14 @@ function handleCompletion(previousStatus) {
     return;
   }
 
+  // If we've already recorded a win for this seed, skip recording again
+  if (state.status === 'won' && activeSeed && recordedSeeds.has(activeSeed)) {
+    completionRecorded = true;
+    renderStatisticsDialog();
+    setStatusDetail("Game won. This result was already recorded earlier and won't be added again.");
+    return;
+  }
+
   progressionState = window.spiderProgression.recordGameResult(progressionState, {
     mode: state.mode,
     won: state.status === "won",
@@ -2260,6 +2272,12 @@ function handleCompletion(previousStatus) {
   });
   completionRecorded = true;
   persistProgression();
+  // Mark this seed as recorded so subsequent re-wins (after undo) are ignored
+  try {
+    if (activeSeed) recordedSeeds.add(activeSeed);
+    // Persist the game snapshot so recordedSeeds is stored on disk
+    queueSave();
+  } catch (e) { void e; }
   renderStatisticsDialog();
 
   if (state.status === "won") {
@@ -2324,6 +2342,8 @@ function buildSnapshot() {
     stackingMode,
     maxFaceUpCards,
     winnableGuaranteeMode
+    ,
+    recordedSeeds: Array.from(recordedSeeds)
   };
 }
 
@@ -2390,6 +2410,12 @@ async function restoreFromPersistence() {
   elapsedStartedAtMs = Date.now();
   timerPaused = false;
   completionRecorded = state.status !== "in_progress";
+  // Restore recordedSeeds so we don't double-count wins on undo/replay
+  try {
+    recordedSeeds = new Set(Array.isArray(savedGame.recordedSeeds) ? savedGame.recordedSeeds : []);
+  } catch (e) {
+    recordedSeeds = new Set();
+  }
   pendingVictoryReturnAnimation = null;
   victoryReturnAnimationRunning = false;
   if (savedGame.theme) {
@@ -3359,6 +3385,32 @@ function wireControls() {
       renderStatisticsDialog();
     });
   });
+  if (clearStatsButtonEl) {
+    clearStatsButtonEl.addEventListener('click', () => {
+      try {
+        const ok = window.confirm('Clear all statistics? This cannot be undone.');
+        if (!ok) return;
+        if (window.spiderProgression && window.spiderProgression.createDefaultProgression) {
+          progressionState = window.spiderProgression.createDefaultProgression();
+        } else {
+          progressionState = {
+            byMode: {
+              1: { completedGames: 0, wins: 0, losses: 0, totalPoints: 0, totalMoves: 0, totalElapsedMs: 0, highScores: { bestPoints: [], fastestTime: [], leastMoves: [] } },
+              2: { completedGames: 0, wins: 0, losses: 0, totalPoints: 0, totalMoves: 0, totalElapsedMs: 0, highScores: { bestPoints: [], fastestTime: [], leastMoves: [] } },
+              4: { completedGames: 0, wins: 0, losses: 0, totalPoints: 0, totalMoves: 0, totalElapsedMs: 0, highScores: { bestPoints: [], fastestTime: [], leastMoves: [] } }
+            },
+            achievements: { wins10: false, wins100: false, elite95After20: false }
+          };
+        }
+        // Clear recorded seed tracking
+        recordedSeeds.clear();
+        persistProgression();
+        queueSave();
+        renderStatisticsDialog();
+        setStatusDetail('Statistics cleared.');
+      } catch (e) { void e; }
+    });
+  }
   if (fullscreenButtonEl) {
     fullscreenButtonEl.addEventListener("click", () => {
       toggleFullscreen();
@@ -3404,6 +3456,15 @@ function wireControls() {
       helpDialogEl.showModal();
     })();
   });
+  if (exitButtonEl) {
+    exitButtonEl.addEventListener('click', () => {
+      try {
+        if (window.spiderApi && typeof window.spiderApi.exitApp === 'function') {
+          window.spiderApi.exitApp();
+        }
+      } catch (e) { void e; }
+    });
+  }
 
   // Dev: temporary test button to play victory animations without finishing a game
   if (devTestVictoryButtonEl) {

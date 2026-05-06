@@ -10,6 +10,10 @@ const IPC_CHANNELS = {
   ,
   GET_APP_VERSION: "spider:get-app-version"
 };
+ 
+const IPC_INTERNAL = {
+  EXIT_APP: "spider:exit-app"
+};
 const IPC_ASYNC = {
   ANALYZE_WINNABILITY_ASYNC: "spider:analyze-winnability-async",
   FIND_WINNABLE_SEED_ASYNC: "spider:find-winnable-seed-async"
@@ -17,5 +21,6 @@ const IPC_ASYNC = {
 
 module.exports = {
   IPC_CHANNELS,
-  IPC_ASYNC
+  IPC_ASYNC,
+  IPC_INTERNAL
 };

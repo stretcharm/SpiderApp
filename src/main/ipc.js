@@ -1,7 +1,7 @@
-const { ipcMain } = require("electron");
+const { ipcMain, app } = require("electron");
 const path = require('path');
 const { Worker } = require('worker_threads');
-const { IPC_CHANNELS, IPC_ASYNC } = require("../shared/ipc-contracts");
+const { IPC_CHANNELS, IPC_ASYNC, IPC_INTERNAL } = require("../shared/ipc-contracts");
 const { atomicWriteJson, readJsonOrDefault } = require("./persistence");
 const { createDefaultPreferences, normalizePreferences } = require("../shared/preferences-schema");
 
@@ -160,6 +160,17 @@ function registerIpcHandlers({ storePaths }) {
       worker.on('error', onError);
       worker.on('exit', onExit);
     });
+  });
+
+  ipcMain.handle(IPC_INTERNAL.EXIT_APP, async () => {
+    try {
+      // Best-effort: request the app to quit gracefully
+      app.quit();
+      return { ok: true };
+    } catch (err) {
+      console.error('[ipc] EXIT_APP failed:', err);
+      return { ok: false, error: err && err.message };
+    }
   });
 }
 
