@@ -39,7 +39,7 @@ function createDefaultPreferences() {
       speed: "normal",
       selectionGlow: true,
       victoryAnimation: true,
-      victoryAnimationType: "return"
+      victoryAnimationType: "random"
     },
     accessibility: {
       focusColor: "yellow",

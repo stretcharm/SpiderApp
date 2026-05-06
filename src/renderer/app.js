@@ -421,7 +421,7 @@ function getAnimRunCount(options) {
     return Math.max(1, Math.min(COMPLETION_RUN_CARD_COUNT, Math.floor(options.runCardCount)));
   }
   if (options && options.dev) {
-    return Math.min(8, COMPLETION_RUN_CARD_COUNT);
+    return COMPLETION_RUN_CARD_COUNT;
   }
   return COMPLETION_RUN_CARD_COUNT;
 }
@@ -1085,6 +1085,7 @@ function playReturnAnimation(completedRunCards, options = {}) {
       const durationMs = 1100;
 
       document.body.appendChild(flyer);
+      void flyer.offsetHeight; // force reflow so initial position is committed before transition starts
 
       window.requestAnimationFrame(() => {
         flyer.style.transition = `transform ${durationMs}ms cubic-bezier(0.2, 0.75, 0.2, 1) ${cardDelayMs}ms`;
@@ -1092,16 +1093,13 @@ function playReturnAnimation(completedRunCards, options = {}) {
       });
 
       window.setTimeout(() => {
-        const finalCard = document.createElement('div');
-        finalCard.className = 'card';
-        finalCard.dataset.face = 'up';
-        finalCard.dataset.rank = String(animCard.rank);
-        finalCard.dataset.suit = animCard.suit;
-        finalCard.dataset.cardId = animCard.id;
-        finalCard.innerHTML = cardSvgMarkup(animCard, false);
-        applyCardArt(finalCard, animCard, false);
-        targetColumn.appendChild(finalCard);
-        flyer.remove();
+        if (!options.dev) {
+          // Don't remove the flyer; keep it visible as the final result
+          flyer.style.transition = 'none';
+          flyer.style.willChange = '';
+        } else {
+          flyer.remove();
+        }
       }, durationMs + cardDelayMs + 60);
 
       latestEndMs = Math.max(latestEndMs, cardDelayMs + durationMs);
@@ -1109,6 +1107,10 @@ function playReturnAnimation(completedRunCards, options = {}) {
   });
 
   window.setTimeout(() => {
+    // Hide run slot previews so they don't show behind the animated cards
+    if (completeRunSlotsEl) {
+      completeRunSlotsEl.style.visibility = 'hidden';
+    }
     victoryReturnAnimationRunning = false;
   }, latestEndMs + 260);
 }
@@ -1153,6 +1155,7 @@ function animateWaterfall(completedRunCards, options = {}) {
       flyer.style.willChange = 'transform, opacity';
 
       document.body.appendChild(flyer);
+      void flyer.offsetHeight; // force reflow so initial position is committed before transition starts
 
       const delay1 = slotIndex * 60 + i * 15;
       const dur1 = 420;
@@ -1183,7 +1186,13 @@ function animateWaterfall(completedRunCards, options = {}) {
     }
   });
 
-  window.setTimeout(() => { victoryReturnAnimationRunning = false; }, latest + 300);
+  window.setTimeout(() => {
+    // Hide run slot previews so they don't show behind the animated cards
+    if (completeRunSlotsEl) {
+      completeRunSlotsEl.style.visibility = 'hidden';
+    }
+    window.setTimeout(() => { victoryReturnAnimationRunning = false; }, 300);
+  }, latest + 300);
 }
 
 function animateFanOutBySuit(completedRunCards, options = {}) {
@@ -1229,6 +1238,7 @@ function animateFanOutBySuit(completedRunCards, options = {}) {
         flyer.style.transformOrigin = 'center center';
         flyer.style.willChange = 'transform, opacity';
         document.body.appendChild(flyer);
+        void flyer.offsetHeight; // force reflow so initial position is committed before transition starts
 
         const angle = (-20 + (i * (40 / Math.max(1, runCount - 1)))) * (Math.PI / 180);
         const radius = 80 + runIdx * 6;
@@ -1249,7 +1259,13 @@ function animateFanOutBySuit(completedRunCards, options = {}) {
     });
   });
 
-  window.setTimeout(() => { victoryReturnAnimationRunning = false; }, latest + 260);
+  window.setTimeout(() => {
+    // Hide run slot previews
+    if (completeRunSlotsEl) {
+      completeRunSlotsEl.style.visibility = 'hidden';
+    }
+    window.setTimeout(() => { victoryReturnAnimationRunning = false; }, 260);
+  }, latest + 260);
 }
 
 function animateRoyalMarch(completedRunCards, options = {}) {
@@ -1286,6 +1302,7 @@ function animateRoyalMarch(completedRunCards, options = {}) {
       flyer.style.transformOrigin = 'top left';
       flyer.style.willChange = 'transform, opacity';
       document.body.appendChild(flyer);
+      void flyer.offsetHeight; // force reflow so initial position is committed before transition starts
 
       const targetX = boardRect.left + idx * spacingX;
       const targetY = topY + r * 18;
@@ -1300,7 +1317,13 @@ function animateRoyalMarch(completedRunCards, options = {}) {
       latest = Math.max(latest, delay + dur + 180);
     }
   });
-  window.setTimeout(() => { victoryReturnAnimationRunning = false; }, latest + 260);
+  window.setTimeout(() => {
+    // Hide run slot previews
+    if (completeRunSlotsEl) {
+      completeRunSlotsEl.style.visibility = 'hidden';
+    }
+    window.setTimeout(() => { victoryReturnAnimationRunning = false; }, 260);
+  }, latest + 260);
 }
 
 function animateReverseBuild(completedRunCards, options = {}) {
@@ -1338,6 +1361,7 @@ function animateReverseBuild(completedRunCards, options = {}) {
       flyer.style.transformOrigin = 'top left';
       flyer.style.willChange = 'transform, opacity';
       document.body.appendChild(flyer);
+      void flyer.offsetHeight; // force reflow so initial position is committed before transition starts
 
       const delay = idx * 90 + pass * 60;
       const dur = 360;
@@ -1378,6 +1402,7 @@ function animateReverseBuild(completedRunCards, options = {}) {
       aceEl.style.transformOrigin = 'center center';
       aceEl.style.willChange = 'transform, opacity';
       document.body.appendChild(aceEl);
+      void aceEl.offsetHeight; // force reflow so initial position is committed before transition starts
       window.requestAnimationFrame(() => {
         aceEl.style.transition = `transform 900ms cubic-bezier(0.2,0.8,0.2,1) 0ms`;
         aceEl.style.transform = 'rotate(720deg) scale(0.9)';
@@ -1386,7 +1411,13 @@ function animateReverseBuild(completedRunCards, options = {}) {
     });
   }, latest + 240);
 
-  window.setTimeout(() => { victoryReturnAnimationRunning = false; }, latest + 1400);
+  window.setTimeout(() => {
+    // Hide run slot previews
+    if (completeRunSlotsEl) {
+      completeRunSlotsEl.style.visibility = 'hidden';
+    }
+    window.setTimeout(() => { victoryReturnAnimationRunning = false; }, 1400);
+  }, latest + 1400);
 }
 
 function animateWaterwheel(completedRunCards, options = {}) {
@@ -1425,6 +1456,7 @@ function animateWaterwheel(completedRunCards, options = {}) {
       flyer.style.transformOrigin = 'center center';
       flyer.style.willChange = 'transform, opacity';
       document.body.appendChild(flyer);
+      void flyer.offsetHeight; // force reflow so initial position is committed before transition starts
 
       const angle = (idxCounter / total) * Math.PI * 2;
       const tx = center.x + Math.cos(angle) * radius - initialLeft;
@@ -1446,7 +1478,13 @@ function animateWaterwheel(completedRunCards, options = {}) {
       idxCounter += 1;
     }
   });
-  window.setTimeout(() => { victoryReturnAnimationRunning = false; }, latest + 260);
+  window.setTimeout(() => {
+    // Hide run slot previews
+    if (completeRunSlotsEl) {
+      completeRunSlotsEl.style.visibility = 'hidden';
+    }
+    window.setTimeout(() => { victoryReturnAnimationRunning = false; }, 260);
+  }, latest + 260);
 }
 
 function animateShuffle(completedRunCards, options = {}) {
@@ -1482,6 +1520,7 @@ function animateShuffle(completedRunCards, options = {}) {
       flyer.style.transformOrigin = 'top left';
       flyer.style.willChange = 'transform, opacity';
       document.body.appendChild(flyer);
+      void flyer.offsetHeight; // force reflow so initial position is committed before transition starts
 
       const delay = idx * 40 + i * 12;
       const dur = 240 + Math.round(Math.random() * 240);
@@ -1497,7 +1536,13 @@ function animateShuffle(completedRunCards, options = {}) {
       latest = Math.max(latest, delay + dur + 180);
     }
   });
-  window.setTimeout(() => { victoryReturnAnimationRunning = false; }, latest + 260);
+  window.setTimeout(() => {
+    // Hide run slot previews
+    if (completeRunSlotsEl) {
+      completeRunSlotsEl.style.visibility = 'hidden';
+    }
+    window.setTimeout(() => { victoryReturnAnimationRunning = false; }, 260);
+  }, latest + 260);
 }
 
 function generateDevCompletedRunCards(count = 8) {
@@ -1926,6 +1971,10 @@ async function startNewGame(seed) {
   completionRecorded = false;
   pendingVictoryReturnAnimation = null;
   victoryReturnAnimationRunning = false;
+  // Reset run slot visibility in case it was hidden by victory animation
+  if (completeRunSlotsEl) {
+    completeRunSlotsEl.style.visibility = '';
+  }
   // Invalidate card node cache so new-game cards get fresh elements.
   invalidateCardCache();
   boardColumnEls = null;
@@ -3364,7 +3413,7 @@ function wireControls() {
       const animKey = DEV_ANIMATIONS[devAnimationIndex];
       const completed = (state && Array.isArray(state.completedRunCards) && state.completedRunCards.length >= 8)
         ? state.completedRunCards.slice(0, 8)
-        : generateDevCompletedRunCards(4);
+        : generateDevCompletedRunCards(8);
 
       // Update a short status so it's obvious which animation ran.
       try { setStatusDetail(`Dev: Showing animation: ${getVictoryAnimationDisplayName(animKey)}.`); } catch (e) { void e; }
