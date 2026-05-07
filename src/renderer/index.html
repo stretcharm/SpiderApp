@@ -54,27 +54,36 @@
 
     <dialog id="helpDialog" class="help-dialog">
       <form method="dialog" class="help-panel">
-        <h2>How To Play</h2>
-        <p>Build descending sequences. Same-suit runs from King to Ace are removed automatically.</p>
-        <p>You can move a stack only when it is descending and same suit. Any card or legal stack can move to an empty column.</p>
-        <p>Stock deals one card to each column and is blocked while any column is empty.</p>
-        <p>Touch controls: long-press a face-up card to temporarily spread the next card and peek more of the stack, then release to cancel peek.</p>
-        <h3>Shortcuts</h3>
-        <ul>
-          <li>N: New Game</li>
-          <li>R: Restart Seed</li>
-          <li>H or ?: Hint</li>
-          <li>D: Deal Stock</li>
-          <li>Ctrl+Z or Left Arrow: Undo</li>
-          <li>Ctrl+Y or Right Arrow: Redo</li>
-          <li>F11: Toggle fullscreen</li>
-        </ul>
-        <p id="helpSeed" class="help-seed" aria-hidden="false"></p>
-        <p id="helpDifficulty" class="help-difficulty" aria-hidden="false"></p>
-        <p id="helpStatus" class="help-status" aria-hidden="false"></p>
-        <menu>
-          <button value="close" type="submit">Close</button>
-        </menu>
+        <div class="settings-header">
+          <h2>How To Play</h2>
+          <div class="settings-header-actions">
+            <button type="submit" value="close" class="settings-close" aria-label="Close">✕</button>
+          </div>
+        </div>
+
+        <div class="help-columns">
+          <div class="help-col-left">
+            <p>Build descending sequences. Same-suit runs from King to Ace are removed automatically.</p>
+            <p>You can move a stack only when it is descending and same suit. Any card or legal stack can move to an empty column.</p>
+            <p>Stock deals one card to each column and is blocked while any column is empty.</p>
+            <p>Touch controls: long-press a face-up card to temporarily spread the next card and peek more of the stack, then release to cancel peek.</p>
+          </div>
+          <div class="help-col-right">
+            <h3>Shortcuts</h3>
+            <ul>
+              <li>N: New Game</li>
+              <li>R: Restart Seed</li>
+              <li>H or ?: Hint</li>
+              <li>D: Deal Stock</li>
+              <li>Ctrl+Z or Left Arrow: Undo</li>
+              <li>Ctrl+Y or Right Arrow: Redo</li>
+              <li>F11: Toggle fullscreen</li>
+            </ul>
+            <p id="helpSeed" class="help-seed" aria-hidden="false"></p>
+            <p id="helpDifficulty" class="help-difficulty" aria-hidden="false"></p>
+            <p id="helpStatus" class="help-status" aria-hidden="false"></p>
+          </div>
+        </div>
       </form>
     </dialog>
 
@@ -82,176 +91,181 @@
       <form method="dialog" class="settings-panel">
         <div class="settings-header">
           <h2>Settings</h2>
-          <button type="submit" value="close" class="settings-close" aria-label="Close">✕</button>
+          <div class="settings-header-actions">
+            <p class="settings-version" id="settingsVersion">Version: </p>
+            <button type="button" id="settingsResetButton" class="settings-reset">Reset Preferences</button>
+            <button type="submit" value="close" class="settings-close" aria-label="Close">✕</button>
+          </div>
         </div>
 
-        <section class="settings-section">
-          <h3>Appearance</h3>
-          <label class="settings-row">
-            Table Theme
-            <select id="settingsTheme">
-              <option value="midnight">Midnight (default)</option>
-              <option value="emerald">Emerald Felt</option>
-              <option value="harbor">Harbor Blue</option>
-              <option value="sunset">Sunset Club</option>
-              <option value="aurora">Aurora</option>
-              <option value="ivory">Ivory Daylight</option>
-            </select>
-          </label>
-        </section>
+        <div class="settings-columns">
+          <div class="settings-col-left">
+            <section class="settings-section">
+              <h3>Appearance</h3>
+              <label class="settings-row">
+                Table Theme
+                <select id="settingsTheme">
+                  <option value="midnight">Midnight (default)</option>
+                  <option value="emerald">Emerald Felt</option>
+                  <option value="harbor">Harbor Blue</option>
+                  <option value="sunset">Sunset Club</option>
+                  <option value="aurora">Aurora</option>
+                  <option value="ivory">Ivory Daylight</option>
+                </select>
+              </label>
+            </section>
 
-        <section class="settings-section">
-          <h3>Card Art</h3>
-          <label class="settings-row">
-            Card Fronts
-            <select id="settingsFrontSet">
-              <option value="builtin">Built-in</option>
-              <option value="hayeah">Hayeah (vector)</option>
-              <option value="mattcain">MattCain (vector)</option>
-              <option value="external-vectorcards">External VectorCards</option>
-              <option value="digitaldesignlabs">Responsive Cards</option>
-              <option value="htdebeer">SVG-Cards (htdebeer)</option>
-            </select>
-          </label>
-          <label class="settings-row">
-            Card Backs
-            <select id="settingsBackSet">
-              <option value="builtin">Built-in (gradient)</option>
-              <option value="mattcain">MattCain</option>
-            </select>
-          </label>
-        </section>
+            <section class="settings-section">
+              <h3>Game</h3>
+              <label class="settings-row">
+                Number of Suits
+                <select id="settingsMode">
+                  <option value="1">1 Suit (Easy)</option>
+                  <option value="2">2 Suits (Medium)</option>
+                  <option value="4">4 Suits (Hard)</option>
+                </select>
+              </label>
+              <label class="settings-row">
+                Stacking
+                <select id="settingsStackingMode">
+                  <option value="compact">Compact (1/5 visible)</option>
+                  <option value="expanded">Expanded (auto-fit)</option>
+                </select>
+              </label>
+              <label class="settings-row">
+                Max face-up cards to fit
+                <input id="settingsMaxFaceUp" type="number" min="0" max="64" step="1" />
+              </label>
+              <label class="settings-row">
+                Winnable Game Guarantee
+                <input id="settingsWinnableGuarantee" type="checkbox" />
+              </label>
+              <p class="settings-hint">When enabled, only deals games that the solver estimates are winnable. Searching may take a moment on harder modes.</p>
+            </section>
 
-        <section class="settings-section">
-          <h3>Game</h3>
-          <label class="settings-row">
-            Number of Suits
-            <select id="settingsMode">
-              <option value="1">1 Suit (Easy)</option>
-              <option value="2">2 Suits (Medium)</option>
-              <option value="4">4 Suits (Hard)</option>
-            </select>
-          </label>
-          <label class="settings-row">
-            Stacking
-            <select id="settingsStackingMode">
-              <option value="compact">Compact (1/5 visible)</option>
-              <option value="expanded">Expanded (auto-fit)</option>
-            </select>
-          </label>
-          <label class="settings-row">
-            Max face-up cards to fit
-            <input id="settingsMaxFaceUp" type="number" min="0" max="64" step="1" />
-          </label>
-          <label class="settings-row">
-            Winnable Game Guarantee
-            <input id="settingsWinnableGuarantee" type="checkbox" />
-          </label>
-          <p class="settings-hint">When enabled, only deals games that the solver estimates are winnable. Searching may take a moment on harder modes.</p>
-        </section>
+            <section class="settings-section">
+              <h3>Accessibility</h3>
+              <label class="settings-row">
+                Focus Indicator Color
+                <select id="settingsFocusColor">
+                  <option value="yellow" selected>Yellow</option>
+                  <option value="green">Green</option>
+                  <option value="cyan">Cyan</option>
+                  <option value="red">Red</option>
+                </select>
+              </label>
+              <label class="settings-row">
+                Focus Indicator Thickness
+                <select id="settingsFocusThickness">
+                  <option value="thin">Thin</option>
+                  <option value="normal" selected>Normal</option>
+                  <option value="thick">Thick</option>
+                </select>
+              </label>
+              <label class="settings-row">
+                Confirm Before New Game
+                <input id="settingsConfirmNewGame" type="checkbox" checked />
+              </label>
+              <label class="settings-row">
+                Show Keyboard Shortcut Hints
+                <input id="settingsShowKeyboardShortcuts" type="checkbox" />
+              </label>
+            </section>
+          </div>
 
-        <section class="settings-section">
-          <h3>Interface</h3>
-          <label class="settings-row">
-            UI Density
-            <select id="settingsUIDensity">
-              <option value="compact">Compact</option>
-              <option value="normal" selected>Normal</option>
-              <option value="large">Large</option>
-            </select>
-          </label>
-          <label class="settings-row">
-            Card Size
-            <select id="settingsCardSize">
-              <option value="small">Small</option>
-              <option value="medium" selected>Medium</option>
-              <option value="large">Large</option>
-            </select>
-          </label>
-          <label class="settings-row">
-            Animation Speed
-            <select id="settingsAnimationSpeed">
-              <option value="slow">Slow</option>
-              <option value="normal" selected>Normal</option>
-              <option value="fast">Fast</option>
-              <option value="off">Off</option>
-            </select>
-          </label>
-          <label class="settings-row">
-            Show Card Shadows
-            <input id="settingsShowCardShadows" type="checkbox" checked />
-          </label>
-          <label class="settings-row">
-            Selection Glow (hints)
-            <input id="settingsSelectionGlow" type="checkbox" checked />
-          </label>
-          <label class="settings-row">
-            Victory Animation
-            <input id="settingsVictoryAnimation" type="checkbox" checked />
-          </label>
-          <label class="settings-row">
-            Victory Animation Type
-            <select id="settingsVictoryAnimationType">
-              <option value="return">Return (current)</option>
-              <option value="waterfall">Waterfall / Cascade</option>
-              <option value="fanout">Fanning Out by Suit</option>
-              <option value="royalMarch">Royal March</option>
-              <option value="reverseBuild">Reverse Build</option>
-              <option value="waterwheel">Waterwheel</option>
-              <option value="shuffle">Shuffle</option>
-              <option value="random">Random</option>
-            </select>
-          </label>
-          <label class="settings-row">
-            Start In Fullscreen
-            <input id="settingsStartFullScreen" type="checkbox" />
-          </label>
-          <label class="settings-row">
-            Icon Size
-            <select id="settingsIconSize">
-              <option value="small">Small</option>
-              <option value="normal" selected>Normal</option>
-              <option value="large">Large</option>
-            </select>
-          </label>
-          <label class="settings-row">
-            Show Text With Icons
-            <input id="settingsShowIconText" type="checkbox" checked />
-          </label>
-        </section>
+          <div class="settings-col-right">
+            <section class="settings-section">
+              <h3>Card Art</h3>
+              <label class="settings-row">
+                Card Fronts
+                <select id="settingsFrontSet">
+                  <option value="builtin">Built-in</option>
+                  <option value="hayeah">Hayeah (vector)</option>
+                  <option value="mattcain">MattCain (vector)</option>
+                  <option value="external-vectorcards">External VectorCards</option>
+                  <option value="digitaldesignlabs">Responsive Cards</option>
+                  <option value="htdebeer">SVG-Cards (htdebeer)</option>
+                </select>
+              </label>
+              <label class="settings-row">
+                Card Backs
+                <select id="settingsBackSet">
+                  <option value="builtin">Built-in (gradient)</option>
+                  <option value="mattcain">MattCain</option>
+                </select>
+              </label>
+            </section>
 
-        <section class="settings-section">
-          <h3>Accessibility</h3>
-          <label class="settings-row">
-            Focus Indicator Color
-            <select id="settingsFocusColor">
-              <option value="yellow" selected>Yellow</option>
-              <option value="green">Green</option>
-              <option value="cyan">Cyan</option>
-              <option value="red">Red</option>
-            </select>
-          </label>
-          <label class="settings-row">
-            Focus Indicator Thickness
-            <select id="settingsFocusThickness">
-              <option value="thin">Thin</option>
-              <option value="normal" selected>Normal</option>
-              <option value="thick">Thick</option>
-            </select>
-          </label>
-          <label class="settings-row">
-            Confirm Before New Game
-            <input id="settingsConfirmNewGame" type="checkbox" checked />
-          </label>
-          <label class="settings-row">
-            Show Keyboard Shortcut Hints
-            <input id="settingsShowKeyboardShortcuts" type="checkbox" />
-          </label>
-        </section>
-
-        <div class="settings-footer">
-          <p class="settings-version" id="settingsVersion">Version: </p>
-          <button type="button" id="settingsResetButton" class="settings-reset">Reset Preferences</button>
+            <section class="settings-section">
+              <h3>Interface</h3>
+              <label class="settings-row">
+                UI Density
+                <select id="settingsUIDensity">
+                  <option value="compact">Compact</option>
+                  <option value="normal" selected>Normal</option>
+                  <option value="large">Large</option>
+                </select>
+              </label>
+              <label class="settings-row">
+                Card Size
+                <select id="settingsCardSize">
+                  <option value="small">Small</option>
+                  <option value="medium" selected>Medium</option>
+                  <option value="large">Large</option>
+                </select>
+              </label>
+              <label class="settings-row">
+                Animation Speed
+                <select id="settingsAnimationSpeed">
+                  <option value="slow">Slow</option>
+                  <option value="normal" selected>Normal</option>
+                  <option value="fast">Fast</option>
+                  <option value="off">Off</option>
+                </select>
+              </label>
+              <label class="settings-row">
+                Show Card Shadows
+                <input id="settingsShowCardShadows" type="checkbox" checked />
+              </label>
+              <label class="settings-row">
+                Selection Glow (hints)
+                <input id="settingsSelectionGlow" type="checkbox" checked />
+              </label>
+              <label class="settings-row">
+                Victory Animation
+                <input id="settingsVictoryAnimation" type="checkbox" checked />
+              </label>
+              <label class="settings-row">
+                Victory Animation Type
+                <select id="settingsVictoryAnimationType">
+                  <option value="return">Return (current)</option>
+                  <option value="waterfall">Waterfall / Cascade</option>
+                  <option value="fanout">Fanning Out by Suit</option>
+                  <option value="royalMarch">Royal March</option>
+                  <option value="reverseBuild">Reverse Build</option>
+                  <option value="waterwheel">Waterwheel</option>
+                  <option value="shuffle">Shuffle</option>
+                  <option value="random">Random</option>
+                </select>
+              </label>
+              <label class="settings-row">
+                Start In Fullscreen
+                <input id="settingsStartFullScreen" type="checkbox" />
+              </label>
+              <label class="settings-row">
+                Icon Size
+                <select id="settingsIconSize">
+                  <option value="small">Small</option>
+                  <option value="normal" selected>Normal</option>
+                  <option value="large">Large</option>
+                </select>
+              </label>
+              <label class="settings-row">
+                Show Text With Icons
+                <input id="settingsShowIconText" type="checkbox" checked />
+              </label>
+            </section>
+          </div>
         </div>
       </form>
     </dialog>
@@ -260,15 +274,13 @@
       <form method="dialog" class="stats-panel">
         <div class="settings-header">
           <h2>Statistics &amp; High Scores</h2>
-          <button type="submit" value="close" class="settings-close" aria-label="Close">✕</button>
+          <div class="settings-header-actions">
+            <button id="clearStatsButton" type="button" class="danger">Clear Stats</button>
+            <button type="submit" value="close" class="settings-close" aria-label="Close">✕</button>
+          </div>
         </div>
 
         <div id="statsDialogBody" class="stats-body"></div>
-
-        <menu class="stats-menu">
-          <button id="clearStatsButton" type="button" class="danger">Clear Stats</button>
-          <button value="close" type="submit">Close</button>
-        </menu>
       </form>
     </dialog>
 

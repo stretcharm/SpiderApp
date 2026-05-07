@@ -1345,7 +1345,6 @@ dialog[open] > form {
 }
 
 .settings-panel,
-.stats-panel,
 .help-panel {
   width: min(920px, 96vw);
   padding: 22px 24px;
@@ -1369,8 +1368,19 @@ dialog[open] > form {
   width: min(1040px, 96vw);
   max-height: min(88vh, 900px);
   overflow: auto;
+  padding: 22px 24px;
+  border-radius: 18px;
+  border: 1px solid var(--surface-border-strong);
+  background: rgba(15, 25, 40, 0.96);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  color: var(--ink);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.06) inset,
+    0 30px 80px rgba(0, 0, 0, 0.45),
+    0 6px 20px rgba(0, 0, 0, 0.30);
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 1fr;
   gap: 18px;
 }
 
@@ -1457,6 +1467,40 @@ dialog[open] > form {
   padding-bottom: 16px;
   border-bottom: 1px solid var(--divider);
   grid-column: 1 / -1;
+}
+
+.settings-header-actions {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.settings-version {
+  color: var(--ink-muted);
+  margin: 0;
+  font-size: 0.86rem;
+}
+
+.settings-header-actions button {
+  border-radius: 10px;
+  border: 1px solid var(--surface-border-strong);
+  background: var(--surface-1);
+  color: var(--ink);
+  padding: 6px 10px;
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.settings-header-actions button:hover {
+  background: var(--surface-2);
+  border-color: var(--surface-border-strong);
+}
+
+.settings-header-actions button.danger {
+  background: rgba(255, 107, 107, 0.10);
+  border-color: rgba(255, 107, 107, 0.45);
+  color: var(--danger);
 }
 
 .settings-header h2 {
@@ -1616,10 +1660,43 @@ dialog[open] > form {
 }
 
 /* Stats dialog grid + tables */
+.settings-columns {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px;
+  align-items: start;
+}
+
+.settings-col-left,
+.settings-col-right {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.help-columns {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px;
+}
+
+.help-col-left,
+.help-col-right {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
 .stats-body {
   display: grid;
   gap: 18px;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 1fr;
+}
+
+.stats-grid {
+  grid-column: 1 / -1;
 }
 
 .stats-grid {
@@ -1689,7 +1766,7 @@ dialog[open] > form {
 
 .score-lists {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  grid-template-columns: 1fr;
   gap: 12px;
 }
 
