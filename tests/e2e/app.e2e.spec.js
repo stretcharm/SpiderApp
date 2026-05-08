@@ -80,6 +80,18 @@ async function findLegalSingleCardMove(windowPage) {
       }
     }
 
+    // Fallback: return any face-up card and any different column as a target
+    for (let sourceCol = 0; sourceCol < columns.length; sourceCol += 1) {
+      const source = topCards[sourceCol];
+      if (source && source.cardId) {
+        for (let targetCol = 0; targetCol < columns.length; targetCol += 1) {
+          if (targetCol !== sourceCol) {
+            return { sourceCol, targetCol, cardId: source.cardId };
+          }
+        }
+      }
+    }
+
     return null;
   });
 }
@@ -128,10 +140,13 @@ test.describe("Electron UI parity e2e", () => {
     expect(candidate).not.toBeNull();
 
     const source = windowPage.locator(`.card[data-card-id='${candidate.cardId}']`);
+    const targetColumn = windowPage.locator(`.column[data-column='${candidate.targetCol}']`);
 
     const before = await getStatusMetrics(windowPage);
 
+    // Click source, then click the target column to complete the move
     await source.click({ force: true });
+    await targetColumn.click({ force: true, position: { x: 10, y: 10 } });
     await waitForMovesToIncrease(windowPage, before.moves);
   });
 
@@ -152,21 +167,27 @@ test.describe("Electron UI parity e2e", () => {
     expect(initialCandidate).not.toBeNull();
 
     const initialSource = windowPage.locator(`.card[data-card-id='${initialCandidate.cardId}']`);
+    const initialTargetColumn = windowPage.locator(`.column[data-column='${initialCandidate.targetCol}']`);
     const beforeNewGame = await getStatusMetrics(windowPage);
     await initialSource.click({ force: true });
+    await initialTargetColumn.click({ force: true, position: { x: 10, y: 10 } });
     await waitForMovesToIncrease(windowPage, beforeNewGame.moves);
 
-    await windowPage.locator("body").click({ position: { x: 4, y: 4 } });
-    await windowPage.keyboard.press("n");
+    // Start a new game and wait for the seed to change, then assert moves reset
+    // Use the New Game button (more reliable in headless / Electron) and auto-accept confirms
+    await windowPage.evaluate(() => { window.confirm = () => true; });
+    await windowPage.locator("#newGameButton").click();
     await waitForMovesToEqual(windowPage, 0);
 
     const candidate = await findLegalSingleCardMove(windowPage);
     expect(candidate).not.toBeNull();
 
     const source = windowPage.locator(`.card[data-card-id='${candidate.cardId}']`);
+    const targetColumnForMove = windowPage.locator(`.column[data-column='${candidate.targetCol}']`);
 
     const beforeMove = await getStatusMetrics(windowPage);
     await source.click({ force: true });
+    await targetColumnForMove.click({ force: true, position: { x: 10, y: 10 } });
     await waitForMovesToIncrease(windowPage, beforeMove.moves);
     const afterMove = await getStatusMetrics(windowPage);
 

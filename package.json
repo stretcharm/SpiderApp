@@ -16,7 +16,7 @@
     "import-cards:mattcain": "node scripts/fetch-mattcain.js",
     "import-cards:digitaldesignlabs": "node scripts/fetch-digitaldesignlabs.js",
     "import-cards:all": "node scripts/fetch-hayeah.js && node scripts/fetch-external-vectorcards.js && node scripts/fetch-htdebeer.js && node scripts/fetch-mattcain.js && node scripts/fetch-digitaldesignlabs.js",
-    "test:e2e": "playwright test --config playwright.e2e.config.js",
+    "test:e2e": "npx playwright test --config playwright.e2e.config.js",
     "test:watch": "vitest",
     "package:dir": "electron-builder --win dir",
     "package": "electron-builder --win"
