@@ -2413,7 +2413,7 @@ async function restoreFromPersistence() {
   // Restore recordedSeeds so we don't double-count wins on undo/replay
   try {
     recordedSeeds = new Set(Array.isArray(savedGame.recordedSeeds) ? savedGame.recordedSeeds : []);
-  } catch (e) {
+  } catch {
     recordedSeeds = new Set();
   }
   pendingVictoryReturnAnimation = null;
@@ -3480,7 +3480,10 @@ function wireControls() {
       try { setStatusDetail(`Dev: Showing animation: ${getVictoryAnimationDisplayName(animKey)}.`); } catch (e) { void e; }
 
       // Reflect selection in settings UI if present (non-persistent shortcut).
-      try { if (settingsVictoryAnimationTypeEl) settingsVictoryAnimationTypeEl.value = animKey; } catch (e) { void e; }
+      try {
+        const el = document.getElementById('settingsVictoryAnimationType');
+        if (el) el.value = animKey;
+      } catch (e) { void e; }
 
       try {
         const opts = { dev: true, runCardCount: COMPLETION_RUN_CARD_COUNT };
