@@ -87,6 +87,8 @@
   --board-padding-y: 14px;
   --board-left-gap-width: 0px;
   --board-left-gap-tint-width: 0px;
+  --board-right-gap-width: 0px;
+  --board-right-gap-tint-width: 0px;
   /* Button/icon sizing (customizable via preferences) */
   --btn-icon-size: 14px;
   --btn-icon-padding: 6px;
@@ -839,7 +841,7 @@ select option:disabled {
   border-radius: 18px;
   padding: var(--board-padding-y) var(--board-padding-x);
   background:
-    /* Non-playable left region: same table style, just a greener shade. */
+    /* Non-playable left/right regions: same table style, mirrored. */
     linear-gradient(
       to right,
       rgba(42, 110, 78, 0.36) 0,
@@ -847,12 +849,27 @@ select option:disabled {
       rgba(0, 0, 0, 0) var(--board-left-gap-tint-width)
     ),
     linear-gradient(
+      to left,
+      rgba(42, 110, 78, 0.36) 0,
+      rgba(34, 92, 66, 0.24) var(--board-right-gap-tint-width),
+      rgba(0, 0, 0, 0) var(--board-right-gap-tint-width)
+    ),
+    /* Subtle edge highlights for both sides to match the left-highlight previously used */
+    linear-gradient(
       to right,
       rgba(255, 255, 255, 0) 0,
       rgba(255, 255, 255, 0) calc(var(--board-left-gap-tint-width) - 1px),
       rgba(255, 255, 255, 0.26) calc(var(--board-left-gap-tint-width) - 1px),
       rgba(255, 255, 255, 0.08) var(--board-left-gap-tint-width),
       rgba(255, 255, 255, 0) calc(var(--board-left-gap-tint-width) + 1px)
+    ),
+    linear-gradient(
+      to left,
+      rgba(255, 255, 255, 0) 0,
+      rgba(255, 255, 255, 0) calc(var(--board-right-gap-tint-width) - 1px),
+      rgba(255, 255, 255, 0.26) calc(var(--board-right-gap-tint-width) - 1px),
+      rgba(255, 255, 255, 0.08) var(--board-right-gap-tint-width),
+      rgba(255, 255, 255, 0) calc(var(--board-right-gap-tint-width) + 1px)
     ),
     var(--surface-1);
   backdrop-filter: blur(8px) saturate(130%);

@@ -2815,9 +2815,18 @@ function optimizeCardSizing() {
   const usedWidth = (numCols * cardWidth) + gaps;
   const leftGapWidth = Math.max(0, Math.round((boardInner - usedWidth) + paddingLeft));
   const leftGapBuffer = 16;
-  const leftGapTintWidth = Math.max(0, leftGapWidth - leftGapBuffer);
+  // Tint only occupies half of the out-of-bounds area so visual weight
+  // is balanced on each side after splitting. Keep a small buffer to
+  // avoid the tint touching the inner board edge.
+  const leftGapTintWidth = Math.max(0, Math.round((leftGapWidth - leftGapBuffer) / 2));
   document.documentElement.style.setProperty('--board-left-gap-width', `${leftGapWidth}px`);
   document.documentElement.style.setProperty('--board-left-gap-tint-width', `${leftGapTintWidth}px`);
+  // Compute right-side gap as symmetric counterpart so tinting can be mirrored
+  const rightGapWidth = Math.max(0, Math.round((boardInner - usedWidth) + paddingRight));
+  const rightGapBuffer = 16;
+  const rightGapTintWidth = Math.max(0, Math.round((rightGapWidth - rightGapBuffer) / 2));
+  document.documentElement.style.setProperty('--board-right-gap-width', `${rightGapWidth}px`);
+  document.documentElement.style.setProperty('--board-right-gap-tint-width', `${rightGapTintWidth}px`);
   
   // Keep the top-lane "mini" card sizes in sync with the board card size so
   // stock / run placeholders scale with the viewport. Historically these
