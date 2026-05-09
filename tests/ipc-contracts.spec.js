@@ -12,7 +12,8 @@ describe("ipc contracts", () => {
       SAVE_PREFERENCES: "spider:save-preferences",
       LOAD_PREFERENCES: "spider:load-preferences"
       ,
-      GET_APP_VERSION: "spider:get-app-version"
+      GET_APP_VERSION: "spider:get-app-version",
+      GET_IS_PACKAGED: "spider:get-is-packaged"
     });
   });
 });
