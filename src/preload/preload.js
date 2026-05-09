@@ -26,6 +26,17 @@ const api = {
       return null;
     }
   }
+  ,
+  // Returns true if the app is packaged (built), false if running in development.
+  getIsPackaged: async () => {
+    try {
+      const res = await ipcRenderer.invoke(IPC_CHANNELS.GET_IS_PACKAGED);
+      if (res && res.ok && typeof res.isPackaged !== 'undefined') return Boolean(res.isPackaged);
+      return null;
+    } catch {
+      return null;
+    }
+  }
 };
 
 contextBridge.exposeInMainWorld("spiderApi", api);

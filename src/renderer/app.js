@@ -3476,6 +3476,19 @@ function wireControls() {
   }
 
   // Dev: temporary test button to play victory animations without finishing a game
+  // Hide this control when the app is packaged (show only for development runs)
+  (async () => {
+    try {
+      if (devTestVictoryButtonEl && window.spiderApi && typeof window.spiderApi.getIsPackaged === 'function') {
+        const isPackaged = await window.spiderApi.getIsPackaged();
+        if (isPackaged === true) {
+          devTestVictoryButtonEl.style.display = 'none';
+        } else if (isPackaged === false) {
+          devTestVictoryButtonEl.style.display = '';
+        }
+      }
+    } catch (e) { void e; }
+  })();
   if (devTestVictoryButtonEl) {
     devTestVictoryButtonEl.addEventListener('click', () => {
       // Cycle to next animation option and run it with a reduced flyer count for dev tests.

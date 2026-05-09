@@ -97,6 +97,16 @@ function registerIpcHandlers({ storePaths }) {
     }
   });
 
+  // Return whether the application is packaged (true for a packaged build)
+  ipcMain.handle(IPC_CHANNELS.GET_IS_PACKAGED, async () => {
+    try {
+      return { ok: true, isPackaged: Boolean(app.isPackaged) };
+    } catch (err) {
+      console.error('[ipc] GET_IS_PACKAGED failed:', err);
+      return { ok: false, error: err && err.message };
+    }
+  });
+
   // Offload winnability analysis to a worker thread so renderer stays responsive.
   ipcMain.handle(IPC_ASYNC.ANALYZE_WINNABILITY_ASYNC, async (_event, { mode, seed }) => {
     const workerPath = path.join(__dirname, 'winnability-worker.js');
