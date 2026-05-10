@@ -343,6 +343,49 @@
       </div>
     </div>
 
+    <!-- Polyfill for legacy CommonJS-compiled renderer bundles.
+         Some builds emit `exports`/`module` references which throw
+         in the browser. Define safe globals so the script can run.
+         Remove this shim when renderer output is bundled/ESM. -->
+    <script>
+      if (typeof exports === 'undefined') {
+        window.exports = {};
+        window.module = { exports: window.exports };
+      }
+    </script>
     <script src="./app.js"></script>
+    <script>
+      (function cleanupCjs() {
+        try {
+          if (window.module && window.module.exports && Object.keys(window.module.exports).length > 0) {
+            window.appExports = window.module.exports;
+          }
+          try { delete window.module; } catch (e) { void e; }
+          try { delete window.exports; } catch (e) { void e; }
+        } catch (e) { void e; }
+      })();
+    </script>
+    <script>
+      (function debugRenderer() {
+        function dump() {
+          try {
+            const hasApi = Boolean(window.spiderApi);
+            const hasEngine = Boolean(window.spiderEngine);
+            const board = document.getElementById('board');
+            const rect = board ? board.getBoundingClientRect() : null;
+            const columns = document.querySelectorAll('.column').length;
+            const cards = document.querySelectorAll('.card').length;
+            console.log('[DEBUG] spiderApi=', hasApi, 'spiderEngine=', hasEngine, 'boardRect=', rect, 'columns=', columns, 'cards=', cards);
+            try {
+              const cardWidth = getComputedStyle(document.documentElement).getPropertyValue('--card-display-width');
+              console.log('[DEBUG] --card-display-width=', cardWidth);
+            } catch (e) { /* ignore */ }
+          } catch (e) { console.log('[DEBUG] dump failed', e); }
+        }
+        window.setTimeout(dump, 500);
+        window.setTimeout(dump, 1500);
+        window.setTimeout(dump, 3000);
+      })();
+    </script>
   </body>
 </html>
