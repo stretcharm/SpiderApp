@@ -7,3 +7,5 @@ coverage/
 savedata/
 test-results/*
 test-results/.last-run.json
+tmpdist/
+tmp/
