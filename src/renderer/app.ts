@@ -501,10 +501,10 @@ function cardLabel(card) {
 
 function cardSuitSymbol(card) {
   const suitMap = {
-    S: "â™ ",
-    H: "â™¥",
-    C: "â™£",
-    D: "â™¦"
+    S: "\u2660",
+    H: "\u2665",
+    C: "\u2663",
+    D: "\u2666"
   };
   return suitMap[card.suit];
 }
@@ -592,10 +592,10 @@ function cardFullLabel(card) {
     13: "K"
   };
   const suitMap = {
-    S: "â™ ",
-    H: "â™¥",
-    C: "â™£",
-    D: "â™¦"
+    S: "\u2660",
+    H: "\u2665",
+    C: "\u2663",
+    D: "\u2666"
   };
   const rank = rankMap[card.rank] || String(card.rank);
   return `${rank}${suitMap[card.suit]}`;
