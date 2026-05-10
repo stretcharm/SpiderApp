@@ -1,3 +1,5 @@
+/** @typedef {import('./types').GameState} GameState */
+
 function stableStringify(value) {
   if (value === null || typeof value !== "object") {
     return JSON.stringify(value);
@@ -21,6 +23,10 @@ function fnv1a32(str) {
   return (hash >>> 0).toString(16).padStart(8, "0");
 }
 
+/**
+ * @param {GameState} state
+ * @returns {string}
+ */
 function stateHash(state) {
   const snapshot = {
     mode: state.mode,

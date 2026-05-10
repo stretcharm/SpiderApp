@@ -8,8 +8,15 @@ if (process.env.SPIDER_USER_DATA_DIR) {
   app.setPath("userData", process.env.SPIDER_USER_DATA_DIR);
 }
 
+let mainWindow = null;
+
 function createWindow(startFullScreen = false) {
-  const mainWindow = new BrowserWindow({
+  if (mainWindow) {
+    try { mainWindow.show(); } catch (_e) { void _e; }
+    return;
+  }
+
+  mainWindow = new BrowserWindow({
     width: 1366,
     height: 900,
     minWidth: 1024,
@@ -25,7 +32,6 @@ function createWindow(startFullScreen = false) {
       sandbox: false
     }
   });
-
   mainWindow.loadFile(path.join(__dirname, "../renderer/index.html"));
   // Hide the native menu when the renderer enters fullscreen (HTML fullscreen)
   // and restore it when leaving fullscreen — this removes the Windows menu
@@ -42,6 +48,10 @@ function createWindow(startFullScreen = false) {
   });
   mainWindow.on('leave-full-screen', () => {
     try { mainWindow.setMenuBarVisibility(true); } catch (_e) { void _e; }
+  });
+
+  mainWindow.on('closed', () => {
+    try { mainWindow = null; } catch (_e) { void _e; }
   });
 }
 

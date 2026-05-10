@@ -1,13 +1,13 @@
 {
   "name": "spider-solitaire-electron",
-  "version": "0.0.6-beta",
+  "version": "0.0.7-beta",
   "description": "Spider Solitaire v1 desktop app",
-  "main": "src/main/main.js",
+  "main": "dist/main/main.js",
   "author": "",
   "license": "MIT",
   "scripts": {
-    "start": "electron .",
-    "dev": "electron .",
+    "start": "npm run build && electron .",
+    "dev": "npm run build:watch",
     "lint": "eslint .",
     "test": "vitest run",
     "import-cards:hayeah": "node scripts/fetch-hayeah.js",
@@ -18,14 +18,19 @@
     "import-cards:all": "node scripts/fetch-hayeah.js && node scripts/fetch-external-vectorcards.js && node scripts/fetch-htdebeer.js && node scripts/fetch-mattcain.js && node scripts/fetch-digitaldesignlabs.js",
     "test:e2e": "npx playwright test --config playwright.e2e.config.js",
     "test:watch": "vitest",
-    "package:dir": "electron-builder --win dir",
-    "package": "electron-builder --win"
+    "type-check": "tsc -p tsconfig.json",
+    "build:ts": "tsc -p tsconfig.build.json",
+    "build": "npm run build:ts && node scripts/copy-renderer.js",
+    "build:watch": "tsc -p tsconfig.build.json -w",
+    "package:dir": "npm run build && electron-builder --win dir",
+    "test-ci": "npm run type-check && npm test",
+    "package": "npm run build && electron-builder --win"
   },
   "build": {
     "appId": "com.local.spiderapp",
     "productName": "Spider Solitaire",
     "files": [
-      "src/**/*",
+      "dist/**/*",
       "assets/**/*",
       "package.json"
     ],
@@ -37,11 +42,14 @@
     }
   },
   "devDependencies": {
-    "@playwright/test": "^1.55.0",
     "@eslint/js": "^9.17.0",
+    "@playwright/test": "^1.55.0",
+    "@types/electron": "^1.4.38",
+    "@types/node": "^25.6.2",
     "electron": "^31.7.7",
     "electron-builder": "^24.13.3",
     "eslint": "^9.17.0",
+    "typescript": "^6.0.3",
     "vitest": "^2.1.8"
   }
 }

@@ -1,7 +1,19 @@
+/** @typedef {import('./types').Card} Card */
+/** @typedef {import('./types').Column} Column */
+/** @typedef {import('./types').GameState} GameState */
+
+/**
+ * @param {Column} column
+ * @returns {Card | null}
+ */
 function topCard(column) {
   return column.up[column.up.length - 1] || null;
 }
 
+/**
+ * @param {Card[]} cards
+ * @returns {boolean}
+ */
 function isDescendingSameSuit(cards) {
   if (cards.length <= 1) {
     return true;
@@ -18,11 +30,21 @@ function isDescendingSameSuit(cards) {
   return true;
 }
 
+/**
+ * @param {Column} column
+ * @param {number} startIndex
+ * @returns {boolean}
+ */
 function isMovableRun(column, startIndex) {
   const cards = column.up.slice(startIndex);
   return cards.length > 0 && isDescendingSameSuit(cards);
 }
 
+/**
+ * @param {Card} movingHead
+ * @param {Column} destinationColumn
+ * @returns {boolean}
+ */
 function canPlaceOnDestination(movingHead, destinationColumn) {
   const destinationTop = topCard(destinationColumn);
   if (!destinationTop) {
@@ -32,6 +54,10 @@ function canPlaceOnDestination(movingHead, destinationColumn) {
   return destinationTop.rank === movingHead.rank + 1;
 }
 
+/**
+ * @param {GameState} state
+ * @returns {boolean}
+ */
 function legalStockDeal(state) {
   if (state.stockDeals.length === 0) {
     return false;
@@ -40,6 +66,10 @@ function legalStockDeal(state) {
   return state.columns.every((column) => column.up.length > 0 || column.down.length > 0);
 }
 
+/**
+ * @param {Column} column
+ * @returns {number}
+ */
 function findCompletedRunStart(column) {
   if (column.up.length < 13) {
     return -1;
@@ -50,6 +80,10 @@ function findCompletedRunStart(column) {
   return isRun ? column.up.length - 13 : -1;
 }
 
+/**
+ * @param {GameState} state
+ * @returns {import('./types').MoveCommand[]}
+ */
 function enumerateLegalMoves(state) {
   const moves = [];
 

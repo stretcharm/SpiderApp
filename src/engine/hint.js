@@ -1,5 +1,13 @@
+/** @typedef {import('./types').GameState} GameState */
+/** @typedef {import('./types').MoveCommand} MoveCommand */
+
 const { enumerateLegalMoves } = require("./rules");
 
+/**
+ * @param {GameState} state
+ * @param {import('./types').MoveCommand} move
+ * @returns {boolean}
+ */
 function isHintWorthy(state, move) {
   const source = state.columns[move.sourceColumn];
   const destination = state.columns[move.targetColumn];
@@ -17,6 +25,11 @@ function isHintWorthy(state, move) {
   return !noHiddenCardsAndTargetEmpty && !splitsSameSuitRun;
 }
 
+/**
+ * @param {GameState} state
+ * @param {import('./types').MoveCommand} move
+ * @returns {number}
+ */
 function evaluateMove(state, move) {
   const source = state.columns[move.sourceColumn];
   const destination = state.columns[move.targetColumn];
@@ -112,6 +125,10 @@ function evaluateMove(state, move) {
   return score;
 }
 
+/**
+ * @param {GameState} state
+ * @returns {Array<import('./types').MoveCommand & { rankScore: number }>} 
+ */
 function getRankedMoves(state) {
   return enumerateLegalMoves(state)
     .map((move) => ({
@@ -135,12 +152,20 @@ function getRankedMoves(state) {
     });
 }
 
+/**
+ * @param {GameState} state
+ * @returns {Array<import('./types').MoveCommand & { rankScore: number }>} 
+ */
 function getRankedHints(state) {
   return getRankedMoves(state).filter((move) => {
     return isHintWorthy(state, move);
   });
 }
 
+/**
+ * @param {GameState} state
+ * @returns {import('./types').MoveCommand | null}
+ */
 function getBestHint(state) {
   const ranked = getRankedHints(state);
   return ranked.length > 0 ? ranked[0] : null;

@@ -1,3 +1,7 @@
+/** @typedef {import('./types').GameState} GameState */
+/** @typedef {import('./types').Command} Command */
+/** @typedef {import('./types').ApplyCommandResult} ApplyCommandResult */
+
 const { stateHash } = require("./hash");
 const {
   canPlaceOnDestination,
@@ -20,6 +24,10 @@ function logCommand(state, command, beforeHash, afterHash) {
   });
 }
 
+/**
+ * @param {GameState} state
+ * @param {import('./types').MoveCommand} command
+ */
 function applyMove(state, command) {
   const { sourceColumn, startIndex, targetColumn } = command;
   const source = state.columns[sourceColumn];
@@ -48,6 +56,9 @@ function applyMove(state, command) {
   }
 }
 
+/**
+ * @param {GameState} state
+ */
 function applyDealStock(state) {
   if (!legalStockDeal(state)) {
     throw new Error("Illegal stock deal");
@@ -59,6 +70,11 @@ function applyDealStock(state) {
   }
 }
 
+/**
+ * @param {GameState} prevState
+ * @param {import('./types').Command} command
+ * @returns {ApplyCommandResult}
+ */
 function applyCommand(prevState, command) {
   const state = cloneState(prevState);
   const beforeHash = stateHash(state);

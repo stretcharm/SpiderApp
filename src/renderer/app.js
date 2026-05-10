@@ -740,8 +740,37 @@ function clearHoverTransforms() {
   hoverState.affectedEls = [];
 }
 
+// Remove any floating victory/completion flyer elements previously appended
+// to the document body so a fresh game starts with a clean table.
+function removeAllVictoryFlyers() {
+  try {
+    const selectors = [
+      '.victory-return-flyer',
+      '.victory-waterfall-flyer',
+      '.victory-fan-flyer',
+      '.victory-royal-flyer',
+      '.victory-reverse-flyer',
+      '.victory-wheel-flyer',
+      '.victory-shuffle-flyer',
+      '.completion-flyer',
+      '.completion-flyer-run'
+    ];
+    selectors.forEach((sel) => {
+      const nodes = document.querySelectorAll(sel);
+      nodes.forEach((n) => n.remove());
+    });
+  } catch (e) { void e; }
+}
+
 function getCompletionSourceRect(move, prevState, card, fallbackRect) {
   if (!move || move.type !== "MOVE") {
+    return fallbackRect;
+  }
+
+  // If we captured a precise DOM rect for the card before the state change,
+  // prefer it — it's the most accurate source to animate from and prevents
+  // visual "jumps" when we later compute column-based positions.
+  if (fallbackRect) {
     return fallbackRect;
   }
 
@@ -1123,8 +1152,11 @@ function animateWaterfall(completedRunCards, options = {}) {
   const runCount = getAnimRunCount(options);
   victoryReturnAnimationRunning = true;
   const boardRect = boardEl.getBoundingClientRect();
-  const gatherPoint = { x: boardRect.left + boardRect.width / 2, y: boardRect.top + boardRect.height * 0.22 };
-  const finalPile = { x: boardRect.left + boardRect.width / 2 - 40, y: boardRect.top + boardRect.height * 0.52 };
+  // Use broader areas of the board for gathering and final pile so the
+  // celebration uses more of the table space instead of clustering near
+  // the top; this produces a more expansive, less static effect.
+  const gatherPoint = { x: boardRect.left + boardRect.width / 2, y: boardRect.top + boardRect.height * 0.35 };
+  const finalPile = { x: boardRect.left + boardRect.width / 2 - 40, y: boardRect.top + boardRect.height * 0.7 };
   let latest = 0;
 
   completedRunCards.forEach((card, slotIndex) => {
@@ -1211,9 +1243,13 @@ function animateFanOutBySuit(completedRunCards, options = {}) {
 
   suitKeys.forEach((suit, sIdx) => {
     const runs = suits[suit] || [];
+    // Position suit groups proportionally to the board size so they spread
+    // nicely on both small and large layouts.
+    const horizOffset = Math.max(120, Math.round(boardRect.width * 0.22));
+    const vertOffset = Math.max(80, Math.round(boardRect.height * 0.18));
     const suitCenter = {
-      x: center.x + (sIdx % 2 === 0 ? -160 : 160),
-      y: center.y + (sIdx < 2 ? -80 : 80)
+      x: center.x + (sIdx % 2 === 0 ? -horizOffset : horizOffset),
+      y: center.y + (sIdx < 2 ? -vertOffset : vertOffset)
     };
     runs.forEach((card, runIdx) => {
       const slotEl = completeRunSlotsEl.querySelector(`.run-slot[data-slot-index="${completedRunCards.indexOf(card)}"]`);
@@ -1429,7 +1465,8 @@ function animateWaterwheel(completedRunCards, options = {}) {
   victoryReturnAnimationRunning = true;
   const boardRect = boardEl.getBoundingClientRect();
   const center = { x: boardRect.left + boardRect.width / 2, y: boardRect.top + boardRect.height / 2 };
-  const radius = Math.min(boardRect.width, boardRect.height) * 0.32;
+  // Increase radius so the wheel reaches farther across the play area.
+  const radius = Math.min(boardRect.width, boardRect.height) * 0.45;
   let latest = 0;
   const total = completedRunCards.length * runCount;
   let idxCounter = 0;
@@ -1530,8 +1567,11 @@ function animateShuffle(completedRunCards, options = {}) {
       const dur = 240 + Math.round(Math.random() * 240);
       window.requestAnimationFrame(() => {
         flyer.style.transition = `transform ${dur}ms cubic-bezier(0.2,0.8,0.2,1) ${delay}ms, opacity ${dur}ms linear ${delay}ms`;
-        const dx = center.x - initialLeft + (Math.random() * 160 - 80);
-        const dy = center.y - initialTop + (Math.random() * 160 - 80);
+        // Spread the shuffle targets across a larger portion of the board so
+        // the shuffling feels energetic instead of tightly clustered.
+        const spread = Math.max(160, Math.round(Math.min(boardRect.width, boardRect.height) * 0.45));
+        const dx = center.x - initialLeft + (Math.random() * spread - spread / 2);
+        const dy = center.y - initialTop + (Math.random() * spread - spread / 2);
         flyer.style.transform = `translate(${dx}px, ${dy}px) scale(${0.6 + Math.random() * 0.6})`;
         flyer.style.opacity = '0.9';
       });
@@ -1973,6 +2013,8 @@ async function startNewGame(seed) {
   elapsedStartedAtMs = Date.now();
   timerPaused = false;
   completionRecorded = false;
+  // Clear any previous victory flyers so a fresh board is shown for the new game.
+  removeAllVictoryFlyers();
   pendingVictoryReturnAnimation = null;
   victoryReturnAnimationRunning = false;
   // Reset run slot visibility in case it was hidden by victory animation

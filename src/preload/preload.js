@@ -1,3 +1,7 @@
+/** @typedef {import('../shared/ipc-contracts').IpcChannels} IpcChannels */
+/** @typedef {import('../shared/ipc-contracts').IpcAsync} IpcAsync */
+/** @typedef {import('../shared/ipc-contracts').IpcInternal} IpcInternal */
+
 const { contextBridge, ipcRenderer } = require("electron");
 const { IPC_CHANNELS, IPC_ASYNC, IPC_INTERNAL } = require("../shared/ipc-contracts");
 const engine = require("../engine");

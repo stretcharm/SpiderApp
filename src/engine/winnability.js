@@ -1,3 +1,9 @@
+/** @typedef {import('./types').GameState} GameState */
+
+/**
+ * @typedef {{ status: 'likely_winnable'|'uncertain'|'likely_unwinnable', runsCompleted: number, difficulty: string }} WinnabilityResult
+ */
+
 const { createInitialState } = require('./state');
 const { applyCommand } = require('./commands');
 const { legalStockDeal } = require('./rules');
@@ -26,6 +32,11 @@ function computeDifficulty(mode, status, _runsCompleted) {
  *  - 1-suit mode is treated as always winnable (near-100% empirically).
  *  - For 2/4-suit the greedy solver is not optimal; a game labelled 'likely_unwinnable'
  *    may still be solvable with skilled play. The result is a heuristic only.
+ */
+/**
+ * @param {number} mode
+ * @param {string} seed
+ * @returns {WinnabilityResult}
  */
 function analyzeWinnability(mode, seed) {
   if (mode === 1) {
@@ -102,6 +113,12 @@ function analyzeWinnability(mode, seed) {
  * @param {() => string} seedGenerator  - function that returns a new random seed string
  * @param {number} [maxAttempts=20]
  * @returns {{ seed: string, analysis: object }}
+ */
+/**
+ * @param {number} mode
+ * @param {() => string} seedGenerator
+ * @param {number} [maxAttempts=20]
+ * @returns {{ seed: string, analysis: WinnabilityResult }}
  */
 function findWinnableSeed(mode, seedGenerator, maxAttempts = 20) {
   if (mode === 1) {

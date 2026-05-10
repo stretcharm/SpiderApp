@@ -1,3 +1,5 @@
+/** @typedef {import('./types').Card} Card */
+
 const SUITS = ["S", "H", "C", "D"];
 
 const MODE_SUIT_MULTIPLIERS = {
@@ -6,6 +8,10 @@ const MODE_SUIT_MULTIPLIERS = {
   4: { S: 2, H: 2, C: 2, D: 2 }
 };
 
+/**
+ * @param {number} mode
+ * @returns {Card[]}
+ */
 function buildDeck(mode) {
   const multipliers = MODE_SUIT_MULTIPLIERS[mode];
   if (!multipliers) {

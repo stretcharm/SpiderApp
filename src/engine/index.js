@@ -1,3 +1,5 @@
+/** @typedef {import('./types').GameState} GameState */
+
 const { createInitialState } = require("./state");
 const { applyCommand } = require("./commands");
 const { stateHash } = require("./hash");

@@ -1,3 +1,7 @@
+/** @typedef {import('./types').GameState} GameState */
+/** @typedef {import('./types').Card} Card */
+/** @typedef {import('./types').MoveCommand} MoveCommand */
+
 const { buildDeck } = require("./deck");
 const { createSeededRandom } = require("./rng");
 const { shuffle } = require("./shuffle");
@@ -7,10 +11,18 @@ function createEmptyColumns() {
   return Array.from({ length: 10 }, () => ({ down: [], up: [] }));
 }
 
+/**
+ * @param {GameState} state
+ * @returns {GameState}
+ */
 function cloneState(state) {
   return structuredClone(state);
 }
 
+/**
+ * @param {{mode:number, seed: string|number}} options
+ * @returns {GameState}
+ */
 function createInitialState({ mode, seed }) {
   const random = createSeededRandom(seed);
   const shuffled = shuffle(buildDeck(mode), random);
@@ -50,6 +62,9 @@ function createInitialState({ mode, seed }) {
   return state;
 }
 
+/**
+ * @param {GameState} state
+ */
 function autoRemoveCompletedRuns(state) {
   for (let columnIndex = 0; columnIndex < state.columns.length; columnIndex += 1) {
     const column = state.columns[columnIndex];
@@ -69,6 +84,9 @@ function autoRemoveCompletedRuns(state) {
   }
 }
 
+/**
+ * @param {GameState} state
+ */
 function refreshGameStatus(state) {
   if (state.completedRuns >= 8) {
     state.status = "won";

@@ -1,3 +1,7 @@
+/** @typedef {import('../shared/ipc-contracts').IpcChannels} IpcChannels */
+/** @typedef {import('../shared/ipc-contracts').IpcAsync} IpcAsync */
+/** @typedef {import('../shared/ipc-contracts').IpcInternal} IpcInternal */
+
 const { ipcMain, app } = require("electron");
 const path = require('path');
 const { Worker } = require('worker_threads');
@@ -5,6 +9,9 @@ const { IPC_CHANNELS, IPC_ASYNC, IPC_INTERNAL } = require("../shared/ipc-contrac
 const { atomicWriteJson, readJsonOrDefault } = require("./persistence");
 const { createDefaultPreferences, normalizePreferences } = require("../shared/preferences-schema");
 
+/**
+ * @param {{ storePaths: { game: string, stats: string, achievements: string, preferences: string } }} opts
+ */
 function registerIpcHandlers({ storePaths }) {
   ipcMain.handle(IPC_CHANNELS.SAVE_GAME, async (_event, payload) => {
     try {
