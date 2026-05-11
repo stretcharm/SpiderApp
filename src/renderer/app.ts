@@ -28,6 +28,25 @@ const statChipRunsValueEl = document.getElementById("statChipRunsValue");
 const bottomControlsEl = document.querySelector('.bottom-controls');
 const devTestVictoryButtonEl = document.getElementById('devTestVictoryButton');
 
+function safeStringify(obj) {
+  try {
+    return JSON.stringify(obj);
+  } catch (e) {
+    const seen = new WeakSet();
+    try {
+      return JSON.stringify(obj, function (_k, v) {
+        if (typeof v === 'object' && v !== null) {
+          if (seen.has(v)) return '[Circular]';
+          seen.add(v);
+        }
+        return v;
+      });
+    } catch (e2) {
+      return String(obj);
+    }
+  }
+}
+
 // Close modal dialogs when user clicks/touches outside them (backdrop).
 function enableDialogBackdropClose(dialog) {
   if (!dialog) return;
@@ -2565,19 +2584,92 @@ function onCardActivate(column, index) {
           }
         }
 
-        return destSuffixCount + movedSameSuitPrefix;
+        return {
+          continuation: destSuffixCount + movedSameSuitPrefix,
+          destSuffixCount,
+          movedSameSuitPrefix
+        };
       };
+
+      // Debug: log all candidate moves with computed continuation and rankScore
+      try {
+        const clickedSrc = state.columns[source.sourceColumn];
+        const clickedCard = clickedSrc.up[source.startIndex];
+        console.debug(`[click-to-move] clicked run ${safeStringify({
+          sourceColumn: source.sourceColumn,
+          startIndex: source.startIndex,
+          movingHead: clickedCard && { suit: clickedCard.suit, rank: clickedCard.rank }
+        })}`);
+      } catch (e) { void e; }
 
       let bestMove = initialLegal[0];
       let bestContinuation = computeContinuation(bestMove);
+      try {
+        for (let i = 0; i < initialLegal.length; i += 1) {
+          const m = initialLegal[i];
+          const contObj = computeContinuation(m);
+          const dst = state.columns[m.targetColumn];
+          const dstTopCards = dst.up.slice(Math.max(0, dst.up.length - 6)).map(c => ({ suit: c.suit, rank: c.rank }));
+          const movingSuit = state.columns[m.sourceColumn].up[m.startIndex] && state.columns[m.sourceColumn].up[m.startIndex].suit;
+          const destSameSuitTotal = dst.up.filter(c => c.suit === movingSuit).length;
+          console.debug(`[click-to-move] candidate ${safeStringify({
+            sourceColumn: m.sourceColumn,
+            startIndex: m.startIndex,
+            targetColumn: m.targetColumn,
+            continuation: contObj.continuation,
+            destSuffixCount: contObj.destSuffixCount,
+            movedSameSuitPrefix: contObj.movedSameSuitPrefix,
+            rankScore: m.rankScore,
+            destSameSuitTotal,
+            dstTopCards
+          })}`);
+        }
+      } catch (e) { void e; }
       for (let i = 1; i < initialLegal.length; i += 1) {
         const m = initialLegal[i];
-        const cont = computeContinuation(m);
-        if (cont > bestContinuation) {
-          bestContinuation = cont;
+        const contObj = computeContinuation(m);
+        // Tie-break order:
+        // 1) larger total continuation
+        // 2) larger destination suffix count (prefer stacking onto longer same-suit on target)
+        // 3) larger moved same-suit prefix
+        // 4) higher engine rankScore
+        const bestContObj = computeContinuation(bestMove);
+        const bestRank = bestMove.rankScore || 0;
+        const thisRank = m.rankScore || 0;
+        const movingSuitThis = state.columns[m.sourceColumn].up[m.startIndex] && state.columns[m.sourceColumn].up[m.startIndex].suit;
+        const destSameSuitTotal = state.columns[m.targetColumn].up.filter(c => c.suit === movingSuitThis).length;
+        const bestMovingSuit = state.columns[bestMove.sourceColumn].up[bestMove.startIndex] && state.columns[bestMove.sourceColumn].up[bestMove.startIndex].suit;
+        const bestDestSameSuitTotal = state.columns[bestMove.targetColumn].up.filter(c => c.suit === bestMovingSuit).length;
+        // Compute top-rank of destination to prefer higher top cards (K over Q)
+        const dstTop = state.columns[m.targetColumn].up[state.columns[m.targetColumn].up.length - 1];
+        const bestDstTop = state.columns[bestMove.targetColumn].up[state.columns[bestMove.targetColumn].up.length - 1];
+        const dstTopRank = dstTop ? dstTop.rank : -1;
+        const bestDstTopRank = bestDstTop ? bestDstTop.rank : -1;
+
+        if (
+          contObj.continuation > bestContObj.continuation ||
+          (contObj.continuation === bestContObj.continuation && contObj.destSuffixCount > bestContObj.destSuffixCount) ||
+          (contObj.continuation === bestContObj.continuation && contObj.destSuffixCount === bestContObj.destSuffixCount && contObj.movedSameSuitPrefix > bestContObj.movedSameSuitPrefix) ||
+          (contObj.continuation === bestContObj.continuation && contObj.destSuffixCount === bestContObj.destSuffixCount && contObj.movedSameSuitPrefix === bestContObj.movedSameSuitPrefix && destSameSuitTotal > bestDestSameSuitTotal) ||
+          (contObj.continuation === bestContObj.continuation && contObj.destSuffixCount === bestContObj.destSuffixCount && contObj.movedSameSuitPrefix === bestContObj.movedSameSuitPrefix && destSameSuitTotal === bestDestSameSuitTotal && (thisRank > bestRank || (thisRank === bestRank && dstTopRank > bestDstTopRank)))
+        ) {
+          bestContinuation = contObj.continuation;
           bestMove = m;
         }
       }
+
+      try {
+        const chosenCont = computeContinuation(bestMove);
+        console.debug(`[click-to-move] chosen ${safeStringify({
+          sourceColumn: bestMove.sourceColumn,
+          startIndex: bestMove.startIndex,
+          targetColumn: bestMove.targetColumn,
+          continuation: chosenCont.continuation,
+          destSuffixCount: chosenCont.destSuffixCount,
+          movedSameSuitPrefix: chosenCont.movedSameSuitPrefix,
+          rankScore: bestMove.rankScore
+        })}`);
+      } catch (e) { void e; }
 
       applyMove(bestMove);
     } catch {
