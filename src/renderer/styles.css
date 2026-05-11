@@ -234,11 +234,8 @@
   animation: none !important;
 }
 
-/* Disable victory celebration */
-:root[data-victory-animation="off"] body.celebrate::before {
-  animation: none !important;
-  display: none;
-}
+/* Note: light/ambient victory visuals are kept even when card flyers
+   are suppressed by the UI. Card flyer suppression is handled in JS. */
 
 * {
   box-sizing: border-box;

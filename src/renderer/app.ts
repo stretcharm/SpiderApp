@@ -1052,6 +1052,13 @@ function animateCompletionToSlot(completionAnimation) {
 
   targetCardEl.classList.add("run-slot-incoming");
   slotEl.classList.add("receiving-complete");
+  // Temporarily hide run-slot back placeholders so the slot appears empty
+  // until the animation completes and the flyers have landed.
+  const runBackEls = Array.from(slotEl.querySelectorAll('.run-slot-back'));
+  runBackEls.forEach((b) => { b.style.visibility = 'hidden'; });
+  // Also hide the target run-slot preview itself to avoid a brief ace flash.
+  const prevTargetVisibility = targetCardEl.style.visibility;
+  targetCardEl.style.visibility = 'hidden';
 
   const toRect = targetCardEl.getBoundingClientRect();
   const timing = getCompletionTimingProfile();
@@ -1213,6 +1220,11 @@ function animateCompletionToSlot(completionAnimation) {
   window.setTimeout(() => {
     targetCardEl.classList.remove("run-slot-incoming");
     slotEl.classList.remove("receiving-complete");
+    // Restore run-slot back placeholders now that the completion animation
+    // has finished and the final card is in place.
+    runBackEls.forEach((b) => { b.style.visibility = ''; });
+    // Reveal the target run-slot card preview again.
+    try { targetCardEl.style.visibility = prevTargetVisibility || ''; } catch (e) { void e; }
   }, settleDelay);
 }
 
@@ -1823,8 +1835,17 @@ function playVictoryReturnAnimation() {
 function playPendingAnimations() {
   const plan = pendingAnimationPlan;
   pendingAnimationPlan = null;
-  if (!plan || isReducedMotionPreferred()) {
-    playVictoryReturnAnimation();
+  const rootDataset = (document && document.documentElement && document.documentElement.dataset) || {};
+  // If user disabled victory animations, skip creating any card flyers
+  // but keep the light/ambient "celebrate" visuals (handled by CSS).
+  if (!plan || isReducedMotionPreferred() || rootDataset.victoryAnimation === 'off') {
+    // Perform minimal cleanup that would normally happen after animations
+    try { unfreezeRunSlots(); } catch (e) { void e; }
+    try { document.body.classList.remove('history-transition'); } catch (e) { void e; }
+    try { optimizeCardSizing(); render(); } catch (e) { void e; }
+    // Clear any pending victory return so no card-based victory runs execute
+    pendingVictoryReturnAnimation = null;
+    victoryReturnAnimationRunning = false;
     return;
   }
 
@@ -1871,7 +1892,14 @@ function playPendingAnimations() {
   }
 
   if (pendingVictoryReturnAnimation) {
-    window.setTimeout(playVictoryReturnAnimation, completionTailMs + 280);
+    // Ensure the victory return animation only starts after all move and
+    // completion animations plus the history transition buffer have finished.
+    // Prefer the precise maxTail-based timing when available (it includes
+    // move + completion durations). Fall back to the completionTailMs when
+    // maxTail was zero.
+    const extraBuffer = 160; // additional breathing room before victory play
+    const victoryDelay = (maxTail > 0 ? (maxTail + 120) : completionTailMs) + extraBuffer;
+    window.setTimeout(playVictoryReturnAnimation, victoryDelay);
   }
 }
 
