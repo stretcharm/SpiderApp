@@ -321,7 +321,10 @@ function shouldUseDeferredArt(isFaceDown) {
   return Boolean(CARD_ASSET_SET && CARD_ASSET_SET !== 'builtin' && CARD_ASSET_SET !== 'htdebeer');
 }
 
-const MAX_HISTORY_DEPTH = 200;
+// Keep full undo history by default (practically unbounded).
+// Use a very large safe integer instead of Infinity to avoid surprises
+// with some older JSON/stringification/runtime helpers.
+const MAX_HISTORY_DEPTH = Number.MAX_SAFE_INTEGER;
 
 // Keyed card element cache â€” maps cardId -> HTMLElement so DOM nodes are reused
 // across renders instead of being destroyed and recreated every frame.
@@ -2517,7 +2520,66 @@ function onCardActivate(column, index) {
   const initialLegal = legalMovesForSource(source.sourceColumn, source.startIndex);
   if (!selection && initialLegal.length >= 1) {
     try {
-      applyMove(initialLegal[0]);
+      // Pick the legal move that would produce the longest same-suit
+      // continuation after the move. Break ties by the engine's rankScore
+      // ordering (moves are already ranked by getRankedMoves).
+      const computeContinuation = (move) => {
+        const src = state.columns[move.sourceColumn];
+        const dst = state.columns[move.targetColumn];
+        const movingHead = src.up[move.startIndex];
+
+        // Count same-suit prefix in moved run (starting at movingHead)
+        const movedRun = src.up.slice(move.startIndex);
+        let movedSameSuitPrefix = 1;
+        for (let i = 1; i < movedRun.length; i += 1) {
+          const prev = movedRun[i - 1];
+          const curr = movedRun[i];
+          if (curr.suit === prev.suit && curr.rank === prev.rank - 1 && curr.suit === movingHead.suit) {
+            movedSameSuitPrefix += 1;
+          } else {
+            break;
+          }
+        }
+
+        // Count contiguous same-suit suffix in destination.up (starting at top)
+        let destSuffixCount = 0;
+        for (let i = dst.up.length - 1, lastRank = null; i >= 0; i -= 1) {
+          const c = dst.up[i];
+          if (c.suit !== movingHead.suit) {
+            break;
+          }
+          if (destSuffixCount === 0) {
+            if (c.rank === movingHead.rank + 1) {
+              destSuffixCount = 1;
+              lastRank = c.rank;
+            } else {
+              break;
+            }
+          } else {
+            if (c.rank === lastRank - 1) {
+              destSuffixCount += 1;
+              lastRank = c.rank;
+            } else {
+              break;
+            }
+          }
+        }
+
+        return destSuffixCount + movedSameSuitPrefix;
+      };
+
+      let bestMove = initialLegal[0];
+      let bestContinuation = computeContinuation(bestMove);
+      for (let i = 1; i < initialLegal.length; i += 1) {
+        const m = initialLegal[i];
+        const cont = computeContinuation(m);
+        if (cont > bestContinuation) {
+          bestContinuation = cont;
+          bestMove = m;
+        }
+      }
+
+      applyMove(bestMove);
     } catch {
       setStatusDetail("Illegal move.");
     }

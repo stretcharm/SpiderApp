@@ -79,8 +79,9 @@ function createWindow(startFullScreen = false) {
     mainWindow.webContents.once('did-finish-load', () => {
       try { console.log('Renderer finished load, url=', mainWindow.webContents.getURL()); } catch (_e) { void _e; }
       try {
-        // Open DevTools automatically in development or when explicitly requested
-        const openDev = process.env.SPIDER_OPEN_DEVTOOLS === '1' || process.env.NODE_ENV !== 'production' || !app.isPackaged;
+        // Only open DevTools when explicitly requested via env var.
+        // This prevents the devtools from popping up automatically.
+        const openDev = process.env.SPIDER_OPEN_DEVTOOLS === '1';
         if (openDev) {
           try { mainWindow.webContents.openDevTools({ mode: 'detach' }); } catch (_e) { void _e; }
           console.log('DevTools opened automatically for debugging.');
@@ -89,6 +90,26 @@ function createWindow(startFullScreen = false) {
     });
 
     mainWindow.loadFile(indexPath);
+
+    // Allow toggling DevTools with Ctrl+Shift+I (user-requested shortcut),
+    // without opening them automatically on startup.
+    try {
+      mainWindow.webContents.on('before-input-event', (event, input) => {
+        try {
+          const key = (input.key || '').toLowerCase();
+          if (key === 'i' && input.control && input.shift) {
+            try {
+              if (mainWindow.webContents.isDevToolsOpened()) {
+                mainWindow.webContents.closeDevTools();
+              } else {
+                mainWindow.webContents.openDevTools({ mode: 'detach' });
+              }
+            } catch (_e) { void _e; }
+            event.preventDefault();
+          }
+        } catch (_e) { void _e; }
+      });
+    } catch (_e) { void _e; }
 
     // Forward renderer console messages to main process logs for easier debugging
     try {
