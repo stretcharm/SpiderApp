@@ -421,8 +421,41 @@ let precomputeRequestToken = 0;
 let currentWinnabilityAnalysis = null; // analysis for the activeSeed
 
 const COMPLETION_RUN_CARD_COUNT = 13;
-const COMPLETION_CARD_STAGGER_MS = 55;
+const COMPLETION_CARD_STAGGER_MS = 20;
 const COMPLETION_MOVE_DURATION_MS = 820;
+
+function getCompletionSpeedScale() {
+  const speed = userPreferences && userPreferences.animation
+    ? userPreferences.animation.speed
+    : 'normal';
+  if (speed === 'slow') return 2.6;
+  if (speed === 'fast') return 0.72;
+  if (speed === 'off') return 0.08;
+  return 1;
+}
+
+function getCompletionTimingProfile() {
+  const scale = getCompletionSpeedScale();
+  return {
+    revealPauseMs: Math.max(20, Math.round(260 * scale)),
+    descendStaggerMs: Math.max(6, Math.round(95 * scale)),
+    descendDurationMs: Math.max(20, Math.round(430 * scale)),
+    flipDownDurationMs: Math.max(16, Math.round(220 * scale)),
+    holdPileMs: Math.max(20, Math.round(220 * scale)),
+    toSlotStaggerMs: Math.max(6, Math.round(105 * scale)),
+    toSlotDurationMs: Math.max(24, Math.round(520 * scale)),
+    flipUpDurationMs: Math.max(16, Math.round(220 * scale)),
+    settleLandMs: Math.max(30, Math.round(160 * scale))
+  };
+}
+
+function estimateCompletionAnimationTotalMs(delayMs = 0) {
+  const t = getCompletionTimingProfile();
+  const cards = COMPLETION_RUN_CARD_COUNT;
+  const descendTail = t.revealPauseMs + ((cards - 1) * t.descendStaggerMs) + t.descendDurationMs + t.flipDownDurationMs;
+  const returnTail = t.holdPileMs + ((cards - 1) * t.toSlotStaggerMs) + t.toSlotDurationMs + t.flipUpDurationMs;
+  return delayMs + descendTail + returnTail;
+}
 
 // Dev animation cycling list and index for the test button
 const DEV_ANIMATIONS = ['return','waterfall','fanout','royalMarch','reverseBuild','waterwheel','shuffle'];
@@ -792,10 +825,6 @@ function getCompletionSourceRect(move, prevState, card, fallbackRect) {
   // If we captured a precise DOM rect for the card before the state change,
   // prefer it â€” it's the most accurate source to animate from and prevents
   // visual "jumps" when we later compute column-based positions.
-  if (fallbackRect) {
-    return fallbackRect;
-  }
-
   const destinationColumn = prevState.columns[move.targetColumn];
   const sourceColumn = prevState.columns[move.sourceColumn];
   if (!destinationColumn || !sourceColumn) {
@@ -822,7 +851,12 @@ function getCompletionSourceRect(move, prevState, card, fallbackRect) {
 
   const columnRect = targetColumnEl.getBoundingClientRect();
   const offsets = getVisibleCardOffsets();
-  const top = columnRect.top + (destinationColumn.down.length * offsets.down) + (nextUpIndex * offsets.up);
+  // nextUpIndex is the Ace's position in the column's up stack; the King is
+  // 12 positions above it (the run is K..A, 13 cards).  Use the King's
+  // screen position as the flyer origin so cards appear to fly from the top
+  // of the completed run, not the bottom.
+  const kingUpIndex = Math.max(0, nextUpIndex - 12);
+  const top = columnRect.top + (destinationColumn.down.length * offsets.down) + (kingUpIndex * offsets.up);
   const baseRect = fallbackRect || {
     width: columnRect.width,
     height: columnRect.width * (250 / 180)
@@ -880,6 +914,22 @@ function buildAnimationPlan(move, prevState, nextState, beforeCardRects) {
     }
   }
 
+  // Calculate the end time of move animations so completion flyers don't
+  // start until the cards have fully settled in their target positions.
+  // Exclude cards that will end up in the run slot (their move animation is
+  // skipped by playPendingAnimations because they're not in boardEl).
+  const completedRunCardIds = new Set(
+    findAddedCompletedRuns(prevState, nextState).map(({ card }) => card.id)
+  );
+  const moveTailMs = moveAnimations
+    .filter((item) => !completedRunCardIds.has(item.cardId))
+    .reduce((maxMs, item) => {
+      const endMs = (item.delayMs || 0) + (item.durationMs || 0);
+      return Math.max(maxMs, endMs);
+    }, 0);
+  // Small buffer after move settles before flyers begin.
+  const completionBaseDelayMs = moveTailMs > 0 ? moveTailMs + 60 : 60;
+
   const addedCompletedRuns = findAddedCompletedRuns(prevState, nextState);
   addedCompletedRuns.forEach(({ card, slotIndex }, index) => {
     const fromRect = getCompletionSourceRect(
@@ -893,7 +943,7 @@ function buildAnimationPlan(move, prevState, nextState, beforeCardRects) {
         card,
         slotIndex,
         fromRect,
-        delayMs: 240 + index * 160,
+        delayMs: completionBaseDelayMs + index * 160,
         durationMs: COMPLETION_MOVE_DURATION_MS
       });
     }
@@ -993,7 +1043,7 @@ function animateElementFromRect(element, fromRect, options = {}) {
 }
 
 function animateCompletionToSlot(completionAnimation) {
-  const { card, slotIndex, fromRect, delayMs, durationMs } = completionAnimation;
+  const { card, slotIndex, fromRect, delayMs } = completionAnimation;
   const slotEl = completeRunSlotsEl.querySelector(`.run-slot[data-slot-index="${slotIndex}"]`);
   const targetCardEl = slotEl?.querySelector(`.run-slot-card[data-card-id="${card.id}"]`);
   if (!slotEl || !targetCardEl || !fromRect) {
@@ -1004,70 +1054,166 @@ function animateCompletionToSlot(completionAnimation) {
   slotEl.classList.add("receiving-complete");
 
   const toRect = targetCardEl.getBoundingClientRect();
+  const timing = getCompletionTimingProfile();
+  // Card overlap values come from current board sizing so the sequence adapts
+  // to stack density and table scaling.
+  const offsets = getVisibleCardOffsets();
+  const sx = fromRect.width > 0 ? toRect.width / fromRect.width : 1;
+  const sy = fromRect.height > 0 ? toRect.height / fromRect.height : 1;
+  const aceTop = fromRect.top + ((COMPLETION_RUN_CARD_COUNT - 1) * offsets.up);
+  const pileBaseTop = aceTop + offsets.down;
+
+  function renderFlyerFace(flyer, animCard, isFaceDown) {
+    flyer.dataset.face = isFaceDown ? "down" : "up";
+    if (shouldUseDeferredArt(isFaceDown)) {
+      flyer.classList.add("pending-art");
+    } else {
+      flyer.classList.remove("pending-art");
+      flyer.innerHTML = cardSvgMarkup(animCard, isFaceDown);
+    }
+    applyCardArt(flyer, animCard, isFaceDown);
+  }
+
+  function scheduleFaceFlip(flyer, animCard, isFaceDown, startMs, flipDurationMs) {
+    const halfMs = Math.max(8, Math.floor(flipDurationMs / 2));
+    window.setTimeout(() => {
+      const artEl = flyer.querySelector('.card-art');
+      if (!artEl) {
+        renderFlyerFace(flyer, animCard, isFaceDown);
+        return;
+      }
+      artEl.style.transition = `transform ${halfMs}ms ease`;
+      artEl.style.transformOrigin = 'center center';
+      artEl.style.transform = 'scaleX(0.06)';
+      window.setTimeout(() => {
+        renderFlyerFace(flyer, animCard, isFaceDown);
+        const updatedArtEl = flyer.querySelector('.card-art');
+        if (!updatedArtEl) return;
+        updatedArtEl.style.transformOrigin = 'center center';
+        updatedArtEl.style.transform = 'scaleX(0.06)';
+        updatedArtEl.style.transition = `transform ${halfMs}ms ease`;
+        window.requestAnimationFrame(() => {
+          updatedArtEl.style.transform = 'scaleX(1)';
+        });
+        window.setTimeout(() => {
+          updatedArtEl.style.transition = '';
+          updatedArtEl.style.transform = '';
+          updatedArtEl.style.transformOrigin = '';
+        }, halfMs + 20);
+      }, halfMs);
+    }, startMs);
+  }
+
   for (let i = 0; i < COMPLETION_RUN_CARD_COUNT; i += 1) {
+    // i=0 = King (rank 13, top of column), i=12 = Ace (rank 1, bottom of run)
     const rank = COMPLETION_RUN_CARD_COUNT - i;
     const animCard = {
       ...card,
       rank,
       id: `${card.id}-complete-anim-${rank}`
     };
-    const isFaceDown = rank !== 1;
 
     const flyer = document.createElement("div");
     flyer.className = "card completion-flyer completion-flyer-run";
-    flyer.dataset.face = isFaceDown ? "down" : "up";
-    flyer.dataset.rank = String(animCard.rank);
+    flyer.dataset.rank = String(rank);
     flyer.dataset.suit = animCard.suit;
-    if (shouldUseDeferredArt(isFaceDown)) {
-      flyer.classList.add("pending-art");
-    } else {
-      flyer.innerHTML = cardSvgMarkup(animCard, isFaceDown);
-    }
-    applyCardArt(flyer, animCard, isFaceDown);
+    // Stage 1 starts with a full face-up K-A run visible on the destination column.
+    renderFlyerFace(flyer, animCard, false);
 
-    const fromOffsetX = (i % 3) * 2;
-    const fromOffsetY = -i * 2;
-    const toOffsetX = Math.min(i, 8) * 0.9;
-    const toOffsetY = Math.min(i, 8) * 1.6;
+    // Stage 1: each card is shown at its natural stack position.
+    const cardLeft = fromRect.left;
+    const cardTop = fromRect.top + i * offsets.up;
+    // Stage 2: collapse into a single face-down pile below the ace location.
+    const pileTop = pileBaseTop;
 
     flyer.style.position = "fixed";
-    flyer.style.left = `${fromRect.left + fromOffsetX}px`;
-    flyer.style.top = `${fromRect.top + fromOffsetY}px`;
+    flyer.style.left = `${cardLeft}px`;
+    flyer.style.top = `${cardTop}px`;
     flyer.style.width = `${fromRect.width}px`;
     flyer.style.height = `${fromRect.height}px`;
     flyer.style.zIndex = String(1200 + i);
     flyer.style.pointerEvents = "none";
     flyer.style.margin = "0";
     flyer.style.transformOrigin = "top left";
-    flyer.style.willChange = "transform, opacity";
+    flyer.style.willChange = "transform";
+    flyer.style.transform = "translate(0, 0) scale(1, 1)";
 
-    const dx = toRect.left - (fromRect.left + fromOffsetX) + toOffsetX;
-    const dy = toRect.top - (fromRect.top + fromOffsetY) + toOffsetY;
-    const sx = fromRect.width > 0 ? toRect.width / fromRect.width : 1;
-    const sy = fromRect.height > 0 ? toRect.height / fromRect.height : 1;
-    const cardDelayMs = delayMs + (i * COMPLETION_CARD_STAGGER_MS);
-    const targetOpacity = rank === 1 ? 0.24 : 0.34;
+    const toPileDx = 0;
+    const toPileDy = pileTop - cardTop;
+    // toRect can move during the multi-stage animation (layout changes,
+    // run-slot preview updates). Compute final slot rect right when the
+    // flyer begins the flight to the slot so the flyer arrives exactly
+    // where the slot is at that moment.
+    let toSlotDx = 0;
+    let toSlotDy = 0;
+    let finalScaleX = sx;
+    let finalScaleY = sy;
+
+    const descendStartMs = delayMs + timing.revealPauseMs + (i * timing.descendStaggerMs);
+    const pileReadyMs = descendStartMs + timing.descendDurationMs;
+    const toSlotStartMs = delayMs
+      + timing.revealPauseMs
+      + ((COMPLETION_RUN_CARD_COUNT - 1) * timing.descendStaggerMs)
+      + timing.descendDurationMs
+      + timing.flipDownDurationMs
+      + timing.holdPileMs
+      + (i * timing.toSlotStaggerMs);
+    const endMs = toSlotStartMs + timing.toSlotDurationMs + timing.flipUpDurationMs + 60;
 
     document.body.appendChild(flyer);
 
-    window.requestAnimationFrame(() => {
-      flyer.style.transition = `transform ${durationMs}ms cubic-bezier(0.14, 0.92, 0.18, 1) ${cardDelayMs}ms, opacity ${durationMs}ms ease ${cardDelayMs}ms`;
-      flyer.style.transform = `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`;
-      flyer.style.opacity = String(targetOpacity);
-    });
+    window.setTimeout(() => {
+      window.requestAnimationFrame(() => {
+        flyer.style.transition = `transform ${timing.descendDurationMs}ms cubic-bezier(0.14, 0.92, 0.18, 1)`;
+        flyer.style.transform = `translate(${toPileDx}px, ${toPileDy}px) scale(1, 1)`;
+      });
+    }, descendStartMs);
+
+    // Flip down one card at a time while cards settle into the pile.
+    scheduleFaceFlip(
+      flyer,
+      animCard,
+      true,
+      pileReadyMs,
+      timing.flipDownDurationMs
+    );
+
+    // Stage 3: fly pile cards to the run slot and flip them back face-up.
+    window.setTimeout(() => {
+      // Re-measure slot geometry just-in-time so small layout shifts won't
+      // make the flyer land slightly offset and then correct.
+      try {
+        const finalRect = slotEl.getBoundingClientRect();
+        finalScaleX = finalRect.width > 0 ? finalRect.width / fromRect.width : 1;
+        finalScaleY = finalRect.height > 0 ? finalRect.height / fromRect.height : 1;
+        toSlotDx = finalRect.left - cardLeft;
+        toSlotDy = finalRect.top - cardTop;
+      } catch (e) { void e; }
+
+      window.requestAnimationFrame(() => {
+        flyer.style.transition = `transform ${timing.toSlotDurationMs}ms cubic-bezier(0.16, 0.9, 0.24, 1)`;
+        flyer.style.transform = `translate(${toSlotDx}px, ${toSlotDy}px) scale(${finalScaleX}, ${finalScaleY})`;
+      });
+    }, toSlotStartMs);
+
+    scheduleFaceFlip(
+      flyer,
+      animCard,
+      false,
+      toSlotStartMs + Math.floor(timing.toSlotDurationMs * 0.55),
+      timing.flipUpDurationMs
+    );
 
     window.setTimeout(() => {
       flyer.remove();
-    }, durationMs + cardDelayMs + 60);
+    }, endMs);
   }
 
-  const settleDelay = delayMs + ((COMPLETION_RUN_CARD_COUNT - 1) * COMPLETION_CARD_STAGGER_MS);
+  const settleDelay = estimateCompletionAnimationTotalMs(delayMs);
   window.setTimeout(() => {
     targetCardEl.classList.remove("run-slot-incoming");
     slotEl.classList.remove("receiving-complete");
-    slotEl.classList.add("run-slot-landed");
-    window.setTimeout(() => slotEl.classList.remove("run-slot-landed"), 700);
-  }, durationMs + settleDelay + 80);
+  }, settleDelay);
 }
 
 function pickVictoryAnimationChoice() {
@@ -1699,7 +1845,7 @@ function playPendingAnimations() {
   });
 
   const completionTailMs = plan.completionAnimations.reduce((maxMs, item) => {
-    const endMs = item.delayMs + item.durationMs + ((COMPLETION_RUN_CARD_COUNT - 1) * COMPLETION_CARD_STAGGER_MS);
+    const endMs = estimateCompletionAnimationTotalMs(item.delayMs || 0);
     return Math.max(maxMs, endMs);
   }, 0);
 

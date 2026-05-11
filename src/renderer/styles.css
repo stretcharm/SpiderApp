@@ -963,8 +963,8 @@ select option:disabled {
 }
 
 .run-slot-card.run-slot-incoming {
-  opacity: 0.18;
-  transform: scale(0.93);
+  opacity: 0;
+  transform: scale(1);
 }
 
 @keyframes runSlotLand {
