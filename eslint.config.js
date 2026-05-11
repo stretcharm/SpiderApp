@@ -3,6 +3,9 @@ const js = require("@eslint/js");
 module.exports = [
   js.configs.recommended,
   {
+    ignores: ["dist/**", "tmpdist/**", "tmp/**"]
+  },
+  {
     files: ["**/*.js"],
     languageOptions: {
       ecmaVersion: 2022,
@@ -42,6 +45,14 @@ module.exports = [
         expect: "readonly",
         setTimeout: "readonly"
       }
+    }
+  }
+  ,
+  {
+    files: ["rollup.config.js", "rollup.config.*.js"],
+    languageOptions: {
+      ecmaVersion: 2022,
+      sourceType: "module"
     }
   }
 ];
