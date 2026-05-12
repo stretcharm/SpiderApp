@@ -409,8 +409,12 @@ let maxFaceUpCards = 16; // user-configurable target for face-up cards to fit (0
 let winnableGuaranteeMode = false; // only deal games estimated to be winnable
 let pendingAnimationPlan = null;
 let pendingVictoryReturnAnimation = null;
+let pendingVictoryInfo = null;
 let victoryReturnAnimationRunning = false;
+let activeCompletionAnimations = 0;
 let historyTransitionTimeout = null;
+let victoryReturnTimeoutId = null;
+let victoryAnimationRequested = false;
 let progressionRevision = 0;
 let statsDialogRenderKey = "";
 let statsDialogRenderFrame = 0;
@@ -1111,6 +1115,10 @@ function animateCompletionToSlot(completionAnimation) {
     }, startMs);
   }
 
+  // Mark that a completion animation is active so victory playback can be
+  // gated until all such animations finish.
+  activeCompletionAnimations += 1;
+
   for (let i = 0; i < COMPLETION_RUN_CARD_COUNT; i += 1) {
     // i=0 = King (rank 13, top of column), i=12 = Ace (rank 1, bottom of run)
     const rank = COMPLETION_RUN_CARD_COUNT - i;
@@ -1225,6 +1233,28 @@ function animateCompletionToSlot(completionAnimation) {
     runBackEls.forEach((b) => { b.style.visibility = ''; });
     // Reveal the target run-slot card preview again.
     try { targetCardEl.style.visibility = prevTargetVisibility || ''; } catch (e) { void e; }
+
+    // This completion animation has finished. If there are no other active
+    // completion animations, it's safe to play any deferred victory animation.
+    try {
+      activeCompletionAnimations = Math.max(0, activeCompletionAnimations - 1);
+      if (activeCompletionAnimations === 0) {
+        // If a deferred victory was requested earlier, ensure we convert the
+        // info payload into the actual pending animation and then play it.
+        if (!pendingVictoryReturnAnimation && pendingVictoryInfo) {
+          pendingVictoryReturnAnimation = pendingVictoryInfo;
+          pendingVictoryInfo = null;
+        }
+        // Cancel any scheduled fallback so we don't double-trigger.
+        if (victoryReturnTimeoutId) {
+          window.clearTimeout(victoryReturnTimeoutId);
+          victoryReturnTimeoutId = null;
+        }
+        if (pendingVictoryReturnAnimation && !victoryAnimationRequested) {
+          try { playVictoryReturnAnimation(); } catch (e) { void e; }
+        }
+      }
+    } catch (e) { void e; }
   }, settleDelay);
 }
 
@@ -1297,7 +1327,9 @@ function playReturnAnimation(completedRunCards, options = {}) {
       const cardDelayMs = slotIndex * 110 + i * 35;
       const durationMs = 1100;
 
+      try { console.debug('[debug] playReturnAnimation creating flyer', animCard.id, 'slot', slotIndex); } catch (e) { void e; }
       document.body.appendChild(flyer);
+      try { console.debug('[debug] playReturnAnimation appended flyer', animCard.id); } catch (e) { void e; }
       void flyer.offsetHeight; // force reflow so initial position is committed before transition starts
 
       window.requestAnimationFrame(() => {
@@ -1370,7 +1402,9 @@ function animateWaterfall(completedRunCards, options = {}) {
       flyer.style.transformOrigin = 'top left';
       flyer.style.willChange = 'transform, opacity';
 
+      try { console.debug('[debug] animateWaterfall creating flyer', animCard.id, 'slot', slotIndex); } catch (e) { void e; }
       document.body.appendChild(flyer);
+      try { console.debug('[debug] animateWaterfall appended flyer', animCard.id); } catch (e) { void e; }
       void flyer.offsetHeight; // force reflow so initial position is committed before transition starts
 
       const delay1 = slotIndex * 60 + i * 15;
@@ -1782,20 +1816,37 @@ function generateDevCompletedRunCards(count = 8) {
 }
 
 function playVictoryReturnAnimation() {
+  try { console.debug('[debug] playVictoryReturnAnimation invoked', { pending: !!pendingVictoryReturnAnimation, running: victoryReturnAnimationRunning, reduced: isReducedMotionPreferred() }); } catch (e) { void e; }
+  // If completion animations are still active, defer playback until they finish.
+  if (activeCompletionAnimations > 0) {
+    try { console.debug && console.debug('[debug] playVictoryReturnAnimation blocked; activeCompletionAnimations=', activeCompletionAnimations); } catch (e) { void e; }
+    return;
+  }
   if (!pendingVictoryReturnAnimation || victoryReturnAnimationRunning || isReducedMotionPreferred()) {
-    pendingVictoryReturnAnimation = null;
     return;
   }
 
   const completedRunCards = pendingVictoryReturnAnimation.completedRunCards || [];
+  try { console.debug('[debug] pendingVictoryReturnAnimation.completedRunCards.length', (completedRunCards && completedRunCards.length) || 0, completedRunCards && completedRunCards.slice ? completedRunCards.slice(0,4) : completedRunCards); } catch (e) { void e; }
   const choice = (pendingVictoryReturnAnimation && pendingVictoryReturnAnimation.animationKey)
     ? pendingVictoryReturnAnimation.animationKey
     : pickVictoryAnimationChoice();
   const opts = (pendingVictoryReturnAnimation && pendingVictoryReturnAnimation.options)
     ? pendingVictoryReturnAnimation.options
     : { runCardCount: COMPLETION_RUN_CARD_COUNT };
-  pendingVictoryReturnAnimation = null;
   if (completedRunCards.length === 0) return;
+  // Consume the pending animation request now that we have confirmed there
+  // are cards to animate. Leaving the pending object intact on early
+  // returns previously caused the request to be discarded by other
+  // callers that invoked this function before the animation ran.
+  // Clear any scheduled fallback timeout (we are starting playback now)
+  if (victoryReturnTimeoutId) {
+    window.clearTimeout(victoryReturnTimeoutId);
+    victoryReturnTimeoutId = null;
+  }
+  pendingVictoryReturnAnimation = null;
+  pendingVictoryInfo = null;
+  victoryAnimationRequested = true;
   // Update status to show which animation will run (preserve existing text)
   try {
     const display = getVictoryAnimationDisplayName(choice);
@@ -1836,16 +1887,49 @@ function playPendingAnimations() {
   const plan = pendingAnimationPlan;
   pendingAnimationPlan = null;
   const rootDataset = (document && document.documentElement && document.documentElement.dataset) || {};
-  // If user disabled victory animations, skip creating any card flyers
-  // but keep the light/ambient "celebrate" visuals (handled by CSS).
-  if (!plan || isReducedMotionPreferred() || rootDataset.victoryAnimation === 'off') {
-    // Perform minimal cleanup that would normally happen after animations
+  // If user explicitly disabled victory animations, skip all card flyers
+  // (move/completion animations and victory flyers), but keep the
+  // ambient "celebrate" lights (handled by CSS).
+  if (rootDataset.victoryAnimation === 'off') {
     try { unfreezeRunSlots(); } catch (e) { void e; }
     try { document.body.classList.remove('history-transition'); } catch (e) { void e; }
     try { optimizeCardSizing(); render(); } catch (e) { void e; }
-    // Clear any pending victory return so no card-based victory runs execute
     pendingVictoryReturnAnimation = null;
+    pendingVictoryInfo = null;
     victoryReturnAnimationRunning = false;
+    victoryAnimationRequested = false;
+    activeCompletionAnimations = 0;
+    return;
+  }
+
+  // If there's no plan or user prefers reduced motion, run the victory
+  // return animation immediately (the original behavior).
+  if (!plan || isReducedMotionPreferred()) {
+    // If we have a pending victory animation but no move/completion plan
+    // (common when the final run stack wasn't animatable), delay the
+    // victory playback slightly so the final DOM updates (run-slot
+    // placement) can finish. Use a single scheduled timeout to avoid
+    // repeated scheduling on every RAF.
+    if ((pendingVictoryReturnAnimation || pendingVictoryInfo) && !isReducedMotionPreferred()) {
+      if (!victoryReturnTimeoutId) {
+        victoryReturnTimeoutId = window.setTimeout(() => {
+          victoryReturnTimeoutId = null;
+          // If we have deferred info, create the actual pending animation now
+          if (!pendingVictoryReturnAnimation && pendingVictoryInfo) {
+            pendingVictoryReturnAnimation = pendingVictoryInfo;
+            pendingVictoryInfo = null;
+          }
+          playVictoryReturnAnimation();
+        }, 160);
+      }
+    } else {
+      // If we had deferred info, convert it now so playback uses the data
+      if (!pendingVictoryReturnAnimation && pendingVictoryInfo) {
+        pendingVictoryReturnAnimation = pendingVictoryInfo;
+        pendingVictoryInfo = null;
+      }
+      playVictoryReturnAnimation();
+    }
     return;
   }
 
@@ -1889,6 +1973,13 @@ function playPendingAnimations() {
       historyTransitionTimeout = null;
       try { optimizeCardSizing(); render(); } catch (e) { void e; }
     }, maxTail + buffer);
+  }
+
+  // If a victory was requested earlier but deferred into `pendingVictoryInfo`,
+  // convert it now so the scheduled playback uses the captured info.
+  if (!pendingVictoryReturnAnimation && pendingVictoryInfo) {
+    pendingVictoryReturnAnimation = pendingVictoryInfo;
+    pendingVictoryInfo = null;
   }
 
   if (pendingVictoryReturnAnimation) {
@@ -2212,7 +2303,10 @@ async function startNewGame(seed) {
   // Clear any previous victory flyers so a fresh board is shown for the new game.
   removeAllVictoryFlyers();
   pendingVictoryReturnAnimation = null;
+  pendingVictoryInfo = null;
   victoryReturnAnimationRunning = false;
+  victoryAnimationRequested = false;
+  activeCompletionAnimations = 0;
   // Reset run slot visibility in case it was hidden by victory animation
   if (completeRunSlotsEl) {
     completeRunSlotsEl.style.visibility = '';
@@ -2345,6 +2439,7 @@ function applyMove(move) {
   pendingAnimationPlan = buildAnimationPlan(move, previousState, state, beforeCardRects);
   clearTransientUiState();
   setStatusDetail("");
+  try { console.debug('[debug] applyMove pre-handleCompletion', { previousStatus, prevCompletedRuns: previousState.completedRuns, newCompletedRuns: state.completedRuns, completedRunCardsLen: (state.completedRunCards||[]).length }); } catch (e) { void e; }
   handleCompletion(previousStatus);
   queueSave();
   render();
@@ -2380,7 +2475,10 @@ function undoMove() {
   completionRecorded = state.status !== "in_progress";
   pendingAnimationPlan = plan || null;
   pendingVictoryReturnAnimation = null;
+  pendingVictoryInfo = null;
   victoryReturnAnimationRunning = false;
+  victoryAnimationRequested = false;
+  
   // If there's an animation plan, mark the UI as in a history transition
   // so sizing/layout recalculation is suppressed until animations finish.
   if (plan) {
@@ -2415,7 +2513,9 @@ function redoMove() {
   completionRecorded = state.status !== "in_progress";
   pendingAnimationPlan = plan || null;
   pendingVictoryReturnAnimation = null;
+  pendingVictoryInfo = null;
   victoryReturnAnimationRunning = false;
+  victoryAnimationRequested = false;
   if (plan) {
     try { document.body.classList.add('history-transition'); } catch (e) { void e; }
     if (historyTransitionTimeout) {
@@ -2478,10 +2578,13 @@ function persistProgression() {
 }
 
 function handleCompletion(previousStatus) {
+  try { console.debug('[debug] handleCompletion entry', { previousStatus, currentStatus: state && state.status, completionRecorded, activeSeed }); } catch (e) { void e; }
   if (previousStatus !== "in_progress") {
+    try { console.debug('[debug] handleCompletion early exit: previousStatus !== in_progress', { previousStatus }); } catch (e) { void e; }
     return;
   }
   if (state.status === "in_progress" || completionRecorded) {
+    try { console.debug('[debug] handleCompletion early exit: state in_progress or completionRecorded', { stateStatus: state && state.status, completionRecorded }); } catch (e) { void e; }
     return;
   }
 
@@ -2522,12 +2625,14 @@ function handleCompletion(previousStatus) {
     // Capture the user's chosen animation at the moment of completion so
     // later playback is deterministic even if preferences change.
     // Also request the full run card count so the animation shows Kâ†’A.
-    pendingVictoryReturnAnimation = {
+    pendingVictoryInfo = {
       completedRunCards: (state.completedRunCards || []).slice(0, 8),
       options: { runCardCount: COMPLETION_RUN_CARD_COUNT },
       animationKey: pickVictoryAnimationChoice()
     };
+    try { console.debug('[debug] handleCompletion set pendingVictoryInfo', { len: (state.completedRunCards||[]).length, sample: (state.completedRunCards||[]).slice(0,4) }); } catch (e) { void e; }
     setStatusDetail("Game won. Your result has been added to the statistics.");
+    victoryAnimationRequested = true;
   } else if (state.status === "lost") {
     setStatusDetail("No more legal moves. This result has been added to the statistics.");
   }
@@ -2596,6 +2701,20 @@ function queueSave() {
     window.spiderApi.saveGame(buildSnapshot());
   }, 150);
 }
+
+// Expose lightweight debug getters to the DevTools global so we can
+// inspect module-scoped runtime values without changing app flow.
+// This is intentionally minimal and safe for temporary debugging.
+try {
+  if (typeof window !== 'undefined') {
+    window.__spiderDebug = window.__spiderDebug || {};
+    window.__spiderDebug.getState = () => state;
+    window.__spiderDebug.getPendingVictoryReturnAnimation = () => pendingVictoryReturnAnimation;
+    window.__spiderDebug.getPendingAnimationPlan = () => pendingAnimationPlan;
+    window.__spiderDebug.isVictoryReturnAnimationRunning = () => victoryReturnAnimationRunning;
+    window.__spiderDebug.forceDevVictory = () => devTestVictoryButtonEl && devTestVictoryButtonEl.click && devTestVictoryButtonEl.click();
+  }
+} catch (e) { /* ignore errors in debug shim */ }
 
 async function restoreFromPersistence() {
   if (!window.spiderApi) {
@@ -3551,6 +3670,27 @@ function render() {
   renderTopLane();
 
   document.body.classList.toggle("celebrate", state.status === "won");
+  try {
+    if (state.status === 'won') console.debug('[debug] render: celebrate class applied');
+  } catch (e) { void e; }
+
+  // Fallback: if the game is won but no pending victory animation was
+  // recorded (possible race where handleCompletion ran earlier and didn't
+  // set the pending object), prepare a pendingVictoryReturnAnimation so
+  // the celebration flyers will run during the next animation frame.
+  try {
+    if (state.status === 'won' && !pendingVictoryReturnAnimation && !victoryReturnAnimationRunning && !isReducedMotionPreferred()) {
+        if (!victoryAnimationRequested) {
+          pendingVictoryInfo = {
+            completedRunCards: (state.completedRunCards || []).slice(0, 8),
+            options: { runCardCount: COMPLETION_RUN_CARD_COUNT },
+            animationKey: pickVictoryAnimationChoice()
+          };
+          victoryAnimationRequested = true;
+          console.debug && console.debug('[debug] render set pendingVictoryInfo fallback', { len: (state.completedRunCards||[]).length });
+        }
+    }
+  } catch (e) { void e; }
 
   ensureBoardColumns(state.columns.length);
 

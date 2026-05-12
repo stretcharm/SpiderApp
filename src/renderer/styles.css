@@ -214,6 +214,13 @@
 :root[data-animation-speed="fast"]   { --animation-scale: 0.55; }
 :root[data-animation-speed="off"]    { --animation-scale: 0; }
 
+/* Ensure the victory light pulse remains visible/animated even when
+   the user has globally disabled other animations via the speed setting.
+   This keeps the ambient celebration (lights) while still allowing code
+   to suppress card flyers when desired. */
+:root[data-animation-speed="off"] body.celebrate::before {
+  animation: victoryPulse var(--victory-animation-duration, 1.6s) ease-in-out infinite alternate;
+}
 /* Focus colour */
 :root[data-focus-color="green"] { --focus-color: #7df39a; }
 :root[data-focus-color="cyan"]  { --focus-color: #7de3ff; }
@@ -1049,6 +1056,22 @@ body.celebrate::before {
 .victory-return-flyer {
   animation: none !important;
   filter: drop-shadow(0 14px 26px rgba(0, 0, 0, 0.45));
+}
+
+/* When the user has enabled victory animations, allow the flyer classes
+   to animate. Some flyers are disabled by default (for static snapshots),
+   so explicitly re-enable them when victory animations are on. */
+:root[data-victory-animation="on"] .completion-flyer,
+:root[data-victory-animation="on"] .completion-flyer-run,
+:root[data-victory-animation="on"] .victory-return-flyer,
+:root[data-victory-animation="on"] .victory-waterfall-flyer,
+:root[data-victory-animation="on"] .victory-fan-flyer,
+:root[data-victory-animation="on"] .victory-royal-flyer,
+:root[data-victory-animation="on"] .victory-reverse-flyer,
+:root[data-victory-animation="on"] .victory-wheel-flyer,
+:root[data-victory-animation="on"] .victory-shuffle-flyer {
+  animation: unset !important;
+  opacity: 1 !important;
 }
 
 .card.pending-art {
