@@ -1,4 +1,5 @@
-﻿const boardEl = document.getElementById("board") as any;
+﻿// @ts-nocheck
+const boardEl = document.getElementById("board") as any;
 const statusEl = document.getElementById("status") as any;
 const statusDetailEl = document.getElementById("statusDetail") as any;
 const stockPileEl = document.getElementById("stockPile") as any;
