@@ -6,13 +6,18 @@ export type Cycle = {
   totalOptions?: number;
 };
 
-export function classifyPointerAction({ startX, startY, endX, endY, threshold = 8 }: { startX: number; startY: number; endX: number; endY: number; threshold?: number }): 'drag' | 'click' {
+export type PointerAction = 'drag' | 'click';
+export type KeyboardAction = 'undo' | 'redo' | 'new_game' | 'restart_seed' | 'deal_stock' | 'hint';
+export type CycledMoveResult = { move: any | null; cycle: Cycle | null };
+export type CycledHintResult = { move: any | null; cycle: Cycle | null };
+
+export function classifyPointerAction({ startX, startY, endX, endY, threshold = 8 }: { startX: number; startY: number; endX: number; endY: number; threshold?: number }): PointerAction {
   const dx = Math.abs(endX - startX);
   const dy = Math.abs(endY - startY);
   return dx > threshold || dy > threshold ? 'drag' : 'click';
 }
 
-export function resolveCycledMove({ rankedMoves, sourceColumn, startIndex, boardHash, priorCycle }: { rankedMoves: any[]; sourceColumn: number; startIndex: number; boardHash: string; priorCycle?: Cycle | null }) {
+export function resolveCycledMove({ rankedMoves, sourceColumn, startIndex, boardHash, priorCycle }: { rankedMoves: any[]; sourceColumn: number; startIndex: number; boardHash: string; priorCycle?: Cycle | null }): CycledMoveResult {
   const moves = rankedMoves.filter((move) => move.sourceColumn === sourceColumn && move.startIndex === startIndex);
 
   if (moves.length === 0) {
@@ -40,7 +45,7 @@ export function resolveCycledMove({ rankedMoves, sourceColumn, startIndex, board
   };
 }
 
-export function resolveCycledHint({ rankedMoves, boardHash, priorCycle }: { rankedMoves: any[]; boardHash: string; priorCycle?: Cycle | null }) {
+export function resolveCycledHint({ rankedMoves, boardHash, priorCycle }: { rankedMoves: any[]; boardHash: string; priorCycle?: Cycle | null }): CycledHintResult {
   if (!rankedMoves || rankedMoves.length === 0) {
     return { move: null, cycle: null };
   }
@@ -60,7 +65,7 @@ export function resolveCycledHint({ rankedMoves, boardHash, priorCycle }: { rank
   };
 }
 
-export function keyboardActionFromEvent({ key, ctrlKey, metaKey, shiftKey }: { key: any; ctrlKey?: boolean; metaKey?: boolean; shiftKey?: boolean }): string | null {
+export function keyboardActionFromEvent({ key, ctrlKey, metaKey, shiftKey }: { key: any; ctrlKey?: boolean; metaKey?: boolean; shiftKey?: boolean }): KeyboardAction | null {
   const normalized = String(key || '').toLowerCase();
   if ((ctrlKey || metaKey) && normalized === 'z') {
     return 'undo';

@@ -107,3 +107,10 @@ export default {
   normalizePreferences,
   ALLOWED
 };
+
+export type Preferences = ReturnType<typeof createDefaultPreferences>;
+export type PreferencesUI = Preferences['ui'];
+export type PreferencesAnimation = Preferences['animation'];
+export type PreferencesAccessibility = Preferences['accessibility'];
+export type PreferencesBoard = Preferences['board'];
+export type PreferencesHints = Preferences['hints'];

@@ -131,6 +131,8 @@ export function recordGameResult(progression: any, result: { mode: number; won: 
   return next;
 }
 
+export type Progression = ReturnType<typeof createDefaultProgression>;
+
 export default {
   createDefaultProgression,
   recordGameResult
