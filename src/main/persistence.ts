@@ -1,0 +1,52 @@
+import * as fs from 'node:fs';
+import { promises as fsPromises } from 'node:fs';
+import * as path from 'node:path';
+
+export async function ensureDir(dirPath: string): Promise<void> {
+  try {
+    await fsPromises.mkdir(dirPath, { recursive: true });
+  } catch (err: any) {
+    if (err && err.code !== 'EEXIST') throw err;
+  }
+}
+
+export async function atomicWriteJson(filePath: string, data: any): Promise<void> {
+  await ensureDir(path.dirname(filePath));
+  const tempFile = `${filePath}.tmp`;
+  try {
+    await fsPromises.writeFile(tempFile, JSON.stringify(data, null, 2), 'utf-8');
+    await fsPromises.rename(tempFile, filePath);
+  } catch (err) {
+    try {
+      await fsPromises.unlink(tempFile);
+    } catch {
+      // ignore cleanup errors
+    }
+    throw err;
+  }
+}
+
+export async function readJsonOrDefault<T = any>(filePath: string, defaultValue: T): Promise<T> {
+  try {
+    await fsPromises.access(filePath, fs.constants.F_OK);
+    const raw = await fsPromises.readFile(filePath, 'utf-8');
+    return JSON.parse(raw) as T;
+  } catch {
+    return defaultValue;
+  }
+}
+
+export function makeStorePaths(baseDir: string) {
+  return {
+    game: path.join(baseDir, 'game-state.json'),
+    stats: path.join(baseDir, 'stats.json'),
+    achievements: path.join(baseDir, 'achievements.json'),
+    preferences: path.join(baseDir, 'preferences.json')
+  };
+}
+
+export default {
+  atomicWriteJson,
+  readJsonOrDefault,
+  makeStorePaths
+};
