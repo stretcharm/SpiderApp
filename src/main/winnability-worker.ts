@@ -9,7 +9,7 @@ function randomSeed(): string {
   try {
     const { action, mode, seed, maxAttempts } = (workerData || {}) as { action?: string; mode?: number; seed?: string; maxAttempts?: number };
     if (action === 'analyze') {
-      const analysis = engine.analyzeWinnability(mode as number, seed as string | undefined);
+      const analysis = engine.analyzeWinnability(mode as number, String(seed));
       parentPort?.postMessage({ ok: true, analysis });
     } else if (action === 'find') {
       const found = engine.findWinnableSeed(mode as number, randomSeed, maxAttempts || 20);
