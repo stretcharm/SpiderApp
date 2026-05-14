@@ -1,0 +1,60 @@
+import type { GameState, Command, ApplyCommandResult } from '../engine/types';
+
+declare global {
+  interface SpiderApi {
+    saveGame(payload: GameState): Promise<{ ok: boolean }>;
+    loadGame(): Promise<GameState | null>;
+    saveStats(payload: any): Promise<{ ok: boolean }>;
+    loadStats(): Promise<any | null>;
+    saveAchievements(payload: any): Promise<{ ok: boolean }>;
+    loadAchievements(): Promise<any | null>;
+    savePreferences(payload: any): Promise<{ ok: boolean; prefs?: any }>;
+    loadPreferences(): Promise<any>;
+    exitApp(): Promise<{ ok: boolean }>;
+    getAppVersion(): Promise<string | null>;
+    getIsPackaged(): Promise<boolean | null>;
+  }
+
+  interface SpiderEngine {
+    createInitialState(opts: { mode: number; seed?: string }): GameState;
+    applyCommand(state: GameState, command: Command): ApplyCommandResult;
+    enumerateLegalMoves(state: GameState): any[];
+    stateHash(state: GameState): string;
+    legalStockDeal(state: GameState): boolean;
+    getRankedMoves(state: GameState): any[];
+    getRankedHints(state: GameState): any[];
+    getBestHint(state: GameState): any | null;
+    analyzeWinnability(state: GameState): any;
+    findWinnableSeed(mode: number, maxAttempts?: number): any | null;
+    analyzeWinnabilityAsync(mode: number, seed: string): Promise<any>;
+    findWinnableSeedAsync(mode: number, maxAttempts: number): Promise<any | null>;
+  }
+
+  interface SpiderProgression {
+    createDefaultProgression(): any;
+    recordGameResult(progression: any, result: any): any;
+  }
+
+  interface SpiderInteraction {
+    classifyPointerAction(...args: any[]): any;
+    resolveCycledMove(...args: any[]): any;
+    resolveCycledHint(...args: any[]): any;
+    keyboardActionFromEvent(...args: any[]): any;
+  }
+
+  interface SpiderPreferencesSchema {
+    createDefaultPreferences(): any;
+    normalizePreferences(input: any): any;
+    ALLOWED: any;
+  }
+
+  interface Window {
+    spiderApi: SpiderApi;
+    spiderEngine: SpiderEngine;
+    spiderProgression: SpiderProgression;
+    spiderInteraction: SpiderInteraction;
+    spiderPreferencesSchema: SpiderPreferencesSchema;
+  }
+}
+
+export {};
