@@ -1,8 +1,9 @@
 const path = require("node:path");
 const fs = require("node:fs");
-const { app, BrowserWindow, screen } = require("electron");
+const { app, BrowserWindow, screen, ipcMain } = require("electron");
+const { IPC_CHANNELS } = require('../shared/ipc-contracts');
 const { registerIpcHandlers } = require("./ipc");
-const { makeStorePaths, readJsonOrDefault } = require("./persistence");
+const { makeStorePaths, readJsonOrDefault, atomicWriteJson } = require("./persistence");
 const { normalizePreferences, createDefaultPreferences } = require("../shared/preferences-schema");
 
 if (process.env.SPIDER_USER_DATA_DIR) {
@@ -19,8 +20,40 @@ process.on('unhandledRejection', (reason) => {
 console.log('Main process starting. __dirname=', __dirname);
 
 let mainWindow = null;
+let windowStatePath = null;
+let pendingWindowStateWrite = null;
+const WINDOW_STATE_WRITE_DEBOUNCE_MS = 250;
 
-function createWindow(startFullScreen = false) {
+function collectWindowState() {
+  try {
+    if (!mainWindow) return null;
+    const bounds = mainWindow.getBounds();
+    return {
+      version: 1,
+      bounds,
+      isMaximized: mainWindow.isMaximized(),
+      isFullScreen: mainWindow.isFullScreen()
+    };
+  } catch (_e) {
+    return null;
+  }
+}
+
+function scheduleWindowStateSave() {
+  try {
+    if (!windowStatePath) return;
+    if (pendingWindowStateWrite) clearTimeout(pendingWindowStateWrite);
+    pendingWindowStateWrite = setTimeout(async () => {
+      pendingWindowStateWrite = null;
+      try {
+        const st = collectWindowState();
+        if (st) await atomicWriteJson(windowStatePath, st);
+      } catch (err) { console.warn('Failed to write window state:', err); }
+    }, WINDOW_STATE_WRITE_DEBOUNCE_MS);
+  } catch (_e) { void _e; }
+}
+
+function createWindow(startFullScreen = false, lastWindowState = null) {
   if (mainWindow) {
     try { mainWindow.show(); } catch (_e) { void _e; }
     return;
@@ -32,6 +65,8 @@ function createWindow(startFullScreen = false) {
   // refer to the web page area (not the window chrome).
   let winWidth = 1366;
   let winHeight = 900;
+  let winX = undefined;
+  let winY = undefined;
   try {
     const disp = screen.getPrimaryDisplay();
     const work = (disp && disp.workAreaSize) ? disp.workAreaSize : (disp && disp.size) ? disp.size : null;
@@ -43,10 +78,25 @@ function createWindow(startFullScreen = false) {
     }
   } catch (_e) { void _e; }
 
+  // Restore last bounds when available
+  try {
+    if (lastWindowState && lastWindowState.bounds) {
+      const b = lastWindowState.bounds;
+      if (b && typeof b.width === 'number' && typeof b.height === 'number') {
+        winWidth = b.width;
+        winHeight = b.height;
+      }
+      if (b && typeof b.x === 'number' && typeof b.y === 'number') {
+        winX = b.x;
+        winY = b.y;
+      }
+    }
+  } catch (_e) { void _e; }
+
   const minWidth = Math.min(1024, winWidth);
   const minHeight = Math.min(720, winHeight);
 
-  mainWindow = new BrowserWindow({
+  const windowOptions = {
     width: winWidth,
     height: winHeight,
     minWidth: minWidth,
@@ -56,13 +106,17 @@ function createWindow(startFullScreen = false) {
     icon: path.join(__dirname, "../../assets/icon.png"),
     autoHideMenuBar: true,
     fullscreen: Boolean(startFullScreen),
+    x: winX,
+    y: winY,
     webPreferences: {
       preload: path.join(__dirname, "../preload/preload.js"),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: false
     }
-  });
+  };
+
+  mainWindow = new BrowserWindow(windowOptions);
   const indexPath = path.join(__dirname, "../renderer/index.html");
   try {
     console.log('Loading renderer file:', indexPath, 'exists=', fs.existsSync(indexPath));
@@ -137,14 +191,60 @@ function createWindow(startFullScreen = false) {
     try { mainWindow.setMenuBarVisibility(true); } catch (_e) { void _e; }
   });
 
+  // Persist window state on common events (debounced)
+  try {
+    ['resize','move','maximize','unmaximize','enter-full-screen','leave-full-screen'].forEach((ev) => {
+      try { mainWindow.on(ev, scheduleWindowStateSave); } catch (_e) { void _e; }
+    });
+    // Initial save once ready to show
+    mainWindow.once('ready-to-show', () => scheduleWindowStateSave());
+  } catch (_e) { void _e; }
+
   mainWindow.on('closed', () => {
     try { mainWindow = null; } catch (_e) { void _e; }
   });
 }
 
+// IPC handlers for window state (queried/controlled by renderer via preload)
+ipcMain.handle(IPC_CHANNELS.GET_WINDOW_STATE, async () => {
+  try {
+    const st = collectWindowState();
+    if (!st) return { isMaximized: false, isFullScreen: false, isMinimized: false };
+    return Object.assign({ isMinimized: mainWindow ? mainWindow.isMinimized() : false }, st);
+  } catch (err) {
+    console.error('[ipc] GET_WINDOW_STATE failed:', err);
+    return { isMaximized: false, isFullScreen: false, isMinimized: false };
+  }
+});
+
+ipcMain.handle(IPC_CHANNELS.SET_WINDOW_STATE, async (_event, payload) => {
+  try {
+    if (!mainWindow) return { ok: false, error: 'no-window' };
+    const state = payload && payload.state ? String(payload.state) : '';
+    if (state === 'maximize') {
+      if (!mainWindow.isMaximized()) mainWindow.maximize();
+      if (mainWindow.isFullScreen()) mainWindow.setFullScreen(false);
+    } else if (state === 'restore' || state === 'windowed' || state === 'unmaximize') {
+      if (mainWindow.isFullScreen()) mainWindow.setFullScreen(false);
+      if (mainWindow.isMaximized()) mainWindow.unmaximize();
+    } else if (state === 'fullscreen') {
+      if (!mainWindow.isFullScreen()) mainWindow.setFullScreen(true);
+    } else if (state === 'toggle-fullscreen') {
+      mainWindow.setFullScreen(!mainWindow.isFullScreen());
+    }
+    // Persist the changed state
+    scheduleWindowStateSave();
+    return { ok: true };
+  } catch (err) {
+    console.error('[ipc] SET_WINDOW_STATE failed:', err);
+    return { ok: false, error: err && err.message };
+  }
+});
+
 app.whenReady().then(async () => {
   const userDataStoreDir = path.join(app.getPath("userData"), "savedata");
   const storePaths = makeStorePaths(userDataStoreDir);
+  windowStatePath = path.join(userDataStoreDir, 'window-state.json');
   registerIpcHandlers({ storePaths });
   // Load preferences and honor startFullScreen when creating the window.
   let prefs = null;
@@ -155,7 +255,13 @@ app.whenReady().then(async () => {
     void _e;
     prefs = createDefaultPreferences();
   }
-  createWindow(prefs && prefs.ui && prefs.ui.startFullScreen);
+  // Load last window state (if any) and prefer restoring fullscreen if recorded
+  let lastWindowState = null;
+  try {
+    lastWindowState = await readJsonOrDefault(windowStatePath, null);
+  } catch (_e) { void _e; }
+  const startFull = Boolean((lastWindowState && lastWindowState.isFullScreen) || (prefs && prefs.ui && prefs.ui.startFullScreen));
+  createWindow(startFull, lastWindowState);
 
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) {

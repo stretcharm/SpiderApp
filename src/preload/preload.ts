@@ -35,6 +35,25 @@ const api = {
       return null;
     }
   }
+  ,
+  // Window state helpers
+  getWindowState: async () => {
+    try {
+      const res = await ipcRenderer.invoke(IPC_CHANNELS.GET_WINDOW_STATE);
+      return res || { isMaximized: false, isFullScreen: false, isMinimized: false };
+    } catch {
+      return { isMaximized: false, isFullScreen: false, isMinimized: false };
+    }
+  },
+  setWindowState: async (payload: any) => {
+    try {
+      return await ipcRenderer.invoke(IPC_CHANNELS.SET_WINDOW_STATE, payload);
+    } catch (err) {
+      // `err` is `unknown` in TS catch clauses — coerce safely
+      const msg = err && typeof err === 'object' && 'message' in err ? (err as any).message : String(err);
+      return { ok: false, error: msg };
+    }
+  }
 };
 
 contextBridge.exposeInMainWorld('spiderApi', api);

@@ -3837,30 +3837,78 @@ function renderTopLane() {
 }
 
 function updateFullscreenButtonState() {
-  const inFullscreen = Boolean(document.fullscreenElement);
-  document.body.classList.toggle("fullscreen-active", inFullscreen);
-  if (!fullscreenButtonEl) return;
-  const iconHost = fullscreenButtonEl.querySelector('.btn-icon');
-  const expandSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/></svg>';
-  const collapseSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v3a2 2 0 0 1-2 2H3M16 3v3a2 2 0 0 0 2 2h3M3 16h3a2 2 0 0 1 2 2v3M21 16h-3a2 2 0 0 0-2 2v3"/></svg>';
-  if (iconHost) {
-    iconHost.innerHTML = inFullscreen ? collapseSvg : expandSvg;
-  } else {
-    fullscreenButtonEl.textContent = inFullscreen ? "ðŸ——" : "â›¶";
-  }
-  fullscreenButtonEl.setAttribute("aria-label", inFullscreen ? "Exit fullscreen" : "Enter fullscreen");
-  fullscreenButtonEl.title = inFullscreen ? "Exit fullscreen" : "Enter fullscreen";
+  (async () => {
+    let inFullscreen = Boolean(document.fullscreenElement);
+    let isMaximized = false;
+    let isFullScreen = false;
+    try {
+      if (window.spiderApi && window.spiderApi.getWindowState) {
+        const st = await window.spiderApi.getWindowState();
+        isMaximized = Boolean(st && st.isMaximized);
+        isFullScreen = Boolean(st && st.isFullScreen);
+        inFullscreen = isFullScreen || Boolean(document.fullscreenElement);
+      } else {
+        inFullscreen = Boolean(document.fullscreenElement);
+      }
+    } catch (e) {
+      inFullscreen = Boolean(document.fullscreenElement);
+    }
+
+    document.body.classList.toggle("fullscreen-active", inFullscreen);
+    if (!fullscreenButtonEl) return;
+    const iconHost = fullscreenButtonEl.querySelector('.btn-icon');
+    const expandSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/></svg>';
+    const collapseSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v3a2 2 0 0 1-2 2H3M16 3v3a2 2 0 0 0 2 2h3M3 16h3a2 2 0 0 1 2 2v3M21 16h-3a2 2 0 0 0-2 2v3"/></svg>';
+    const maximizeSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="1" ry="1"/></svg>';
+
+    // Display order: normal -> maximized -> fullscreen
+    // Icon mapping: normal => maximize icon, maximized => enter-fullscreen (expand), fullscreen => collapse (exit)
+    let iconHtml = maximizeSvg;
+    if (isFullScreen) iconHtml = collapseSvg;
+    else if (isMaximized) iconHtml = expandSvg;
+
+    if (iconHost) {
+      iconHost.innerHTML = iconHtml;
+    } else {
+      fullscreenButtonEl.textContent = isFullScreen ? "Exit" : (isMaximized ? "Full" : "Max");
+    }
+    const aria = isFullScreen ? "Exit fullscreen" : (isMaximized ? "Enter fullscreen" : "Maximize window");
+    fullscreenButtonEl.setAttribute("aria-label", aria);
+    fullscreenButtonEl.title = aria;
+  })();
 }
 
 async function toggleFullscreen() {
   try {
-    if (!document.fullscreenElement) {
-      await document.documentElement.requestFullscreen();
+    if (window.spiderApi && window.spiderApi.getWindowState && window.spiderApi.setWindowState) {
+      const st = await window.spiderApi.getWindowState();
+      const isMax = Boolean(st && st.isMaximized);
+      const isFull = Boolean(st && st.isFullScreen);
+      if (isFull) {
+        // fullscreen -> restore windowed
+        await window.spiderApi.setWindowState({ state: 'restore' });
+      } else if (isMax) {
+        // maximized -> enter native fullscreen
+        await window.spiderApi.setWindowState({ state: 'fullscreen' });
+      } else {
+        // windowed -> maximize
+        await window.spiderApi.setWindowState({ state: 'maximize' });
+      }
     } else {
-      await document.exitFullscreen();
+      // Fallback: use HTML fullscreen API
+      if (!document.fullscreenElement) {
+        await document.documentElement.requestFullscreen();
+      } else {
+        await document.exitFullscreen();
+      }
     }
-  } catch {
+  } catch (err) {
     setStatusDetail("Fullscreen is unavailable on this system.");
+  } finally {
+    // Update UI shortly after the OS/window state change completes
+    setTimeout(() => {
+      try { updateFullscreenButtonState(); } catch (_e) { void _e; }
+    }, 120);
   }
 }
 
@@ -3935,6 +3983,7 @@ function wireControls() {
       toggleFullscreen();
     });
     document.addEventListener("fullscreenchange", updateFullscreenButtonState);
+    window.addEventListener("resize", updateFullscreenButtonState);
     updateFullscreenButtonState();
   }
   stockPileEl.addEventListener("click", handleDealStock);
