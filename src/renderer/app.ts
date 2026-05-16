@@ -388,6 +388,8 @@ let hintCount = 0;
 let elapsedBaseMs = 0;
 let elapsedStartedAtMs = Date.now();
 let timerPaused = false;
+let timerTickIntervalId = null;
+let lastRenderedElapsedSecond = -1;
 let progressionState = {
   byMode: {
     1: { completedGames: 0, wins: 0, losses: 0, totalPoints: 0, totalMoves: 0, totalElapsedMs: 0, highScores: { bestPoints: [], fastestTime: [], leastMoves: [] } },
@@ -516,6 +518,23 @@ function resumeTimer() {
   }
 }
 
+function shouldRunTimerForWindowState() {
+  if (typeof document === 'undefined') return true;
+  return !document.hidden;
+}
+
+function syncTimerToWindowState() {
+  if (!state || state.status !== 'in_progress') {
+    pauseTimer();
+    return;
+  }
+  if (shouldRunTimerForWindowState()) {
+    resumeTimer();
+  } else {
+    pauseTimer();
+  }
+}
+
 function formatElapsed(totalMs) {
   const totalSeconds = Math.floor(totalMs / 1000);
   const minutes = Math.floor(totalSeconds / 60)
@@ -523,6 +542,23 @@ function formatElapsed(totalMs) {
     .padStart(2, "0");
   const seconds = (totalSeconds % 60).toString().padStart(2, "0");
   return `${minutes}:${seconds}`;
+}
+
+function updateElapsedDisplay(force = false) {
+  if (!state) return;
+  const currentElapsedMs = elapsedMs();
+  const elapsedSeconds = Math.floor(currentElapsedMs / 1000);
+  if (!force && elapsedSeconds === lastRenderedElapsedSecond) {
+    return;
+  }
+  lastRenderedElapsedSecond = elapsedSeconds;
+  const formattedElapsed = formatElapsed(currentElapsedMs);
+  if (statusEl) {
+    statusEl.textContent = `Score: ${state.score}\nMoves: ${state.moves}\nTime: ${formattedElapsed}\nRuns: ${state.completedRuns}`;
+  }
+  if (statChipTimeValueEl) {
+    statChipTimeValueEl.textContent = formattedElapsed;
+  }
 }
 
 function setStatusDetail(message = "") {
@@ -2299,6 +2335,7 @@ async function startNewGame(seed) {
   elapsedBaseMs = 0;
   elapsedStartedAtMs = Date.now();
   timerPaused = false;
+  lastRenderedElapsedSecond = -1;
   completionRecorded = false;
   // Clear any previous victory flyers so a fresh board is shown for the new game.
   removeAllVictoryFlyers();
@@ -2338,6 +2375,7 @@ async function startNewGame(seed) {
   }
 
   updateSuitBadge();
+  syncTimerToWindowState();
   queueSave();
   render();
 
@@ -2766,6 +2804,7 @@ async function restoreFromPersistence() {
   elapsedBaseMs = savedGame.elapsedMs || 0;
   elapsedStartedAtMs = Date.now();
   timerPaused = false;
+  lastRenderedElapsedSecond = -1;
   completionRecorded = state.status !== "in_progress";
   // Restore recordedSeeds so we don't double-count wins on undo/replay
   try {
@@ -2774,7 +2813,11 @@ async function restoreFromPersistence() {
     recordedSeeds = new Set();
   }
   pendingVictoryReturnAnimation = null;
+  pendingVictoryInfo = null;
   victoryReturnAnimationRunning = false;
+  activeCompletionAnimations = 0;
+  // A restored winning board should not replay the victory animation.
+  victoryAnimationRequested = state.status === 'won';
   if (savedGame.theme) {
     themeSelectEl.value = savedGame.theme;
   }
@@ -2797,6 +2840,7 @@ async function restoreFromPersistence() {
   }
   modeSelectEl.value = String(state.mode);
   setStatusDetail("");
+  syncTimerToWindowState();
   return true;
 }
 
@@ -3762,12 +3806,9 @@ function render() {
     reconcileChildren(columnEl, newChildren);
   });
 
-  if (statusEl) {
-    statusEl.textContent = `Score: ${state.score}\nMoves: ${state.moves}\nTime: ${formatElapsed(elapsedMs())}\nRuns: ${state.completedRuns}`;
-  }
+  updateElapsedDisplay(true);
   if (statChipScoreValueEl) statChipScoreValueEl.textContent = String(state.score);
   if (statChipMovesValueEl) statChipMovesValueEl.textContent = String(state.moves);
-  if (statChipTimeValueEl) statChipTimeValueEl.textContent = formatElapsed(elapsedMs());
   if (statChipRunsValueEl) statChipRunsValueEl.textContent = `${state.completedRuns}/8`;
 
   window.requestAnimationFrame(playPendingAnimations);
@@ -3837,30 +3878,78 @@ function renderTopLane() {
 }
 
 function updateFullscreenButtonState() {
-  const inFullscreen = Boolean(document.fullscreenElement);
-  document.body.classList.toggle("fullscreen-active", inFullscreen);
-  if (!fullscreenButtonEl) return;
-  const iconHost = fullscreenButtonEl.querySelector('.btn-icon');
-  const expandSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/></svg>';
-  const collapseSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v3a2 2 0 0 1-2 2H3M16 3v3a2 2 0 0 0 2 2h3M3 16h3a2 2 0 0 1 2 2v3M21 16h-3a2 2 0 0 0-2 2v3"/></svg>';
-  if (iconHost) {
-    iconHost.innerHTML = inFullscreen ? collapseSvg : expandSvg;
-  } else {
-    fullscreenButtonEl.textContent = inFullscreen ? "ðŸ——" : "â›¶";
-  }
-  fullscreenButtonEl.setAttribute("aria-label", inFullscreen ? "Exit fullscreen" : "Enter fullscreen");
-  fullscreenButtonEl.title = inFullscreen ? "Exit fullscreen" : "Enter fullscreen";
+  (async () => {
+    let inFullscreen = Boolean(document.fullscreenElement);
+    let isMaximized = false;
+    let isFullScreen = false;
+    try {
+      if (window.spiderApi && window.spiderApi.getWindowState) {
+        const st = await window.spiderApi.getWindowState();
+        isMaximized = Boolean(st && st.isMaximized);
+        isFullScreen = Boolean(st && st.isFullScreen);
+        inFullscreen = isFullScreen || Boolean(document.fullscreenElement);
+      } else {
+        inFullscreen = Boolean(document.fullscreenElement);
+      }
+    } catch (e) {
+      inFullscreen = Boolean(document.fullscreenElement);
+    }
+
+    document.body.classList.toggle("fullscreen-active", inFullscreen);
+    if (!fullscreenButtonEl) return;
+    const iconHost = fullscreenButtonEl.querySelector('.btn-icon');
+    const expandSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/></svg>';
+    const collapseSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v3a2 2 0 0 1-2 2H3M16 3v3a2 2 0 0 0 2 2h3M3 16h3a2 2 0 0 1 2 2v3M21 16h-3a2 2 0 0 0-2 2v3"/></svg>';
+    const maximizeSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="1" ry="1"/></svg>';
+
+    // Display order: normal -> maximized -> fullscreen
+    // Icon mapping: normal => maximize icon, maximized => enter-fullscreen (expand), fullscreen => collapse (exit)
+    let iconHtml = maximizeSvg;
+    if (isFullScreen) iconHtml = collapseSvg;
+    else if (isMaximized) iconHtml = expandSvg;
+
+    if (iconHost) {
+      iconHost.innerHTML = iconHtml;
+    } else {
+      fullscreenButtonEl.textContent = isFullScreen ? "Exit" : (isMaximized ? "Full" : "Max");
+    }
+    const aria = isFullScreen ? "Exit fullscreen" : (isMaximized ? "Enter fullscreen" : "Maximize window");
+    fullscreenButtonEl.setAttribute("aria-label", aria);
+    fullscreenButtonEl.title = aria;
+  })();
 }
 
 async function toggleFullscreen() {
   try {
-    if (!document.fullscreenElement) {
-      await document.documentElement.requestFullscreen();
+    if (window.spiderApi && window.spiderApi.getWindowState && window.spiderApi.setWindowState) {
+      const st = await window.spiderApi.getWindowState();
+      const isMax = Boolean(st && st.isMaximized);
+      const isFull = Boolean(st && st.isFullScreen);
+      if (isFull) {
+        // fullscreen -> restore windowed
+        await window.spiderApi.setWindowState({ state: 'restore' });
+      } else if (isMax) {
+        // maximized -> enter native fullscreen
+        await window.spiderApi.setWindowState({ state: 'fullscreen' });
+      } else {
+        // windowed -> maximize
+        await window.spiderApi.setWindowState({ state: 'maximize' });
+      }
     } else {
-      await document.exitFullscreen();
+      // Fallback: use HTML fullscreen API
+      if (!document.fullscreenElement) {
+        await document.documentElement.requestFullscreen();
+      } else {
+        await document.exitFullscreen();
+      }
     }
-  } catch {
+  } catch (err) {
     setStatusDetail("Fullscreen is unavailable on this system.");
+  } finally {
+    // Update UI shortly after the OS/window state change completes
+    setTimeout(() => {
+      try { updateFullscreenButtonState(); } catch (_e) { void _e; }
+    }, 120);
   }
 }
 
@@ -3880,6 +3969,19 @@ function confirmAndStartNewGame(seed) {
     if (!ok) return;
   }
   startNewGame(seed);
+}
+
+function maybePromptNewGameAfterRestore() {
+  if (!state || state.status !== 'won') {
+    return;
+  }
+
+  const shouldStartNew = window.confirm('You completed your last game. Start a new game now?');
+  if (shouldStartNew) {
+    startNewGame(getSeedForNewGame());
+  } else {
+    setStatusDetail('Last game was already completed. Start a new game when you are ready.');
+  }
 }
 
 function wireControls() {
@@ -3935,6 +4037,7 @@ function wireControls() {
       toggleFullscreen();
     });
     document.addEventListener("fullscreenchange", updateFullscreenButtonState);
+    window.addEventListener("resize", updateFullscreenButtonState);
     updateFullscreenButtonState();
   }
   stockPileEl.addEventListener("click", handleDealStock);
@@ -4512,27 +4615,23 @@ function wireResize() {
 }
 
 function wireTimerVisibility() {
-  // Pause elapsed timer while the app is hidden (minimized, tab-switched, etc.)
-  // so leaderboard times reflect active play time only.
+  // Pause elapsed timer while the app is hidden/minimized, and resume when visible.
   document.addEventListener('visibilitychange', () => {
-    if (state && state.status !== 'in_progress') return;
-    if (document.hidden) {
-      pauseTimer();
-    } else {
-      resumeTimer();
-    }
+    syncTimerToWindowState();
+    updateElapsedDisplay(true);
   });
 
-  // Also pause on window blur / resume on window focus to catch
-  // cases where another native window takes focus without hiding the tab.
-  window.addEventListener('blur', () => {
-    if (state && state.status !== 'in_progress') return;
-    pauseTimer();
-  });
-  window.addEventListener('focus', () => {
-    if (state && state.status !== 'in_progress') return;
-    resumeTimer();
-  });
+  // Keep the time display moving even when no gameplay render happens.
+  if (timerTickIntervalId) {
+    window.clearInterval(timerTickIntervalId);
+  }
+  timerTickIntervalId = window.setInterval(() => {
+    syncTimerToWindowState();
+    updateElapsedDisplay(false);
+  }, 250);
+
+  syncTimerToWindowState();
+  updateElapsedDisplay(true);
 }
 
 async function bootstrap() {
@@ -4583,6 +4682,7 @@ async function bootstrap() {
       pendingAnimationPlan = null;
       updateSuitBadge();
       render();
+      maybePromptNewGameAfterRestore();
       // After the initial render the card elements exist â€” recompute sizing
       // and re-render a few times (rAF + timed retries + load event) so
       // overlap calculations use real measurements and catch late shifts
@@ -4618,6 +4718,10 @@ async function bootstrap() {
   }
 
   window.addEventListener('beforeunload', () => {
+    if (timerTickIntervalId) {
+      window.clearInterval(timerTickIntervalId);
+      timerTickIntervalId = null;
+    }
     if (window.spiderApi) {
       window.spiderApi.saveGame(buildSnapshot());
     }
