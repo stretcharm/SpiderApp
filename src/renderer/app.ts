@@ -2813,7 +2813,11 @@ async function restoreFromPersistence() {
     recordedSeeds = new Set();
   }
   pendingVictoryReturnAnimation = null;
+  pendingVictoryInfo = null;
   victoryReturnAnimationRunning = false;
+  activeCompletionAnimations = 0;
+  // A restored winning board should not replay the victory animation.
+  victoryAnimationRequested = state.status === 'won';
   if (savedGame.theme) {
     themeSelectEl.value = savedGame.theme;
   }
@@ -3967,6 +3971,19 @@ function confirmAndStartNewGame(seed) {
   startNewGame(seed);
 }
 
+function maybePromptNewGameAfterRestore() {
+  if (!state || state.status !== 'won') {
+    return;
+  }
+
+  const shouldStartNew = window.confirm('You completed your last game. Start a new game now?');
+  if (shouldStartNew) {
+    startNewGame(getSeedForNewGame());
+  } else {
+    setStatusDetail('Last game was already completed. Start a new game when you are ready.');
+  }
+}
+
 function wireControls() {
   newGameButtonEl.addEventListener("click", () => confirmAndStartNewGame(getSeedForNewGame()));
   restartButtonEl.addEventListener("click", () => confirmAndStartNewGame(activeSeed));
@@ -4665,6 +4682,7 @@ async function bootstrap() {
       pendingAnimationPlan = null;
       updateSuitBadge();
       render();
+      maybePromptNewGameAfterRestore();
       // After the initial render the card elements exist â€” recompute sizing
       // and re-render a few times (rAF + timed retries + load event) so
       // overlap calculations use real measurements and catch late shifts
