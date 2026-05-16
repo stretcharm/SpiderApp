@@ -388,6 +388,8 @@ let hintCount = 0;
 let elapsedBaseMs = 0;
 let elapsedStartedAtMs = Date.now();
 let timerPaused = false;
+let timerTickIntervalId = null;
+let lastRenderedElapsedSecond = -1;
 let progressionState = {
   byMode: {
     1: { completedGames: 0, wins: 0, losses: 0, totalPoints: 0, totalMoves: 0, totalElapsedMs: 0, highScores: { bestPoints: [], fastestTime: [], leastMoves: [] } },
@@ -516,6 +518,23 @@ function resumeTimer() {
   }
 }
 
+function shouldRunTimerForWindowState() {
+  if (typeof document === 'undefined') return true;
+  return !document.hidden;
+}
+
+function syncTimerToWindowState() {
+  if (!state || state.status !== 'in_progress') {
+    pauseTimer();
+    return;
+  }
+  if (shouldRunTimerForWindowState()) {
+    resumeTimer();
+  } else {
+    pauseTimer();
+  }
+}
+
 function formatElapsed(totalMs) {
   const totalSeconds = Math.floor(totalMs / 1000);
   const minutes = Math.floor(totalSeconds / 60)
@@ -523,6 +542,23 @@ function formatElapsed(totalMs) {
     .padStart(2, "0");
   const seconds = (totalSeconds % 60).toString().padStart(2, "0");
   return `${minutes}:${seconds}`;
+}
+
+function updateElapsedDisplay(force = false) {
+  if (!state) return;
+  const currentElapsedMs = elapsedMs();
+  const elapsedSeconds = Math.floor(currentElapsedMs / 1000);
+  if (!force && elapsedSeconds === lastRenderedElapsedSecond) {
+    return;
+  }
+  lastRenderedElapsedSecond = elapsedSeconds;
+  const formattedElapsed = formatElapsed(currentElapsedMs);
+  if (statusEl) {
+    statusEl.textContent = `Score: ${state.score}\nMoves: ${state.moves}\nTime: ${formattedElapsed}\nRuns: ${state.completedRuns}`;
+  }
+  if (statChipTimeValueEl) {
+    statChipTimeValueEl.textContent = formattedElapsed;
+  }
 }
 
 function setStatusDetail(message = "") {
@@ -2299,6 +2335,7 @@ async function startNewGame(seed) {
   elapsedBaseMs = 0;
   elapsedStartedAtMs = Date.now();
   timerPaused = false;
+  lastRenderedElapsedSecond = -1;
   completionRecorded = false;
   // Clear any previous victory flyers so a fresh board is shown for the new game.
   removeAllVictoryFlyers();
@@ -2338,6 +2375,7 @@ async function startNewGame(seed) {
   }
 
   updateSuitBadge();
+  syncTimerToWindowState();
   queueSave();
   render();
 
@@ -2766,6 +2804,7 @@ async function restoreFromPersistence() {
   elapsedBaseMs = savedGame.elapsedMs || 0;
   elapsedStartedAtMs = Date.now();
   timerPaused = false;
+  lastRenderedElapsedSecond = -1;
   completionRecorded = state.status !== "in_progress";
   // Restore recordedSeeds so we don't double-count wins on undo/replay
   try {
@@ -2797,6 +2836,7 @@ async function restoreFromPersistence() {
   }
   modeSelectEl.value = String(state.mode);
   setStatusDetail("");
+  syncTimerToWindowState();
   return true;
 }
 
@@ -3762,12 +3802,9 @@ function render() {
     reconcileChildren(columnEl, newChildren);
   });
 
-  if (statusEl) {
-    statusEl.textContent = `Score: ${state.score}\nMoves: ${state.moves}\nTime: ${formatElapsed(elapsedMs())}\nRuns: ${state.completedRuns}`;
-  }
+  updateElapsedDisplay(true);
   if (statChipScoreValueEl) statChipScoreValueEl.textContent = String(state.score);
   if (statChipMovesValueEl) statChipMovesValueEl.textContent = String(state.moves);
-  if (statChipTimeValueEl) statChipTimeValueEl.textContent = formatElapsed(elapsedMs());
   if (statChipRunsValueEl) statChipRunsValueEl.textContent = `${state.completedRuns}/8`;
 
   window.requestAnimationFrame(playPendingAnimations);
@@ -4561,27 +4598,23 @@ function wireResize() {
 }
 
 function wireTimerVisibility() {
-  // Pause elapsed timer while the app is hidden (minimized, tab-switched, etc.)
-  // so leaderboard times reflect active play time only.
+  // Pause elapsed timer while the app is hidden/minimized, and resume when visible.
   document.addEventListener('visibilitychange', () => {
-    if (state && state.status !== 'in_progress') return;
-    if (document.hidden) {
-      pauseTimer();
-    } else {
-      resumeTimer();
-    }
+    syncTimerToWindowState();
+    updateElapsedDisplay(true);
   });
 
-  // Also pause on window blur / resume on window focus to catch
-  // cases where another native window takes focus without hiding the tab.
-  window.addEventListener('blur', () => {
-    if (state && state.status !== 'in_progress') return;
-    pauseTimer();
-  });
-  window.addEventListener('focus', () => {
-    if (state && state.status !== 'in_progress') return;
-    resumeTimer();
-  });
+  // Keep the time display moving even when no gameplay render happens.
+  if (timerTickIntervalId) {
+    window.clearInterval(timerTickIntervalId);
+  }
+  timerTickIntervalId = window.setInterval(() => {
+    syncTimerToWindowState();
+    updateElapsedDisplay(false);
+  }, 250);
+
+  syncTimerToWindowState();
+  updateElapsedDisplay(true);
 }
 
 async function bootstrap() {
@@ -4667,6 +4700,10 @@ async function bootstrap() {
   }
 
   window.addEventListener('beforeunload', () => {
+    if (timerTickIntervalId) {
+      window.clearInterval(timerTickIntervalId);
+      timerTickIntervalId = null;
+    }
     if (window.spiderApi) {
       window.spiderApi.saveGame(buildSnapshot());
     }
