@@ -1,5 +1,6 @@
 const path = require("node:path");
 const fs = require("node:fs");
+const { setTimeout, clearTimeout } = require("node:timers");
 const { app, BrowserWindow, screen, ipcMain } = require("electron");
 const { IPC_CHANNELS } = require('../shared/ipc-contracts');
 const { registerIpcHandlers } = require("./ipc");
@@ -34,7 +35,7 @@ function collectWindowState() {
       isMaximized: mainWindow.isMaximized(),
       isFullScreen: mainWindow.isFullScreen()
     };
-  } catch (_e) {
+  } catch {
     return null;
   }
 }
