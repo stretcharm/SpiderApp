@@ -430,18 +430,26 @@ const COMPLETION_RUN_CARD_COUNT = 13;
 const COMPLETION_CARD_STAGGER_MS = 20;
 const COMPLETION_MOVE_DURATION_MS = 820;
 
-function getCompletionSpeedScale() {
+// Read the UI animation scale from CSS so JS-driven animations match CSS.
+function getAnimationScale() {
+  try {
+    const rootStyles = getComputedStyle(document.documentElement);
+    const cssVal = rootStyles.getPropertyValue('--animation-scale');
+    const parsed = parseFloat(cssVal);
+    if (Number.isFinite(parsed)) return parsed;
+  } catch (e) { /* ignore */ }
+  // Fallback to user preference mapping if CSS variable isn't available.
   const speed = userPreferences && userPreferences.animation
     ? userPreferences.animation.speed
     : 'normal';
-  if (speed === 'slow') return 2.6;
-  if (speed === 'fast') return 0.72;
-  if (speed === 'off') return 0.08;
+  if (speed === 'slow') return 1.8;
+  if (speed === 'fast') return 0.55;
+  if (speed === 'off') return 0;
   return 1;
 }
 
 function getCompletionTimingProfile() {
-  const scale = getCompletionSpeedScale();
+  const scale = getAnimationScale();
   return {
     revealPauseMs: Math.max(20, Math.round(260 * scale)),
     descendStaggerMs: Math.max(6, Math.round(95 * scale)),
@@ -917,6 +925,7 @@ function buildAnimationPlan(move, prevState, nextState, beforeCardRects) {
     return null;
   }
 
+  const scale = getAnimationScale();
   const moveAnimations = [];
   const completionAnimations = [];
 
@@ -928,8 +937,8 @@ function buildAnimationPlan(move, prevState, nextState, beforeCardRects) {
         moveAnimations.push({
           cardId: card.id,
           fromRect,
-          delayMs: index * 16,
-          durationMs: 260
+          delayMs: Math.max(0, Math.round(index * 16 * scale)),
+          durationMs: Math.max(8, Math.round(260 * scale))
         });
       }
     });
@@ -946,8 +955,8 @@ function buildAnimationPlan(move, prevState, nextState, beforeCardRects) {
         moveAnimations.push({
           cardId: addedCard.id,
           fromRect: stockRect,
-          delayMs: columnIndex * 22,
-          durationMs: 300,
+          delayMs: Math.max(0, Math.round(columnIndex * 22 * scale)),
+          durationMs: Math.max(8, Math.round(300 * scale)),
           className: "dealt-card"
         });
       }
@@ -983,8 +992,8 @@ function buildAnimationPlan(move, prevState, nextState, beforeCardRects) {
         card,
         slotIndex,
         fromRect,
-        delayMs: completionBaseDelayMs + index * 160,
-        durationMs: COMPLETION_MOVE_DURATION_MS
+        delayMs: Math.max(0, Math.round((completionBaseDelayMs + index * 160) * scale)),
+        durationMs: Math.max(8, Math.round(COMPLETION_MOVE_DURATION_MS * scale))
       });
     }
   });
@@ -1028,7 +1037,7 @@ function buildDiffAnimationPlan(prevState, nextState, beforeCardRects) {
     if (prevPos.column !== nextPos.column) {
       const fromRect = beforeCardRects.get(cardId);
       if (fromRect) {
-        moveAnimations.push({ cardId, fromRect, delayMs: delayIndex * 16, durationMs: 260 });
+        moveAnimations.push({ cardId, fromRect, delayMs: Math.max(0, Math.round(delayIndex * 16 * scale)), durationMs: Math.max(8, Math.round(260 * scale)) });
         delayIndex += 1;
       }
     }
@@ -1043,8 +1052,9 @@ function animateElementFromRect(element, fromRect, options = {}) {
     return;
   }
 
+  const scale = getAnimationScale();
   const delayMs = options.delayMs || 0;
-  const durationMs = options.durationMs || 260;
+  const durationMs = (typeof options.durationMs === 'number') ? options.durationMs : Math.max(8, Math.round(260 * scale));
   const easing = options.easing || "cubic-bezier(0.2, 0.75, 0.2, 1)";
   const toRect = element.getBoundingClientRect();
   const dx = fromRect.left - toRect.left;
@@ -1313,6 +1323,7 @@ function playReturnAnimation(completedRunCards, options = {}) {
 
   victoryReturnAnimationRunning = true;
   let latestEndMs = 0;
+  const scale = getAnimationScale();
   const columnEls = Array.from(boardEl.querySelectorAll('.column'));
 
   completedRunCards.forEach((card, slotIndex) => {
@@ -1360,8 +1371,8 @@ function playReturnAnimation(completedRunCards, options = {}) {
       const sx = cardWidth > 0 ? columnRect.width / cardWidth : 1;
       const sy = cardHeight > 0 ? columnRect.height / cardHeight : 1;
 
-      const cardDelayMs = slotIndex * 110 + i * 35;
-      const durationMs = 1100;
+      const cardDelayMs = Math.max(0, Math.round((slotIndex * 110 + i * 35) * scale));
+      const durationMs = Math.max(8, Math.round(1100 * scale));
 
       try { console.debug('[debug] playReturnAnimation creating flyer', animCard.id, 'slot', slotIndex); } catch (e) { void e; }
       document.body.appendChild(flyer);
@@ -1381,7 +1392,7 @@ function playReturnAnimation(completedRunCards, options = {}) {
         } else {
           flyer.remove();
         }
-      }, durationMs + cardDelayMs + 60);
+      }, durationMs + cardDelayMs + Math.max(8, Math.round(60 * scale)));
 
       latestEndMs = Math.max(latestEndMs, cardDelayMs + durationMs);
     }
@@ -1393,7 +1404,7 @@ function playReturnAnimation(completedRunCards, options = {}) {
       completeRunSlotsEl.style.visibility = 'hidden';
     }
     victoryReturnAnimationRunning = false;
-  }, latestEndMs + 260);
+  }, latestEndMs + Math.max(40, Math.round(260 * scale)));
 }
 
 function animateWaterfall(completedRunCards, options = {}) {
@@ -1443,9 +1454,9 @@ function animateWaterfall(completedRunCards, options = {}) {
       try { console.debug('[debug] animateWaterfall appended flyer', animCard.id); } catch (e) { void e; }
       void flyer.offsetHeight; // force reflow so initial position is committed before transition starts
 
-      const delay1 = slotIndex * 60 + i * 15;
-      const dur1 = 420;
-      const dur2 = 320;
+      const delay1 = Math.max(0, Math.round((slotIndex * 60 + i * 15) * getAnimationScale()));
+      const dur1 = Math.max(8, Math.round(420 * getAnimationScale()));
+      const dur2 = Math.max(8, Math.round(320 * getAnimationScale()));
 
       window.requestAnimationFrame(() => {
         flyer.style.transition = `transform ${dur1}ms cubic-bezier(0.2,0.8,0.2,1) ${delay1}ms, opacity ${dur1}ms linear ${delay1}ms`;
@@ -1466,9 +1477,9 @@ function animateWaterfall(completedRunCards, options = {}) {
 
       window.setTimeout(() => {
         flyer.remove();
-      }, delay1 + dur1 + dur2 + 240);
+      }, delay1 + dur1 + dur2 + Math.max(8, Math.round(240 * getAnimationScale())));
 
-      latest = Math.max(latest, delay1 + dur1 + dur2 + 240);
+      latest = Math.max(latest, delay1 + dur1 + dur2 + Math.max(8, Math.round(240 * getAnimationScale())));
     }
   });
 
@@ -1534,8 +1545,8 @@ function animateFanOutBySuit(completedRunCards, options = {}) {
         const radius = 80 + runIdx * 6;
         const tx = suitCenter.x + Math.cos(angle) * radius - initialLeft;
         const ty = suitCenter.y + Math.sin(angle) * radius - initialTop;
-        const delay = runIdx * 90 + i * 12;
-        const dur = 520;
+        const delay = Math.max(0, Math.round((runIdx * 90 + i * 12) * getAnimationScale()));
+        const dur = Math.max(8, Math.round(520 * getAnimationScale()));
 
         window.requestAnimationFrame(() => {
           flyer.style.transition = `transform ${dur}ms cubic-bezier(0.2,0.8,0.2,1) ${delay}ms, opacity ${dur}ms linear ${delay}ms`;
@@ -1543,8 +1554,8 @@ function animateFanOutBySuit(completedRunCards, options = {}) {
           flyer.style.opacity = '0.95';
         });
 
-        window.setTimeout(() => flyer.remove(), delay + dur + 220);
-        latest = Math.max(latest, delay + dur + 220);
+        window.setTimeout(() => flyer.remove(), delay + dur + Math.max(8, Math.round(220 * getAnimationScale())));
+        latest = Math.max(latest, delay + dur + Math.max(8, Math.round(220 * getAnimationScale())));
       }
     });
   });
@@ -1596,15 +1607,15 @@ function animateRoyalMarch(completedRunCards, options = {}) {
 
       const targetX = boardRect.left + idx * spacingX;
       const targetY = topY + r * 18;
-      const delay = r * 100 + idx * 40;
-      const dur = 420;
+      const delay = Math.max(0, Math.round((r * 100 + idx * 40) * getAnimationScale()));
+      const dur = Math.max(8, Math.round(420 * getAnimationScale()));
       window.requestAnimationFrame(() => {
         flyer.style.transition = `transform ${dur}ms cubic-bezier(0.2,0.8,0.2,1) ${delay}ms`;
         flyer.style.transform = `translate(${targetX - initialLeft}px, ${targetY - initialTop}px) scale(0.8)`;
       });
 
-      window.setTimeout(() => flyer.remove(), delay + dur + 180);
-      latest = Math.max(latest, delay + dur + 180);
+      window.setTimeout(() => flyer.remove(), delay + dur + Math.max(8, Math.round(180 * getAnimationScale())));
+      latest = Math.max(latest, delay + dur + Math.max(8, Math.round(180 * getAnimationScale())));
     }
   });
   window.setTimeout(() => {
@@ -1653,15 +1664,15 @@ function animateReverseBuild(completedRunCards, options = {}) {
       document.body.appendChild(flyer);
       void flyer.offsetHeight; // force reflow so initial position is committed before transition starts
 
-      const delay = idx * 90 + pass * 60;
-      const dur = 360;
+      const delay = Math.max(0, Math.round((idx * 90 + pass * 60) * getAnimationScale()));
+      const dur = Math.max(8, Math.round(360 * getAnimationScale()));
       window.requestAnimationFrame(() => {
         flyer.style.transition = `transform ${dur}ms cubic-bezier(0.2,0.8,0.2,1) ${delay}ms, opacity ${dur}ms linear ${delay}ms`;
         flyer.style.transform = `translate(${corner.x - initialLeft + (Math.random() * 40 - 20)}px, ${corner.y - initialTop + (Math.random() * 30 - 15)}px) scale(0.7)`;
         flyer.style.opacity = '0.9';
       });
-      window.setTimeout(() => flyer.remove(), delay + dur + 180);
-      latest = Math.max(latest, delay + dur + 180);
+      window.setTimeout(() => flyer.remove(), delay + dur + Math.max(8, Math.round(180 * getAnimationScale())));
+      latest = Math.max(latest, delay + dur + Math.max(8, Math.round(180 * getAnimationScale())));
     });
   }
   // After reverse passes, spin remaining aces (visual only)
@@ -1693,11 +1704,12 @@ function animateReverseBuild(completedRunCards, options = {}) {
       aceEl.style.willChange = 'transform, opacity';
       document.body.appendChild(aceEl);
       void aceEl.offsetHeight; // force reflow so initial position is committed before transition starts
+      const aceDur = Math.max(8, Math.round(900 * getAnimationScale()));
       window.requestAnimationFrame(() => {
-        aceEl.style.transition = `transform 900ms cubic-bezier(0.2,0.8,0.2,1) 0ms`;
+        aceEl.style.transition = `transform ${aceDur}ms cubic-bezier(0.2,0.8,0.2,1) 0ms`;
         aceEl.style.transform = 'rotate(720deg) scale(0.9)';
       });
-      window.setTimeout(() => aceEl.remove(), 1000);
+      window.setTimeout(() => aceEl.remove(), Math.max(16, Math.round(1000 * getAnimationScale())));
     });
   }, latest + 240);
 
@@ -1707,7 +1719,7 @@ function animateReverseBuild(completedRunCards, options = {}) {
       completeRunSlotsEl.style.visibility = 'hidden';
     }
     window.setTimeout(() => { victoryReturnAnimationRunning = false; }, 1400);
-  }, latest + 1400);
+  }, latest + Math.max(40, Math.round(1400 * getAnimationScale())));
 }
 
 function animateWaterwheel(completedRunCards, options = {}) {
@@ -1752,20 +1764,22 @@ function animateWaterwheel(completedRunCards, options = {}) {
       const angle = (idxCounter / total) * Math.PI * 2;
       const tx = center.x + Math.cos(angle) * radius - initialLeft;
       const ty = center.y + Math.sin(angle) * radius - initialTop;
-      const delay = idxCounter * 18;
-      const dur = 520;
+      const scale = getAnimationScale();
+      const delay = Math.max(0, Math.round((idxCounter * 18) * scale));
+      const dur = Math.max(8, Math.round(520 * scale));
+      const spinDur = Math.max(8, Math.round(800 * scale));
       window.requestAnimationFrame(() => {
         flyer.style.transition = `transform ${dur}ms cubic-bezier(0.2,0.8,0.2,1) ${delay}ms`;
         flyer.style.transform = `translate(${tx}px, ${ty}px) scale(0.9)`;
       });
 
       window.setTimeout(() => {
-        flyer.style.transition = `transform 800ms linear 0ms`;
+        flyer.style.transition = `transform ${spinDur}ms linear 0ms`;
         flyer.style.transform += ' rotate(720deg)';
-      }, delay + dur + 40);
+      }, delay + dur + Math.max(8, Math.round(40 * scale)));
 
-      window.setTimeout(() => flyer.remove(), delay + dur + 980);
-      latest = Math.max(latest, delay + dur + 980);
+      window.setTimeout(() => flyer.remove(), delay + dur + Math.max(8, Math.round(980 * scale)));
+      latest = Math.max(latest, delay + dur + Math.max(8, Math.round(980 * scale)));
       idxCounter += 1;
     }
   });
@@ -2472,9 +2486,15 @@ function applyMove(move) {
     historyPast.shift();
   }
   historyFuture = [];
+  try { console.log('[debug] applyMove: historyPast pushed, length=', historyPast.length, 'move=', move && move.type, 'prevMoves=', previousState && previousState.moves); } catch (e) { void e; }
 
   state = ensureStateShape(result.state);
-  pendingAnimationPlan = buildAnimationPlan(move, previousState, state, beforeCardRects);
+  try {
+    pendingAnimationPlan = buildAnimationPlan(move, previousState, state, beforeCardRects);
+  } catch (err) {
+    try { console.error('[debug] buildAnimationPlan failed during applyMove', err); } catch (e) { void e; }
+    pendingAnimationPlan = null;
+  }
   clearTransientUiState();
   setStatusDetail("");
   try { console.debug('[debug] applyMove pre-handleCompletion', { previousStatus, prevCompletedRuns: previousState.completedRuns, newCompletedRuns: state.completedRuns, completedRunCardsLen: (state.completedRunCards||[]).length }); } catch (e) { void e; }
@@ -2497,6 +2517,7 @@ function handleDealStock() {
 }
 
 function undoMove() {
+  try { console.log('[debug] undoMove start: historyPast=', historyPast.length, 'historyFuture=', historyFuture.length); } catch (e) { void e; }
   if (historyPast.length === 0) {
     setStatusDetail("No undo history.");
     return;
@@ -2506,8 +2527,16 @@ function undoMove() {
   const beforeCardRects = captureCardRects();
   const prevSnapshot = snapshotForHistory(state);
   historyFuture.push(prevSnapshot);
+  try { console.log('[debug] undoMove: pushed prevSnapshot to historyFuture, historyFuture=', historyFuture.length); } catch (e) { void e; }
   const nextState = ensureStateShape(historyPast.pop());
-  const plan = buildDiffAnimationPlan(prevSnapshot, nextState, beforeCardRects);
+  let plan = null;
+  try {
+    plan = buildDiffAnimationPlan(prevSnapshot, nextState, beforeCardRects);
+  } catch (err) {
+    try { console.error('[debug] buildDiffAnimationPlan failed during undo', err); } catch (e) { void e; }
+    plan = null;
+  }
+  try { console.log('[debug] undoMove: popped nextState, nextState.status=', nextState && nextState.status, 'moves=', nextState && nextState.moves, 'planExists=', !!plan); } catch (e) { void e; }
   state = nextState;
   clearTransientUiState();
   completionRecorded = state.status !== "in_progress";
@@ -2534,6 +2563,7 @@ function undoMove() {
 }
 
 function redoMove() {
+  try { console.log('[debug] redoMove start: historyPast=', historyPast.length, 'historyFuture=', historyFuture.length); } catch (e) { void e; }
   if (historyFuture.length === 0) {
     setStatusDetail("No redo history.");
     return;
@@ -2545,7 +2575,14 @@ function redoMove() {
     historyPast.shift();
   }
   const nextState = ensureStateShape(historyFuture.pop());
-  const plan = buildDiffAnimationPlan(prevSnapshot, nextState, beforeCardRects);
+  let plan = null;
+  try {
+    plan = buildDiffAnimationPlan(prevSnapshot, nextState, beforeCardRects);
+  } catch (err) {
+    try { console.error('[debug] buildDiffAnimationPlan failed during redo', err); } catch (e) { void e; }
+    plan = null;
+  }
+  try { console.log('[debug] redoMove: applied nextState, status=', nextState && nextState.status, 'moves=', nextState && nextState.moves, 'planExists=', !!plan); } catch (e) { void e; }
   state = nextState;
   clearTransientUiState();
   completionRecorded = state.status !== "in_progress";

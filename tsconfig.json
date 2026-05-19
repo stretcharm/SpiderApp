@@ -25,6 +25,8 @@
     "moduleDetection": "force",
     "skipLibCheck": true,
     "lib": ["es2020", "DOM"]
+    ,
+    "ignoreDeprecations": "6.0"
   },
   "include": ["src/**/*", "tests/**/*"]
 }
