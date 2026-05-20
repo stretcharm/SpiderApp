@@ -1,6 +1,6 @@
 {
   "name": "spider-solitaire-electron",
-  "version": "0.0.9-beta",
+  "version": "0.0.10-beta",
   "description": "Spider Solitaire v1 desktop app",
   "main": "dist/main/main.js",
   "author": "",
