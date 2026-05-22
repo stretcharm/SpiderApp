@@ -2743,6 +2743,28 @@ function validateRestoredState(s) {
   return true;
 }
 
+function sanitizeRestoredHistoryEntries(entries, label) {
+  if (!Array.isArray(entries)) {
+    return [];
+  }
+
+  const next = [];
+  let dropped = 0;
+  for (const entry of entries) {
+    if (!validateRestoredState(entry)) {
+      dropped += 1;
+      continue;
+    }
+    next.push(ensureStateShape(entry));
+  }
+
+  if (dropped > 0) {
+    console.warn(`[persistence] Dropped ${dropped} invalid ${label} history snapshot(s).`);
+  }
+
+  return next;
+}
+
 function buildSnapshot() {
   return {
     version: 1,
@@ -2835,8 +2857,8 @@ async function restoreFromPersistence() {
   selection = savedGame.selection;
   clickCycle = savedGame.clickCycle;
   hintPreview = null;
-  historyPast = savedGame.historyPast || [];
-  historyFuture = savedGame.historyFuture || [];
+  historyPast = sanitizeRestoredHistoryEntries(savedGame.historyPast, 'undo');
+  historyFuture = sanitizeRestoredHistoryEntries(savedGame.historyFuture, 'redo');
   hintCount = savedGame.hintCount || 0;
   elapsedBaseMs = savedGame.elapsedMs || 0;
   elapsedStartedAtMs = Date.now();

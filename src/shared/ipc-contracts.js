@@ -6,10 +6,11 @@ const IPC_CHANNELS = {
   SAVE_ACHIEVEMENTS: "spider:save-achievements",
   LOAD_ACHIEVEMENTS: "spider:load-achievements",
   SAVE_PREFERENCES: "spider:save-preferences",
-  LOAD_PREFERENCES: "spider:load-preferences"
-  ,
+  LOAD_PREFERENCES: "spider:load-preferences",
   GET_APP_VERSION: "spider:get-app-version",
-  GET_IS_PACKAGED: "spider:get-is-packaged"
+  GET_IS_PACKAGED: "spider:get-is-packaged",
+  GET_WINDOW_STATE: "spider:get-window-state",
+  SET_WINDOW_STATE: "spider:set-window-state"
 };
  
 const IPC_INTERNAL = {

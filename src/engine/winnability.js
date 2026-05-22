@@ -47,7 +47,7 @@ function analyzeWinnability(mode, seed) {
   try {
     state = createInitialState({ mode, seed });
   } catch {
-    return { status: 'uncertain', runsCompleted: 0 };
+    return { status: 'uncertain', runsCompleted: 0, difficulty: computeDifficulty(mode, 'uncertain', 0) };
   }
 
   let steps = 0;

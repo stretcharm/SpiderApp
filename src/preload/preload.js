@@ -40,6 +40,22 @@ const api = {
     } catch {
       return null;
     }
+  },
+  getWindowState: async () => {
+    try {
+      const res = await ipcRenderer.invoke(IPC_CHANNELS.GET_WINDOW_STATE);
+      return res || { isMaximized: false, isFullScreen: false, isMinimized: false };
+    } catch {
+      return { isMaximized: false, isFullScreen: false, isMinimized: false };
+    }
+  },
+  setWindowState: async (payload) => {
+    try {
+      return await ipcRenderer.invoke(IPC_CHANNELS.SET_WINDOW_STATE, payload);
+    } catch (err) {
+      const msg = err && typeof err === 'object' && 'message' in err ? err.message : String(err);
+      return { ok: false, error: msg };
+    }
   }
 };
 
