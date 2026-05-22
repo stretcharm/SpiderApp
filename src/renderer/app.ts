@@ -340,10 +340,9 @@ function shouldUseDeferredArt(isFaceDown) {
   return Boolean(CARD_ASSET_SET && CARD_ASSET_SET !== 'builtin' && CARD_ASSET_SET !== 'htdebeer');
 }
 
-// Keep full undo history by default (practically unbounded).
-// Use a very large safe integer instead of Infinity to avoid surprises
-// with some older JSON/stringification/runtime helpers.
-const MAX_HISTORY_DEPTH = Number.MAX_SAFE_INTEGER;
+// Keep a bounded undo history to avoid unbounded memory growth in long
+// play sessions. 500 is a practical default (can be tuned later).
+const MAX_HISTORY_DEPTH = 500;
 
 // Keyed card element cache â€” maps cardId -> HTMLElement so DOM nodes are reused
 // across renders instead of being destroyed and recreated every frame.
@@ -2716,6 +2715,14 @@ function handleCompletion(previousStatus) {
 const VALID_SUITS = new Set(['S', 'H', 'C', 'D']);
 const VALID_STATUSES = new Set(['in_progress', 'won', 'lost']);
 
+// Expected suit multipliers by mode (matches engine/buildDeck logic).
+const MODE_SUIT_MULTIPLIERS = {
+  1: { S: 8, H: 0, C: 0, D: 0 },
+  2: { S: 4, H: 4, C: 0, D: 0 },
+  4: { S: 2, H: 2, C: 2, D: 2 }
+};
+const EXPECTED_DECK_SIZE = 104;
+
 function validateCard(card) {
   if (!card || typeof card !== 'object') return false;
   if (typeof card.id !== 'string' && typeof card.id !== 'number') return false;
@@ -2735,11 +2742,61 @@ function validateRestoredState(s) {
     for (const card of col.up)   { if (!validateCard(card)) return false; }
   }
   if (!Array.isArray(s.stockDeals)) return false;
+  // Validate stock deal card entries as well
+  for (const deal of s.stockDeals) {
+    if (!Array.isArray(deal)) return false;
+    for (const card of deal) {
+      if (!validateCard(card)) return false;
+    }
+  }
   if (typeof s.score !== 'number' || !Number.isFinite(s.score)) return false;
   if (typeof s.moves !== 'number' || !Number.isFinite(s.moves)) return false;
   if (typeof s.completedRuns !== 'number' || s.completedRuns < 0 || s.completedRuns > 8) return false;
   if (typeof s.commandSequence !== 'number') return false;
   if (!Array.isArray(s.commandLog)) return false;
+
+  // Semantic invariants: ensure full deck is present, no duplicates, and
+  // suit distribution matches the expected multipliers for the mode.
+  try {
+    const seen = new Set();
+    const counts = { S: 0, H: 0, C: 0, D: 0 };
+
+    const pushCard = (card) => {
+      if (!validateCard(card)) throw new Error('invalid-card');
+      const id = String(card.id);
+      if (seen.has(id)) throw new Error('duplicate-card-id');
+      seen.add(id);
+      if (!counts.hasOwnProperty(card.suit)) throw new Error('invalid-suit');
+      counts[card.suit] += 1;
+      // Ensure suit is allowed for the selected mode
+      const mult = MODE_SUIT_MULTIPLIERS[s.mode];
+      if (!mult || !mult[card.suit] || mult[card.suit] <= 0) throw new Error('unexpected-suit-for-mode');
+    };
+
+    // columns
+    for (const col of s.columns) {
+      for (const c of col.down) pushCard(c);
+      for (const c of col.up) pushCard(c);
+    }
+    // stock deals
+    for (const deal of s.stockDeals) {
+      for (const c of deal) pushCard(c);
+    }
+    // completed run cards
+    if (Array.isArray(s.completedRunCards)) {
+      for (const c of s.completedRunCards) pushCard(c);
+    }
+
+    if (seen.size !== EXPECTED_DECK_SIZE) return false;
+    // Verify suit counts match expected (multiplier * 13 ranks)
+    const expectedMult = MODE_SUIT_MULTIPLIERS[s.mode];
+    for (const suit of Object.keys(counts)) {
+      const expected = (expectedMult[suit] || 0) * 13;
+      if (counts[suit] !== expected) return false;
+    }
+  } catch (e) {
+    return false;
+  }
   return true;
 }
 

@@ -126,7 +126,11 @@ function createWindow(startFullScreen = false, lastWindowState = null) {
       try {
         mainWindow.show();
         mainWindow.focus();
-        mainWindow.center();
+        // Only center the window when no explicit restored coordinates
+        // were provided. Respect persisted x/y when available.
+        if (typeof winX !== 'number' || typeof winY !== 'number') {
+          mainWindow.center();
+        }
         console.log('Main window ready-to-show and shown.');
       } catch (_e) { void _e; }
     });

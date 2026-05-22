@@ -10,6 +10,24 @@
 ## Executive Summary
 The app is functionally healthy and core gameplay logic is deterministic, with passing unit tests and clean async persistence primitives in main process TypeScript modules. The biggest risks are now maintainability and contract drift during the JS/TS transition, plus persistence restore hardening gaps that can still cause runtime crashes with malformed saved history data.
 
+## Progress Update (May 22, 2026)
+- **Status:** In-progress — short-term fixes started.
+- **Work begun:**
+  - Addressing JS/TS contract drift for IPC and preload layers (short-term backlog #1).
+  - Adding history-array validation on restore to avoid crash-on-undo (short-term backlog #2).
+  - Normalizing `analyzeWinnability` return shape for error paths (short-term backlog #3).
+- **Next actions:** Run full test suite, implement targeted fixes, and re-run tests to verify.
+
+### Latest Actions (May 22, 2026)
+- **Completed:**
+  - Added sanitization for restored `historyPast`/`historyFuture` entries so invalid snapshots are dropped safely.
+  - Bounded `MAX_HISTORY_DEPTH` to a practical default (500) to avoid unbounded memory growth.
+  - Ensured `createWindow` respects persisted `x/y` coordinates and only centers when no coordinates are provided.
+  - Normalized `analyzeWinnability` to always return a complete `WinnabilityResult` shape (includes `difficulty`).
+  - Added a unit test (`tests/winnability.spec.js`) to assert `analyzeWinnability` returns `status`, `runsCompleted`, and `difficulty`.
+  - Ran full test suite — all tests passing after the changes.
+- **In-progress:** Summarize these fixes here and request review; consider adding targeted restore-corruption tests for renderer-level restore flows.
+
 ## Findings (Ordered by Severity)
 
 ### 1. Critical: JS/TS contract drift can hide runtime integration regressions
