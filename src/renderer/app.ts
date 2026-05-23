@@ -4084,19 +4084,99 @@ function confirmAndStartNewGame(seed) {
     );
     if (!ok) return;
   }
-  startNewGame(seed);
+  // Start new game and surface any errors to the user rather than failing silently.
+  try {
+    // startNewGame is async; handle rejections explicitly.
+    const p = startNewGame(seed);
+    if (p && typeof p.catch === 'function') {
+      p.catch((err) => {
+        console.error('Failed to start new game:', err);
+        try { window.alert('Failed to start new game: ' + (err && err.message ? err.message : String(err))); } catch (e) { void e; }
+      });
+    }
+  } catch (err) {
+    console.error('Failed to start new game (sync):', err);
+    try { window.alert('Failed to start new game: ' + (err && err.message ? err.message : String(err))); } catch (e) { void e; }
+  }
 }
 
-function maybePromptNewGameAfterRestore() {
+async function maybePromptNewGameAfterRestore() {
   if (!state || state.status !== 'won') {
     return;
   }
 
-  const shouldStartNew = window.confirm('You completed your last game. Start a new game now?');
-  if (shouldStartNew) {
-    startNewGame(getSeedForNewGame());
-  } else {
-    setStatusDetail('Last game was already completed. Start a new game when you are ready.');
+  // Use an in-app dialog so users can pick the number of suits before
+  // starting a new game and so starting is robust (with error handling).
+  let dlg = document.getElementById('newGamePromptDialog');
+  if (!dlg) {
+    dlg = document.createElement('dialog');
+    dlg.id = 'newGamePromptDialog';
+    dlg.className = 'settings-dialog';
+    dlg.innerHTML = `
+      <form method="dialog" class="settings-panel new-game-prompt">
+        <div class="settings-header">
+          <h2>Start a new game?</h2>
+          <div class="settings-header-actions">
+            <button type="submit" value="cancel" class="settings-close" aria-label="Close">✕</button>
+          </div>
+        </div>
+        <div class="settings-columns">
+          <div class="settings-col-left">
+            <p>You completed your last game. Choose the number of suits for the next deal and start when ready.</p>
+            <label class="settings-row">
+              Number of Suits
+              <select id="newGameModeSelect">
+                <option value="1">1 Suit (Easy)</option>
+                <option value="2">2 Suits (Medium)</option>
+                <option value="4">4 Suits (Hard)</option>
+              </select>
+            </label>
+          </div>
+        </div>
+        <menu class="dialog-actions">
+          <button id="newGameStartBtn" type="submit" value="start" class="primary">Start</button>
+          <button type="submit" value="cancel">Cancel</button>
+        </menu>
+      </form>
+    `;
+    document.body.appendChild(dlg);
+  }
+
+  const modeSelect = dlg.querySelector('#newGameModeSelect');
+  if (modeSelect) modeSelect.value = String(modeSelectEl.value || state.mode || 1);
+
+  dlg.addEventListener('close', async function onclose() {
+    try { dlg.removeEventListener('close', onclose); } catch (e) { void e; }
+    const rv = dlg.returnValue;
+    if (rv === 'start') {
+      const chosenMode = Number((modeSelect && modeSelect.value) || modeSelectEl.value || state.mode || 1);
+      if (modeSelectEl) modeSelectEl.value = String(chosenMode);
+      try {
+        await startNewGame(getSeedForNewGame());
+      } catch (err) {
+        console.error('Failed to start new game after restore:', err);
+        try { window.alert('Failed to start new game: ' + (err && err.message ? err.message : String(err))); } catch (e) { void e; }
+      }
+    } else {
+      setStatusDetail('Last game was already completed. Start a new game when you are ready.');
+    }
+  }, { once: true });
+
+  try {
+    if (!dlg.open) dlg.showModal();
+  } catch (err) {
+    // Fallback to native confirm if <dialog> is unavailable
+    const shouldStartNew = window.confirm('You completed your last game. Start a new game now?');
+    if (shouldStartNew) {
+      try {
+        await startNewGame(getSeedForNewGame());
+      } catch (err2) {
+        console.error('Failed to start new game after restore (fallback):', err2);
+        try { window.alert('Failed to start new game: ' + (err2 && err2.message ? err2.message : String(err2))); } catch (e) { void e; }
+      }
+    } else {
+      setStatusDetail('Last game was already completed. Start a new game when you are ready.');
+    }
   }
 }
 
