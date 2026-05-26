@@ -47,6 +47,82 @@ function safeStringify(obj) {
   }
 }
 
+async function maybePromptNewGameAfterWinNoSave(defaultMode) {
+  // Show the same new-game prompt used after a restored win, but when
+  // the last completed game marker exists without a valid saved snapshot.
+  // This lets users pick number of suits before starting a new deal.
+  let dlg = document.getElementById('newGamePromptDialog');
+  if (!dlg) {
+    dlg = document.createElement('dialog');
+    dlg.id = 'newGamePromptDialog';
+    dlg.className = 'settings-dialog';
+    dlg.innerHTML = `
+      <form method="dialog" class="settings-panel new-game-prompt">
+        <div class="settings-header">
+          <h2>Start a new game?</h2>
+          <div class="settings-header-actions">
+            <button type="submit" value="cancel" class="settings-close" aria-label="Close">✕</button>
+          </div>
+        </div>
+        <div class="settings-columns">
+          <div class="settings-col-left">
+            <p>Your last session finished with a completed game. Choose the number of suits for the next deal and start when ready.</p>
+            <label class="settings-row">
+              Number of Suits
+              <select id="newGameModeSelect">
+                <option value="1">1 Suit (Easy)</option>
+                <option value="2">2 Suits (Medium)</option>
+                <option value="4">4 Suits (Hard)</option>
+              </select>
+            </label>
+          </div>
+        </div>
+        <menu class="dialog-actions">
+          <button id="newGameStartBtn" type="submit" value="start" class="primary">Start</button>
+          <button type="submit" value="cancel">Cancel</button>
+        </menu>
+      </form>
+    `;
+    document.body.appendChild(dlg);
+  }
+
+  const modeSelect = dlg.querySelector('#newGameModeSelect');
+  if (modeSelect) modeSelect.value = String(defaultMode || modeSelectEl.value || 1);
+
+  dlg.addEventListener('close', async function onclose() {
+    try { dlg.removeEventListener('close', onclose); } catch (e) { void e; }
+    const rv = dlg.returnValue;
+    if (rv === 'start') {
+      const chosenMode = Number((modeSelect && modeSelect.value) || modeSelectEl.value || defaultMode || 1);
+      if (modeSelectEl) modeSelectEl.value = String(chosenMode);
+      try {
+        await startNewGame(getSeedForNewGame());
+      } catch (err) {
+        console.error('Failed to start new game after restored marker:', err);
+        try { window.alert('Failed to start new game: ' + (err && err.message ? err.message : String(err))); } catch (e) { void e; }
+      }
+    } else {
+      setStatusDetail('Last game was already completed. Start a new game when you are ready.');
+    }
+  }, { once: true });
+
+  try {
+    if (!dlg.open) dlg.showModal();
+  } catch (err) {
+    const shouldStartNew = window.confirm('You completed your last game. Start a new game now?');
+    if (shouldStartNew) {
+      try {
+        await startNewGame(getSeedForNewGame());
+      } catch (err2) {
+        console.error('Failed to start new game after restored marker (fallback):', err2);
+        try { window.alert('Failed to start new game: ' + (err2 && err2.message ? err2.message : String(err2))); } catch (e) { void e; }
+      }
+    } else {
+      setStatusDetail('Last game was already completed. Start a new game when you are ready.');
+    }
+  }
+}
+
 // Close modal dialogs when user clicks/touches outside them (backdrop).
 function enableDialogBackdropClose(dialog) {
   if (!dialog) return;
@@ -369,7 +445,8 @@ const COMPACT_VISIBLE_RATIO = 0.14;
 const MIN_VISIBLE_UP_RATIO = 0.08;
 const ABSOLUTE_MIN_VISIBLE_PX = 18;
 // Face-down cards always show a fixed-pixel strip regardless of stack depth.
-const VISIBLE_DOWN_PX = 12;
+// Increased to improve readability/counting of hidden cards at stack tops.
+const VISIBLE_DOWN_PX = 18;
 
 let state = null;
 let activeSeed = "";
@@ -2392,6 +2469,14 @@ async function startNewGame(seed) {
   queueSave();
   render();
 
+  // Clear any persisted "last completed game" marker since a new
+  // game has been explicitly started by the user.
+  try {
+    if (window.spiderApi && window.spiderApi.setWindowState) {
+      window.spiderApi.setWindowState({ lastGameCompleted: false });
+    }
+  } catch (e) { void e; }
+
   // Begin precomputing the next game's analysis in background.
   schedulePrecomputeNextGame();
 }
@@ -2707,6 +2792,18 @@ function handleCompletion(previousStatus) {
     try { console.debug('[debug] handleCompletion set pendingVictoryInfo', { len: (state.completedRunCards||[]).length, sample: (state.completedRunCards||[]).slice(0,4) }); } catch (e) { void e; }
     setStatusDetail("Game won. Your result has been added to the statistics.");
     victoryAnimationRequested = true;
+    try {
+      if (window.spiderApi && window.spiderApi.setWindowState) {
+        console.debug('[debug] handleCompletion: setting lastGameCompleted', { activeSeed, mode: state.mode });
+        window.spiderApi.setWindowState({ lastGameCompleted: true, lastGameMode: state.mode })
+          .then((res) => console.debug('[debug] setWindowState result', res))
+          .catch((err) => console.warn('[debug] setWindowState failed', err));
+      } else {
+        console.debug('[debug] handleCompletion: spiderApi.setWindowState not available');
+      }
+    } catch (e) {
+      console.warn('[debug] handleCompletion: setWindowState threw', e);
+    }
   } else if (state.status === "lost") {
     setStatusDetail("No more legal moves. This result has been added to the statistics.");
   }
@@ -4101,7 +4198,9 @@ function confirmAndStartNewGame(seed) {
 }
 
 async function maybePromptNewGameAfterRestore() {
+  console.debug('[debug] maybePromptNewGameAfterRestore invoked, state:', state && state.status);
   if (!state || state.status !== 'won') {
+    console.debug('[debug] maybePromptNewGameAfterRestore early exit: state not won', state && state.status);
     return;
   }
 
@@ -4163,13 +4262,19 @@ async function maybePromptNewGameAfterRestore() {
   }, { once: true });
 
   try {
-    if (!dlg.open) dlg.showModal();
+    if (!dlg.open) {
+      console.debug('[debug] maybePromptNewGameAfterRestore: calling dlg.showModal()');
+      dlg.showModal();
+      console.debug('[debug] maybePromptNewGameAfterRestore: dlg.showModal() returned');
+    }
   } catch (err) {
+    console.debug('[debug] maybePromptNewGameAfterRestore: dlg.showModal() threw', err);
     // Fallback to native confirm if <dialog> is unavailable
     const shouldStartNew = window.confirm('You completed your last game. Start a new game now?');
     if (shouldStartNew) {
       try {
         await startNewGame(getSeedForNewGame());
+        console.debug('[debug] maybePromptNewGameAfterRestore: fallback confirm -> started new game');
       } catch (err2) {
         console.error('Failed to start new game after restore (fallback):', err2);
         try { window.alert('Failed to start new game: ' + (err2 && err2.message ? err2.message : String(err2))); } catch (e) { void e; }
@@ -4873,12 +4978,36 @@ async function bootstrap() {
   try {
     const restored = await restoreFromPersistence();
     if (!restored) {
-      startNewGame(randomSeed());
+      // If a valid saved snapshot wasn't restored, check whether the
+      // previous session finished with a win (lastGameCompleted marker).
+      // If so, prompt the user instead of automatically starting a new game.
+      let lastState = null;
+      try {
+        if (window.spiderApi && window.spiderApi.getWindowState) {
+            console.debug('[debug] startup: calling getWindowState()');
+            lastState = await window.spiderApi.getWindowState();
+            console.debug('[debug] startup: getWindowState returned', lastState);
+        }
+      } catch (e) { void e; }
+
+      if (lastState && lastState.lastGameCompleted) {
+        console.debug('[debug] startup: lastGameCompleted marker found', lastState);
+        try {
+          await maybePromptNewGameAfterWinNoSave(lastState.lastGameMode || Number(modeSelectEl.value) || 1);
+        } catch (e) {
+          console.error('Prompt after completed-marker failed, falling back to new game:', e);
+          startNewGame(randomSeed());
+        }
+      } else {
+        console.debug('[debug] startup: no lastGameCompleted marker, starting new game');
+        startNewGame(randomSeed());
+      }
     } else {
       pendingAnimationPlan = null;
       updateSuitBadge();
       render();
-      maybePromptNewGameAfterRestore();
+      console.debug('[debug] startup: restored snapshot found, calling maybePromptNewGameAfterRestore (state.status=', state && state.status, ')');
+      try { maybePromptNewGameAfterRestore(); } catch (e) { console.warn('[debug] maybePromptNewGameAfterRestore threw', e); }
       // After the initial render the card elements exist â€” recompute sizing
       // and re-render a few times (rAF + timed retries + load event) so
       // overlap calculations use real measurements and catch late shifts

@@ -525,6 +525,78 @@ select option:disabled {
   color: var(--ink);
 }
 
+/* Dialog action buttons: make Start/Cancel match app button styles */
+.settings-panel menu.dialog-actions {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+  padding: 0;
+  margin-top: 12px;
+}
+
+.settings-panel menu.dialog-actions button {
+  border-radius: 10px;
+  border: 1px solid var(--surface-border-strong);
+  background: var(--surface-1);
+  color: var(--ink);
+  padding: 8px 14px;
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.06s ease;
+}
+
+.settings-panel menu.dialog-actions button:hover:not(:disabled) {
+  background: var(--surface-2);
+  border-color: var(--surface-border-strong);
+}
+
+/* Primary action in dialogs (Start) should mirror .controls button.is-primary */
+.settings-panel menu.dialog-actions button.primary {
+  background: linear-gradient(180deg, var(--accent), color-mix(in srgb, var(--accent) 78%, black));
+  color: #08151f;
+  border-color: color-mix(in srgb, var(--accent) 60%, black);
+  box-shadow: 0 1px 0 rgba(255,255,255,0.25) inset, 0 6px 18px var(--accent-soft);
+}
+
+.settings-panel menu.dialog-actions button.primary:hover:not(:disabled) {
+  background: linear-gradient(180deg, var(--accent-strong), var(--accent));
+  color: #08151f;
+}
+
+/* Improve select contrast/visibility inside settings dialogs */
+.settings-panel select,
+.settings-row select {
+  background: linear-gradient(180deg, rgba(255,255,255,0.03), rgba(0,0,0,0.03));
+  color: var(--ink);
+  border: 1px solid var(--surface-border-strong);
+  padding: 8px 12px;
+  border-radius: 10px;
+  -webkit-appearance: none;
+  appearance: none;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.02);
+}
+
+.settings-panel select:focus-visible,
+.settings-row select:focus-visible {
+  outline: var(--focus-thickness) solid var(--focus-color);
+  outline-offset: var(--focus-offset);
+  border-color: var(--accent-ring);
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.settings-panel select option,
+.settings-row select option {
+  background: var(--surface-1);
+  color: var(--ink);
+}
+
+.settings-panel select option:checked,
+.settings-row select option:checked {
+  background: var(--accent);
+  color: #08151f;
+}
+
 /* Themed custom select used for settings dialog to avoid native dropdown issues */
 .themed-select-wrapper {
   position: relative;

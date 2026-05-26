@@ -23,18 +23,19 @@ console.log('Main process starting. __dirname=', __dirname);
 let mainWindow = null;
 let windowStatePath = null;
 let pendingWindowStateWrite = null;
+let extraWindowState = {};
 const WINDOW_STATE_WRITE_DEBOUNCE_MS = 250;
 
 function collectWindowState() {
   try {
     if (!mainWindow) return null;
     const bounds = mainWindow.getBounds();
-    return {
+    return Object.assign({
       version: 1,
       bounds,
       isMaximized: mainWindow.isMaximized(),
       isFullScreen: mainWindow.isFullScreen()
-    };
+    }, extraWindowState || {});
   } catch {
     return null;
   }
@@ -224,6 +225,7 @@ ipcMain.handle(IPC_CHANNELS.GET_WINDOW_STATE, async () => {
 
 ipcMain.handle(IPC_CHANNELS.SET_WINDOW_STATE, async (_event, payload) => {
   try {
+    console.debug && console.debug('[main] SET_WINDOW_STATE payload:', payload);
     if (!mainWindow) return { ok: false, error: 'no-window' };
     const state = payload && payload.state ? String(payload.state) : '';
     if (state === 'maximize') {
@@ -237,6 +239,35 @@ ipcMain.handle(IPC_CHANNELS.SET_WINDOW_STATE, async (_event, payload) => {
     } else if (state === 'toggle-fullscreen') {
       mainWindow.setFullScreen(!mainWindow.isFullScreen());
     }
+    // Merge any extra window-state keys passed by the renderer (e.g. lastGameCompleted)
+    try {
+      if (payload && typeof payload === 'object') {
+        const extras = Object.assign({}, payload);
+        delete extras.state;
+        let hasExtra = false;
+        for (const k of Object.keys(extras)) {
+          if (typeof extras[k] !== 'undefined') {
+            extraWindowState[k] = extras[k];
+            hasExtra = true;
+          }
+        }
+            if (hasExtra) {
+              // Persist updated window state (debounced)
+              scheduleWindowStateSave();
+              // If an important marker like lastGameCompleted was set, write
+              // the window-state file immediately to avoid losing it when the
+              // app is closed quickly after the win.
+              try {
+                if (windowStatePath) {
+                  const st = collectWindowState();
+                  if (st) await atomicWriteJson(windowStatePath, st);
+                }
+              } catch (writeErr) {
+                console.warn('Immediate window-state write failed:', writeErr);
+              }
+            }
+      }
+    } catch (_e) { /* ignore */ }
     // Persist the changed state
     scheduleWindowStateSave();
     return { ok: true };
@@ -264,6 +295,20 @@ app.whenReady().then(async () => {
   let lastWindowState = null;
   try {
     lastWindowState = await readJsonOrDefault(windowStatePath, null);
+  } catch (_e) { void _e; }
+  // If the persisted window-state file contained extra keys (for example
+  // `lastGameCompleted` written by the renderer), load them into
+  // `extraWindowState` so `getWindowState()` will return them on startup.
+  try {
+    if (lastWindowState && typeof lastWindowState === 'object') {
+      const copy = Object.assign({}, lastWindowState);
+      // Remove known window-state fields so extras don't collide
+      delete copy.version;
+      delete copy.bounds;
+      delete copy.isMaximized;
+      delete copy.isFullScreen;
+      extraWindowState = copy;
+    }
   } catch (_e) { void _e; }
   const startFull = Boolean((lastWindowState && lastWindowState.isFullScreen) || (prefs && prefs.ui && prefs.ui.startFullScreen));
   createWindow(startFull, lastWindowState);
