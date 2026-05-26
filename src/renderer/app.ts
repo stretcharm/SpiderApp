@@ -88,6 +88,7 @@ async function maybePromptNewGameAfterWinNoSave(defaultMode) {
 
   const modeSelect = dlg.querySelector('#newGameModeSelect');
   if (modeSelect) modeSelect.value = String(defaultMode || modeSelectEl.value || 1);
+  try { enhanceSelects(dlg); } catch (e) { void e; }
 
   dlg.addEventListener('close', async function onclose() {
     try { dlg.removeEventListener('close', onclose); } catch (e) { void e; }
@@ -4243,6 +4244,7 @@ async function maybePromptNewGameAfterRestore() {
 
   const modeSelect = dlg.querySelector('#newGameModeSelect');
   if (modeSelect) modeSelect.value = String(modeSelectEl.value || state.mode || 1);
+  try { enhanceSelects(dlg); } catch (e) { void e; }
 
   dlg.addEventListener('close', async function onclose() {
     try { dlg.removeEventListener('close', onclose); } catch (e) { void e; }
@@ -4767,10 +4769,10 @@ function wireSettings() {
     });
   }
 
-  // Enhance select controls inside the settings dialog with custom themed menus
-  function enhanceSettingsSelects() {
-    if (!settingsDialogEl) return;
-    const selects = Array.from(settingsDialogEl.querySelectorAll('select'));
+  // Enhance select controls inside a given dialog/root with custom themed menus
+  function enhanceSelects(rootEl) {
+    if (!rootEl) return;
+    const selects = Array.from(rootEl.querySelectorAll('select'));
     selects.forEach((sel) => {
       if (sel.dataset.themed === '1') return;
       // Hide native select visually but keep it in DOM for value/ids
@@ -4881,9 +4883,14 @@ function wireSettings() {
       wrapper.appendChild(menu);
       sel.parentNode.insertBefore(wrapper, sel.nextSibling);
       sel.dataset.themed = '1';
-      // Close menu when dialog closes
-      settingsDialogEl.addEventListener('close', () => closeMenu());
+      // Close menu when dialog/root closes
+      rootEl.addEventListener('close', () => closeMenu());
     });
+  }
+
+  function enhanceSettingsSelects() {
+    if (!settingsDialogEl) return;
+    try { enhanceSelects(settingsDialogEl); } catch (e) { void e; }
   }
 }
 
