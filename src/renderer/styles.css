@@ -50,7 +50,8 @@
   --animation-scale: 1;
   --card-settle-duration: calc(220ms * var(--animation-scale));
   --hint-animation-duration: calc(1.4s * var(--animation-scale));
-  --victory-animation-duration: calc(1.6s * var(--animation-scale));
+  --victory-animation-scale: var(--animation-scale);
+  --victory-animation-duration: calc(1.6s * var(--victory-animation-scale));
   --run-slot-land-duration: calc(620ms * var(--animation-scale));
 
   /* User-customizable: focus ring */
@@ -213,6 +214,7 @@
 :root[data-animation-speed="slow"]   { --animation-scale: 1.8; }
 :root[data-animation-speed="fast"]   { --animation-scale: 0.55; }
 :root[data-animation-speed="off"]    { --animation-scale: 0; }
+:root[data-animation-speed="off"]    { --victory-animation-scale: 0.55; }
 
 /* Ensure the victory light pulse remains visible/animated even when
    the user has globally disabled other animations via the speed setting.

@@ -551,6 +551,11 @@ function getAnimationScale() {
   return 1;
 }
 
+function getVictoryAnimationScale() {
+  const scale = getAnimationScale();
+  return scale <= 0 ? 0.55 : scale;
+}
+
 function getCompletionTimingProfile() {
   const scale = getAnimationScale();
   return {
@@ -603,8 +608,8 @@ function getAnimRunCount(options) {
 }
 
 function playVictoryBurst() {
-  const scale = getAnimationScale();
-  if (scale <= 0 || isReducedMotionPreferred()) return;
+  const scale = getVictoryAnimationScale();
+  if (isReducedMotionPreferred()) return;
 
   const boardRect = boardEl.getBoundingClientRect();
   if (boardRect.width < 120 || boardRect.height < 120) return;
@@ -1477,7 +1482,7 @@ function playReturnAnimation(completedRunCards, options = {}) {
 
   victoryReturnAnimationRunning = true;
   let latestEndMs = 0;
-  const scale = getAnimationScale();
+  const scale = getVictoryAnimationScale();
   const columnEls = Array.from(boardEl.querySelectorAll('.column'));
 
   completedRunCards.forEach((card, slotIndex) => {
@@ -1564,6 +1569,7 @@ function playReturnAnimation(completedRunCards, options = {}) {
 function animateWaterfall(completedRunCards, options = {}) {
   const runCount = getAnimRunCount(options);
   victoryReturnAnimationRunning = true;
+  const scale = getVictoryAnimationScale();
   const boardRect = boardEl.getBoundingClientRect();
   // Use broader areas of the board for gathering and final pile so the
   // celebration uses more of the table space instead of clustering near
@@ -1608,9 +1614,9 @@ function animateWaterfall(completedRunCards, options = {}) {
       debugLog('[debug] animateWaterfall appended flyer', animCard.id);
       void flyer.offsetHeight; // force reflow so initial position is committed before transition starts
 
-      const delay1 = Math.max(0, Math.round((slotIndex * 60 + i * 15) * getAnimationScale()));
-      const dur1 = Math.max(8, Math.round(420 * getAnimationScale()));
-      const dur2 = Math.max(8, Math.round(320 * getAnimationScale()));
+      const delay1 = Math.max(0, Math.round((slotIndex * 60 + i * 15) * scale));
+      const dur1 = Math.max(8, Math.round(420 * scale));
+      const dur2 = Math.max(8, Math.round(320 * scale));
 
       window.requestAnimationFrame(() => {
         flyer.style.transition = `transform ${dur1}ms cubic-bezier(0.2,0.8,0.2,1) ${delay1}ms, opacity ${dur1}ms linear ${delay1}ms`;
@@ -1631,9 +1637,9 @@ function animateWaterfall(completedRunCards, options = {}) {
 
       window.setTimeout(() => {
         flyer.remove();
-      }, delay1 + dur1 + dur2 + Math.max(8, Math.round(240 * getAnimationScale())));
+      }, delay1 + dur1 + dur2 + Math.max(8, Math.round(240 * scale)));
 
-      latest = Math.max(latest, delay1 + dur1 + dur2 + Math.max(8, Math.round(240 * getAnimationScale())));
+      latest = Math.max(latest, delay1 + dur1 + dur2 + Math.max(8, Math.round(240 * scale)));
     }
   });
 
@@ -1649,6 +1655,7 @@ function animateWaterfall(completedRunCards, options = {}) {
 function animateFanOutBySuit(completedRunCards, options = {}) {
   const runCount = getAnimRunCount(options);
   victoryReturnAnimationRunning = true;
+  const scale = getVictoryAnimationScale();
   const boardRect = boardEl.getBoundingClientRect();
   const center = { x: boardRect.left + boardRect.width / 2, y: boardRect.top + boardRect.height / 2 };
   const suits = { S: [], H: [], C: [], D: [] };
@@ -1699,8 +1706,8 @@ function animateFanOutBySuit(completedRunCards, options = {}) {
         const radius = 80 + runIdx * 6;
         const tx = suitCenter.x + Math.cos(angle) * radius - initialLeft;
         const ty = suitCenter.y + Math.sin(angle) * radius - initialTop;
-        const delay = Math.max(0, Math.round((runIdx * 90 + i * 12) * getAnimationScale()));
-        const dur = Math.max(8, Math.round(520 * getAnimationScale()));
+        const delay = Math.max(0, Math.round((runIdx * 90 + i * 12) * scale));
+        const dur = Math.max(8, Math.round(520 * scale));
 
         window.requestAnimationFrame(() => {
           flyer.style.transition = `transform ${dur}ms cubic-bezier(0.2,0.8,0.2,1) ${delay}ms, opacity ${dur}ms linear ${delay}ms`;
@@ -1708,8 +1715,8 @@ function animateFanOutBySuit(completedRunCards, options = {}) {
           flyer.style.opacity = '0.95';
         });
 
-        window.setTimeout(() => flyer.remove(), delay + dur + Math.max(8, Math.round(220 * getAnimationScale())));
-        latest = Math.max(latest, delay + dur + Math.max(8, Math.round(220 * getAnimationScale())));
+        window.setTimeout(() => flyer.remove(), delay + dur + Math.max(8, Math.round(220 * scale)));
+        latest = Math.max(latest, delay + dur + Math.max(8, Math.round(220 * scale)));
       }
     });
   });
@@ -1725,6 +1732,7 @@ function animateFanOutBySuit(completedRunCards, options = {}) {
 
 function animateRoyalMarch(completedRunCards, options = {}) {
   victoryReturnAnimationRunning = true;
+  const scale = getVictoryAnimationScale();
   const boardRect = boardEl.getBoundingClientRect();
   const topY = boardRect.top + 40;
   const spacingX = Math.max(64, Math.floor(boardRect.width / Math.max(1, completedRunCards.length)));
@@ -1761,15 +1769,15 @@ function animateRoyalMarch(completedRunCards, options = {}) {
 
       const targetX = boardRect.left + idx * spacingX;
       const targetY = topY + r * 18;
-      const delay = Math.max(0, Math.round((r * 100 + idx * 40) * getAnimationScale()));
-      const dur = Math.max(8, Math.round(420 * getAnimationScale()));
+      const delay = Math.max(0, Math.round((r * 100 + idx * 40) * scale));
+      const dur = Math.max(8, Math.round(420 * scale));
       window.requestAnimationFrame(() => {
         flyer.style.transition = `transform ${dur}ms cubic-bezier(0.2,0.8,0.2,1) ${delay}ms`;
         flyer.style.transform = `translate(${targetX - initialLeft}px, ${targetY - initialTop}px) scale(0.8)`;
       });
 
-      window.setTimeout(() => flyer.remove(), delay + dur + Math.max(8, Math.round(180 * getAnimationScale())));
-      latest = Math.max(latest, delay + dur + Math.max(8, Math.round(180 * getAnimationScale())));
+      window.setTimeout(() => flyer.remove(), delay + dur + Math.max(8, Math.round(180 * scale)));
+      latest = Math.max(latest, delay + dur + Math.max(8, Math.round(180 * scale)));
     }
   });
   window.setTimeout(() => {
@@ -1784,6 +1792,7 @@ function animateRoyalMarch(completedRunCards, options = {}) {
 function animateReverseBuild(completedRunCards, options = {}) {
   const runCount = getAnimRunCount(options);
   victoryReturnAnimationRunning = true;
+  const scale = getVictoryAnimationScale();
   const boardRect = boardEl.getBoundingClientRect();
   const corner = { x: boardRect.right - 80, y: boardRect.top + 40 };
   let latest = 0;
@@ -1818,15 +1827,15 @@ function animateReverseBuild(completedRunCards, options = {}) {
       document.body.appendChild(flyer);
       void flyer.offsetHeight; // force reflow so initial position is committed before transition starts
 
-      const delay = Math.max(0, Math.round((idx * 90 + pass * 60) * getAnimationScale()));
-      const dur = Math.max(8, Math.round(360 * getAnimationScale()));
+      const delay = Math.max(0, Math.round((idx * 90 + pass * 60) * scale));
+      const dur = Math.max(8, Math.round(360 * scale));
       window.requestAnimationFrame(() => {
         flyer.style.transition = `transform ${dur}ms cubic-bezier(0.2,0.8,0.2,1) ${delay}ms, opacity ${dur}ms linear ${delay}ms`;
         flyer.style.transform = `translate(${corner.x - initialLeft + (Math.random() * 40 - 20)}px, ${corner.y - initialTop + (Math.random() * 30 - 15)}px) scale(0.7)`;
         flyer.style.opacity = '0.9';
       });
-      window.setTimeout(() => flyer.remove(), delay + dur + Math.max(8, Math.round(180 * getAnimationScale())));
-      latest = Math.max(latest, delay + dur + Math.max(8, Math.round(180 * getAnimationScale())));
+      window.setTimeout(() => flyer.remove(), delay + dur + Math.max(8, Math.round(180 * scale)));
+      latest = Math.max(latest, delay + dur + Math.max(8, Math.round(180 * scale)));
     });
   }
   // After reverse passes, spin remaining aces (visual only)
@@ -1858,12 +1867,12 @@ function animateReverseBuild(completedRunCards, options = {}) {
       aceEl.style.willChange = 'transform, opacity';
       document.body.appendChild(aceEl);
       void aceEl.offsetHeight; // force reflow so initial position is committed before transition starts
-      const aceDur = Math.max(8, Math.round(900 * getAnimationScale()));
+      const aceDur = Math.max(8, Math.round(900 * scale));
       window.requestAnimationFrame(() => {
         aceEl.style.transition = `transform ${aceDur}ms cubic-bezier(0.2,0.8,0.2,1) 0ms`;
         aceEl.style.transform = 'rotate(720deg) scale(0.9)';
       });
-      window.setTimeout(() => aceEl.remove(), Math.max(16, Math.round(1000 * getAnimationScale())));
+      window.setTimeout(() => aceEl.remove(), Math.max(16, Math.round(1000 * scale)));
     });
   }, latest + 240);
 
@@ -1873,12 +1882,13 @@ function animateReverseBuild(completedRunCards, options = {}) {
       completeRunSlotsEl.style.visibility = 'hidden';
     }
     window.setTimeout(() => { victoryReturnAnimationRunning = false; }, 1400);
-  }, latest + Math.max(40, Math.round(1400 * getAnimationScale())));
+  }, latest + Math.max(40, Math.round(1400 * scale)));
 }
 
 function animateWaterwheel(completedRunCards, options = {}) {
   const runCount = getAnimRunCount(options);
   victoryReturnAnimationRunning = true;
+  const scale = getVictoryAnimationScale();
   const boardRect = boardEl.getBoundingClientRect();
   const center = { x: boardRect.left + boardRect.width / 2, y: boardRect.top + boardRect.height / 2 };
   // Increase radius so the wheel reaches farther across the play area.
@@ -1918,7 +1928,6 @@ function animateWaterwheel(completedRunCards, options = {}) {
       const angle = (idxCounter / total) * Math.PI * 2;
       const tx = center.x + Math.cos(angle) * radius - initialLeft;
       const ty = center.y + Math.sin(angle) * radius - initialTop;
-      const scale = getAnimationScale();
       const delay = Math.max(0, Math.round((idxCounter * 18) * scale));
       const dur = Math.max(8, Math.round(520 * scale));
       const spinDur = Math.max(8, Math.round(800 * scale));
@@ -1949,6 +1958,7 @@ function animateWaterwheel(completedRunCards, options = {}) {
 function animateShuffle(completedRunCards, options = {}) {
   const runCount = getAnimRunCount(options);
   victoryReturnAnimationRunning = true;
+  const scale = getVictoryAnimationScale();
   const boardRect = boardEl.getBoundingClientRect();
   const center = { x: boardRect.left + boardRect.width / 2, y: boardRect.top + boardRect.height / 2 };
   let latest = 0;
@@ -1981,8 +1991,8 @@ function animateShuffle(completedRunCards, options = {}) {
       document.body.appendChild(flyer);
       void flyer.offsetHeight; // force reflow so initial position is committed before transition starts
 
-      const delay = idx * 40 + i * 12;
-      const dur = 240 + Math.round(Math.random() * 240);
+      const delay = Math.max(0, Math.round((idx * 40 + i * 12) * scale));
+      const dur = Math.max(8, Math.round((240 + Math.random() * 240) * scale));
       window.requestAnimationFrame(() => {
         flyer.style.transition = `transform ${dur}ms cubic-bezier(0.2,0.8,0.2,1) ${delay}ms, opacity ${dur}ms linear ${delay}ms`;
         // Spread the shuffle targets across a larger portion of the board so
@@ -1994,8 +2004,8 @@ function animateShuffle(completedRunCards, options = {}) {
         flyer.style.opacity = '0.9';
       });
 
-      window.setTimeout(() => flyer.remove(), delay + dur + 180);
-      latest = Math.max(latest, delay + dur + 180);
+      window.setTimeout(() => flyer.remove(), delay + dur + Math.max(8, Math.round(180 * scale)));
+      latest = Math.max(latest, delay + dur + Math.max(8, Math.round(180 * scale)));
     }
   });
   window.setTimeout(() => {
