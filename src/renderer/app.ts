@@ -530,6 +530,8 @@ let currentWinnabilityAnalysis = null; // analysis for the activeSeed
 const COMPLETION_RUN_CARD_COUNT = 13;
 const COMPLETION_CARD_STAGGER_MS = 20;
 const COMPLETION_MOVE_DURATION_MS = 820;
+const VICTORY_SPARK_COUNT = 52;
+const VICTORY_SPARK_COLORS = ['#ffe17a', '#7de3ff', '#ff8f6b', '#7df39a', '#f7f0d3'];
 
 // Read the UI animation scale from CSS so JS-driven animations match CSS.
 function getAnimationScale() {
@@ -598,6 +600,54 @@ function getAnimRunCount(options) {
     return COMPLETION_RUN_CARD_COUNT;
   }
   return COMPLETION_RUN_CARD_COUNT;
+}
+
+function playVictoryBurst() {
+  const scale = getAnimationScale();
+  if (scale <= 0 || isReducedMotionPreferred()) return;
+
+  const boardRect = boardEl.getBoundingClientRect();
+  if (boardRect.width < 120 || boardRect.height < 120) return;
+
+  const centerX = boardRect.left + boardRect.width / 2;
+  const centerY = boardRect.top + boardRect.height * 0.43;
+  const spread = Math.max(180, Math.min(boardRect.width, boardRect.height) * 0.46);
+  const ringDuration = Math.max(180, Math.round(760 * scale));
+  const sparkDuration = Math.max(220, Math.round(1180 * scale));
+
+  for (let i = 0; i < 3; i += 1) {
+    const ring = document.createElement('div');
+    ring.className = 'victory-burst-ring';
+    ring.style.left = `${centerX}px`;
+    ring.style.top = `${centerY}px`;
+    ring.style.setProperty('--ring-size', `${Math.round(spread * (0.5 + i * 0.18))}px`);
+    ring.style.setProperty('--ring-delay', `${Math.round(i * 95 * scale)}ms`);
+    ring.style.setProperty('--ring-duration', `${ringDuration}ms`);
+    document.body.appendChild(ring);
+    window.setTimeout(() => ring.remove(), ringDuration + Math.round(i * 95 * scale) + 80);
+  }
+
+  for (let i = 0; i < VICTORY_SPARK_COUNT; i += 1) {
+    const angle = (i / VICTORY_SPARK_COUNT) * Math.PI * 2 + (Math.random() * 0.28 - 0.14);
+    const distance = spread * (0.35 + Math.random() * 0.85);
+    const size = Math.round(5 + Math.random() * 9);
+    const sparkColor = VICTORY_SPARK_COLORS[i % VICTORY_SPARK_COLORS.length];
+    const spark = document.createElement('div');
+    spark.className = 'victory-spark';
+    spark.style.left = `${centerX}px`;
+    spark.style.top = `${centerY}px`;
+    spark.style.width = `${size}px`;
+    spark.style.height = `${Math.max(4, Math.round(size * 0.42))}px`;
+    spark.style.color = sparkColor;
+    spark.style.background = sparkColor;
+    spark.style.setProperty('--spark-x', `${Math.cos(angle) * distance}px`);
+    spark.style.setProperty('--spark-y', `${Math.sin(angle) * distance + boardRect.height * 0.14}px`);
+    spark.style.setProperty('--spark-rotate', `${Math.round(220 + Math.random() * 540)}deg`);
+    spark.style.setProperty('--spark-delay', `${Math.round(Math.random() * 170 * scale)}ms`);
+    spark.style.setProperty('--spark-duration', `${sparkDuration + Math.round(Math.random() * 260 * scale)}ms`);
+    document.body.appendChild(spark);
+    window.setTimeout(() => spark.remove(), sparkDuration + Math.round(430 * scale));
+  }
 }
 
 if (window.spiderProgression && window.spiderProgression.createDefaultProgression) {
@@ -956,6 +1006,9 @@ function removeAllVictoryFlyers() {
       '.victory-reverse-flyer',
       '.victory-wheel-flyer',
       '.victory-shuffle-flyer',
+      '.victory-ace-flyer',
+      '.victory-burst-ring',
+      '.victory-spark',
       '.completion-flyer',
       '.completion-flyer-run'
     ];
@@ -2008,6 +2061,7 @@ function playVictoryReturnAnimation() {
       setStatusDetail(`Showing animation: ${display}.`);
     }
   } catch (e) { void e; }
+  playVictoryBurst();
   switch (choice) {
     case 'waterfall':
       animateWaterfall(completedRunCards, opts);
