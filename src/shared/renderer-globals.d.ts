@@ -1,9 +1,39 @@
 import type { GameState, Command, ApplyCommandResult } from '../engine/types';
 
+export type SaveSnapshot = {
+  version: number;
+  state: GameState;
+  activeSeed: string;
+  selection: any;
+  clickCycle: any;
+  historyPast: GameState[];
+  historyFuture: GameState[];
+  hintCount: number;
+  elapsedMs: number;
+  theme: string;
+  cardFrontSet: string;
+  cardBackSet: string;
+  stackingMode: string;
+  maxFaceUpCards: number;
+  winnableGuaranteeMode: boolean;
+  recordedSeeds: string[];
+};
+
+export type WindowState = {
+  version?: number;
+  bounds?: { x?: number; y?: number; width?: number; height?: number };
+  isMaximized?: boolean;
+  isFullScreen?: boolean;
+  isMinimized?: boolean;
+  lastGameCompleted?: boolean;
+  lastGameMode?: number;
+  [key: string]: any;
+};
+
 declare global {
   interface SpiderApi {
-    saveGame(payload: GameState): Promise<{ ok: boolean }>;
-    loadGame(): Promise<GameState | null>;
+    saveGame(payload: SaveSnapshot): Promise<{ ok: boolean }>;
+    loadGame(): Promise<SaveSnapshot | null>;
     saveStats(payload: any): Promise<{ ok: boolean }>;
     loadStats(): Promise<any | null>;
     saveAchievements(payload: any): Promise<{ ok: boolean }>;
@@ -13,6 +43,8 @@ declare global {
     exitApp(): Promise<{ ok: boolean }>;
     getAppVersion(): Promise<string | null>;
     getIsPackaged(): Promise<boolean | null>;
+    getWindowState(): Promise<WindowState>;
+    setWindowState(payload: { state?: string; [key: string]: any }): Promise<{ ok: boolean; error?: string }>;
   }
 
   interface SpiderEngine {

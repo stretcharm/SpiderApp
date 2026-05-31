@@ -12,6 +12,13 @@
 - `npm run build` passed, with a Node module-type warning for `rollup.config.js`.
 - `npm run test:e2e` passed: 3 Electron UI tests.
 
+## Progress Since Review
+- Renderer global API declarations now include the real save snapshot shape and window-state API methods, reducing preload/API contract drift.
+- Statistics UI now has `Overall`, `1 Suit`, `2 Suits`, and `4 Suits` tabs, top-10 single-line leaderboard rows, overall leaderboard suit labels, best loss streak tracking, and Overall totals for points/moves.
+- Stock-deal and invalid-run move attempts now show specific status messages instead of generic failures.
+- Main-process routine startup/window logs and renderer debug traces are gated behind explicit debug flags (`SPIDER_DEBUG=1`, renderer `?debug=1`, or renderer `localStorage` key `SPIDER_DEBUG=1`). The temporary `window.__spiderDebug` surface is only exposed when renderer debug mode is enabled.
+- The `src/main/main.js` lint warning has been fixed; the latest `npm run lint` passes with no warnings.
+
 ## Executive Summary
 The core solitaire engine remains the healthiest part of the app: deterministic setup/replay, rule validation, hint ranking, persistence primitives, and baseline tests are in good shape. The app also shows clear progress since the May 22 review: history restore is validated, undo depth is capped, window coordinates are respected, persistence uses async atomic writes, stock-deal handling is centralized, and renderer card-node caching has been added.
 

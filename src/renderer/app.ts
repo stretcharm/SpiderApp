@@ -28,6 +28,29 @@ const statChipRunsValueEl = document.getElementById("statChipRunsValue") as any;
 const bottomControlsEl = document.querySelector('.bottom-controls') as any;
 const devTestVictoryButtonEl = document.getElementById('devTestVictoryButton') as any;
 
+function isRendererDebugEnabled() {
+  try {
+    const params = new URLSearchParams(window.location.search || "");
+    return params.get("debug") === "1" || window.localStorage.getItem("SPIDER_DEBUG") === "1";
+  } catch {
+    return false;
+  }
+}
+
+const RENDERER_DEBUG = isRendererDebugEnabled();
+
+function debugLog(...args) {
+  if (RENDERER_DEBUG) {
+    console.debug(...args);
+  }
+}
+
+function debugWarn(...args) {
+  if (RENDERER_DEBUG) {
+    console.warn(...args);
+  }
+}
+
 function safeStringify(obj) {
   try {
     return JSON.stringify(obj);
@@ -1452,9 +1475,9 @@ function playReturnAnimation(completedRunCards, options = {}) {
       const cardDelayMs = Math.max(0, Math.round((slotIndex * 110 + i * 35) * scale));
       const durationMs = Math.max(8, Math.round(1100 * scale));
 
-      try { console.debug('[debug] playReturnAnimation creating flyer', animCard.id, 'slot', slotIndex); } catch (e) { void e; }
+      debugLog('[debug] playReturnAnimation creating flyer', animCard.id, 'slot', slotIndex);
       document.body.appendChild(flyer);
-      try { console.debug('[debug] playReturnAnimation appended flyer', animCard.id); } catch (e) { void e; }
+      debugLog('[debug] playReturnAnimation appended flyer', animCard.id);
       void flyer.offsetHeight; // force reflow so initial position is committed before transition starts
 
       window.requestAnimationFrame(() => {
@@ -1527,9 +1550,9 @@ function animateWaterfall(completedRunCards, options = {}) {
       flyer.style.transformOrigin = 'top left';
       flyer.style.willChange = 'transform, opacity';
 
-      try { console.debug('[debug] animateWaterfall creating flyer', animCard.id, 'slot', slotIndex); } catch (e) { void e; }
+      debugLog('[debug] animateWaterfall creating flyer', animCard.id, 'slot', slotIndex);
       document.body.appendChild(flyer);
-      try { console.debug('[debug] animateWaterfall appended flyer', animCard.id); } catch (e) { void e; }
+      debugLog('[debug] animateWaterfall appended flyer', animCard.id);
       void flyer.offsetHeight; // force reflow so initial position is committed before transition starts
 
       const delay1 = Math.max(0, Math.round((slotIndex * 60 + i * 15) * getAnimationScale()));
@@ -1944,10 +1967,10 @@ function generateDevCompletedRunCards(count = 8) {
 }
 
 function playVictoryReturnAnimation() {
-  try { console.debug('[debug] playVictoryReturnAnimation invoked', { pending: !!pendingVictoryReturnAnimation, running: victoryReturnAnimationRunning, reduced: isReducedMotionPreferred() }); } catch (e) { void e; }
+  debugLog('[debug] playVictoryReturnAnimation invoked', { pending: !!pendingVictoryReturnAnimation, running: victoryReturnAnimationRunning, reduced: isReducedMotionPreferred() });
   // If completion animations are still active, defer playback until they finish.
   if (activeCompletionAnimations > 0) {
-    try { console.debug && console.debug('[debug] playVictoryReturnAnimation blocked; activeCompletionAnimations=', activeCompletionAnimations); } catch (e) { void e; }
+    debugLog('[debug] playVictoryReturnAnimation blocked; activeCompletionAnimations=', activeCompletionAnimations);
     return;
   }
   if (!pendingVictoryReturnAnimation || victoryReturnAnimationRunning || isReducedMotionPreferred()) {
@@ -1955,7 +1978,7 @@ function playVictoryReturnAnimation() {
   }
 
   const completedRunCards = pendingVictoryReturnAnimation.completedRunCards || [];
-  try { console.debug('[debug] pendingVictoryReturnAnimation.completedRunCards.length', (completedRunCards && completedRunCards.length) || 0, completedRunCards && completedRunCards.slice ? completedRunCards.slice(0,4) : completedRunCards); } catch (e) { void e; }
+  debugLog('[debug] pendingVictoryReturnAnimation.completedRunCards.length', (completedRunCards && completedRunCards.length) || 0, completedRunCards && completedRunCards.slice ? completedRunCards.slice(0,4) : completedRunCards);
   const choice = (pendingVictoryReturnAnimation && pendingVictoryReturnAnimation.animationKey)
     ? pendingVictoryReturnAnimation.animationKey
     : pickVictoryAnimationChoice();
@@ -2280,12 +2303,16 @@ function renderStatisticsDialog() {
   const currentStats = isOverallTab ? buildOverallStats() : getModeStats(activeMode);
   const headerLabel = isOverallTab ? "Overall" : formatModeLabel(activeMode);
   const winRate = currentStats.completedGames === 0 ? "-" : formatPercent(currentStats.wins / currentStats.completedGames);
-  const averagePoints = currentStats.completedGames === 0
-    ? "-"
-    : Math.round(currentStats.totalPoints / currentStats.completedGames).toLocaleString();
-  const averageMoves = currentStats.completedGames === 0
-    ? "-"
-    : Math.round(currentStats.totalMoves / currentStats.completedGames).toLocaleString();
+  const pointsValue = isOverallTab
+    ? currentStats.totalPoints.toLocaleString()
+    : (currentStats.completedGames === 0 ? "-" : Math.round(currentStats.totalPoints / currentStats.completedGames).toLocaleString());
+  const pointsLabel = isOverallTab ? "Total Points" : "Average Score";
+  const pointsSubtext = isOverallTab ? "Across all completed games" : "Across completed games";
+  const movesValue = isOverallTab
+    ? currentStats.totalMoves.toLocaleString()
+    : (currentStats.completedGames === 0 ? "-" : Math.round(currentStats.totalMoves / currentStats.completedGames).toLocaleString());
+  const movesLabel = isOverallTab ? "Total Moves" : "Average Moves";
+  const movesSubtext = isOverallTab ? "Across all completed games" : "Average time";
   const averageTime = currentStats.completedGames === 0
     ? "-"
     : formatElapsed(currentStats.totalElapsedMs / currentStats.completedGames);
@@ -2339,14 +2366,14 @@ function renderStatisticsDialog() {
           <span>${winRate} win rate</span>
         </div>
         <div class="stats-card">
-          <h3>Average Score</h3>
-          <p>${averagePoints}</p>
-          <span>Across completed games</span>
+          <h3>${escapeHtml(pointsLabel)}</h3>
+          <p>${pointsValue}</p>
+          <span>${escapeHtml(pointsSubtext)}</span>
         </div>
         <div class="stats-card">
-          <h3>Average Moves</h3>
-          <p>${averageMoves}</p>
-          <span>Average time ${averageTime}</span>
+          <h3>${escapeHtml(movesLabel)}</h3>
+          <p>${movesValue}</p>
+          <span>${isOverallTab ? `${escapeHtml(movesSubtext)}` : `Average time ${averageTime}`}</span>
         </div>
         <div class="stats-card">
           <h3>Win Streak</h3>
@@ -2665,18 +2692,18 @@ function applyMove(move) {
     historyPast.shift();
   }
   historyFuture = [];
-  try { console.log('[debug] applyMove: historyPast pushed, length=', historyPast.length, 'move=', move && move.type, 'prevMoves=', previousState && previousState.moves); } catch (e) { void e; }
+  debugLog('[debug] applyMove: historyPast pushed, length=', historyPast.length, 'move=', move && move.type, 'prevMoves=', previousState && previousState.moves);
 
   state = ensureStateShape(result.state);
   try {
     pendingAnimationPlan = buildAnimationPlan(move, previousState, state, beforeCardRects);
   } catch (err) {
-    try { console.error('[debug] buildAnimationPlan failed during applyMove', err); } catch (e) { void e; }
+    debugWarn('[debug] buildAnimationPlan failed during applyMove', err);
     pendingAnimationPlan = null;
   }
   clearTransientUiState();
   setStatusDetail("");
-  try { console.debug('[debug] applyMove pre-handleCompletion', { previousStatus, prevCompletedRuns: previousState.completedRuns, newCompletedRuns: state.completedRuns, completedRunCardsLen: (state.completedRunCards||[]).length }); } catch (e) { void e; }
+  debugLog('[debug] applyMove pre-handleCompletion', { previousStatus, prevCompletedRuns: previousState.completedRuns, newCompletedRuns: state.completedRuns, completedRunCardsLen: (state.completedRunCards||[]).length });
   handleCompletion(previousStatus);
   queueSave();
   render();
@@ -2710,7 +2737,7 @@ function handleDealStock() {
 }
 
 function undoMove() {
-  try { console.log('[debug] undoMove start: historyPast=', historyPast.length, 'historyFuture=', historyFuture.length); } catch (e) { void e; }
+  debugLog('[debug] undoMove start: historyPast=', historyPast.length, 'historyFuture=', historyFuture.length);
   if (historyPast.length === 0) {
     setStatusDetail("No undo history.");
     return;
@@ -2720,16 +2747,16 @@ function undoMove() {
   const beforeCardRects = captureCardRects();
   const prevSnapshot = snapshotForHistory(state);
   historyFuture.push(prevSnapshot);
-  try { console.log('[debug] undoMove: pushed prevSnapshot to historyFuture, historyFuture=', historyFuture.length); } catch (e) { void e; }
+  debugLog('[debug] undoMove: pushed prevSnapshot to historyFuture, historyFuture=', historyFuture.length);
   const nextState = ensureStateShape(historyPast.pop());
   let plan = null;
   try {
     plan = buildDiffAnimationPlan(prevSnapshot, nextState, beforeCardRects);
   } catch (err) {
-    try { console.error('[debug] buildDiffAnimationPlan failed during undo', err); } catch (e) { void e; }
+    debugWarn('[debug] buildDiffAnimationPlan failed during undo', err);
     plan = null;
   }
-  try { console.log('[debug] undoMove: popped nextState, nextState.status=', nextState && nextState.status, 'moves=', nextState && nextState.moves, 'planExists=', !!plan); } catch (e) { void e; }
+  debugLog('[debug] undoMove: popped nextState, nextState.status=', nextState && nextState.status, 'moves=', nextState && nextState.moves, 'planExists=', !!plan);
   state = nextState;
   clearTransientUiState();
   completionRecorded = state.status !== "in_progress";
@@ -2756,7 +2783,7 @@ function undoMove() {
 }
 
 function redoMove() {
-  try { console.log('[debug] redoMove start: historyPast=', historyPast.length, 'historyFuture=', historyFuture.length); } catch (e) { void e; }
+  debugLog('[debug] redoMove start: historyPast=', historyPast.length, 'historyFuture=', historyFuture.length);
   if (historyFuture.length === 0) {
     setStatusDetail("No redo history.");
     return;
@@ -2772,10 +2799,10 @@ function redoMove() {
   try {
     plan = buildDiffAnimationPlan(prevSnapshot, nextState, beforeCardRects);
   } catch (err) {
-    try { console.error('[debug] buildDiffAnimationPlan failed during redo', err); } catch (e) { void e; }
+    debugWarn('[debug] buildDiffAnimationPlan failed during redo', err);
     plan = null;
   }
-  try { console.log('[debug] redoMove: applied nextState, status=', nextState && nextState.status, 'moves=', nextState && nextState.moves, 'planExists=', !!plan); } catch (e) { void e; }
+  debugLog('[debug] redoMove: applied nextState, status=', nextState && nextState.status, 'moves=', nextState && nextState.moves, 'planExists=', !!plan);
   state = nextState;
   clearTransientUiState();
   completionRecorded = state.status !== "in_progress";
@@ -2846,13 +2873,13 @@ function persistProgression() {
 }
 
 function handleCompletion(previousStatus) {
-  try { console.debug('[debug] handleCompletion entry', { previousStatus, currentStatus: state && state.status, completionRecorded, activeSeed }); } catch (e) { void e; }
+  debugLog('[debug] handleCompletion entry', { previousStatus, currentStatus: state && state.status, completionRecorded, activeSeed });
   if (previousStatus !== "in_progress") {
-    try { console.debug('[debug] handleCompletion early exit: previousStatus !== in_progress', { previousStatus }); } catch (e) { void e; }
+    debugLog('[debug] handleCompletion early exit: previousStatus !== in_progress', { previousStatus });
     return;
   }
   if (state.status === "in_progress" || completionRecorded) {
-    try { console.debug('[debug] handleCompletion early exit: state in_progress or completionRecorded', { stateStatus: state && state.status, completionRecorded }); } catch (e) { void e; }
+    debugLog('[debug] handleCompletion early exit: state in_progress or completionRecorded', { stateStatus: state && state.status, completionRecorded });
     return;
   }
 
@@ -2898,20 +2925,20 @@ function handleCompletion(previousStatus) {
       options: { runCardCount: COMPLETION_RUN_CARD_COUNT },
       animationKey: pickVictoryAnimationChoice()
     };
-    try { console.debug('[debug] handleCompletion set pendingVictoryInfo', { len: (state.completedRunCards||[]).length, sample: (state.completedRunCards||[]).slice(0,4) }); } catch (e) { void e; }
+    debugLog('[debug] handleCompletion set pendingVictoryInfo', { len: (state.completedRunCards||[]).length, sample: (state.completedRunCards||[]).slice(0,4) });
     setStatusDetail("Game won. Your result has been added to the statistics.");
     victoryAnimationRequested = true;
     try {
       if (window.spiderApi && window.spiderApi.setWindowState) {
-        console.debug('[debug] handleCompletion: setting lastGameCompleted', { activeSeed, mode: state.mode });
+        debugLog('[debug] handleCompletion: setting lastGameCompleted', { activeSeed, mode: state.mode });
         window.spiderApi.setWindowState({ lastGameCompleted: true, lastGameMode: state.mode })
-          .then((res) => console.debug('[debug] setWindowState result', res))
-          .catch((err) => console.warn('[debug] setWindowState failed', err));
+          .then((res) => debugLog('[debug] setWindowState result', res))
+          .catch((err) => debugWarn('[debug] setWindowState failed', err));
       } else {
-        console.debug('[debug] handleCompletion: spiderApi.setWindowState not available');
+        debugLog('[debug] handleCompletion: spiderApi.setWindowState not available');
       }
     } catch (e) {
-      console.warn('[debug] handleCompletion: setWindowState threw', e);
+      debugWarn('[debug] handleCompletion: setWindowState threw', e);
     }
   } else if (state.status === "lost") {
     setStatusDetail("No more legal moves. This result has been added to the statistics.");
@@ -3066,7 +3093,7 @@ function queueSave() {
 // inspect module-scoped runtime values without changing app flow.
 // This is intentionally minimal and safe for temporary debugging.
 try {
-  if (typeof window !== 'undefined') {
+  if (RENDERER_DEBUG && typeof window !== 'undefined') {
     window.__spiderDebug = window.__spiderDebug || {};
     window.__spiderDebug.getState = () => state;
     window.__spiderDebug.getPendingVictoryReturnAnimation = () => pendingVictoryReturnAnimation;
@@ -3250,20 +3277,19 @@ function onCardActivate(column, index) {
         };
       };
 
-      // Debug: log all candidate moves with computed continuation and rankScore
-      try {
+      if (RENDERER_DEBUG) {
         const clickedSrc = state.columns[source.sourceColumn];
         const clickedCard = clickedSrc.up[source.startIndex];
-        console.debug(`[click-to-move] clicked run ${safeStringify({
+        debugLog(`[click-to-move] clicked run ${safeStringify({
           sourceColumn: source.sourceColumn,
           startIndex: source.startIndex,
           movingHead: clickedCard && { suit: clickedCard.suit, rank: clickedCard.rank }
         })}`);
-      } catch (e) { void e; }
+      }
 
       let bestMove = initialLegal[0];
       let bestContinuation = computeContinuation(bestMove);
-      try {
+      if (RENDERER_DEBUG) {
         for (let i = 0; i < initialLegal.length; i += 1) {
           const m = initialLegal[i];
           const contObj = computeContinuation(m);
@@ -3271,7 +3297,7 @@ function onCardActivate(column, index) {
           const dstTopCards = dst.up.slice(Math.max(0, dst.up.length - 6)).map(c => ({ suit: c.suit, rank: c.rank }));
           const movingSuit = state.columns[m.sourceColumn].up[m.startIndex] && state.columns[m.sourceColumn].up[m.startIndex].suit;
           const destSameSuitTotal = dst.up.filter(c => c.suit === movingSuit).length;
-          console.debug(`[click-to-move] candidate ${safeStringify({
+          debugLog(`[click-to-move] candidate ${safeStringify({
             sourceColumn: m.sourceColumn,
             startIndex: m.startIndex,
             targetColumn: m.targetColumn,
@@ -3283,7 +3309,7 @@ function onCardActivate(column, index) {
             dstTopCards
           })}`);
         }
-      } catch (e) { void e; }
+      }
       for (let i = 1; i < initialLegal.length; i += 1) {
         const m = initialLegal[i];
         const contObj = computeContinuation(m);
@@ -3317,9 +3343,9 @@ function onCardActivate(column, index) {
         }
       }
 
-      try {
+      if (RENDERER_DEBUG) {
         const chosenCont = computeContinuation(bestMove);
-        console.debug(`[click-to-move] chosen ${safeStringify({
+        debugLog(`[click-to-move] chosen ${safeStringify({
           sourceColumn: bestMove.sourceColumn,
           startIndex: bestMove.startIndex,
           targetColumn: bestMove.targetColumn,
@@ -3328,7 +3354,7 @@ function onCardActivate(column, index) {
           movedSameSuitPrefix: chosenCont.movedSameSuitPrefix,
           rankScore: bestMove.rankScore
         })}`);
-      } catch (e) { void e; }
+      }
 
       applyMove(bestMove);
     } catch {
@@ -4040,9 +4066,7 @@ function render() {
   renderTopLane();
 
   document.body.classList.toggle("celebrate", state.status === "won");
-  try {
-    if (state.status === 'won') console.debug('[debug] render: celebrate class applied');
-  } catch (e) { void e; }
+  if (state.status === 'won') debugLog('[debug] render: celebrate class applied');
 
   // Fallback: if the game is won but no pending victory animation was
   // recorded (possible race where handleCompletion ran earlier and didn't
@@ -4057,7 +4081,7 @@ function render() {
             animationKey: pickVictoryAnimationChoice()
           };
           victoryAnimationRequested = true;
-          console.debug && console.debug('[debug] render set pendingVictoryInfo fallback', { len: (state.completedRunCards||[]).length });
+          debugLog('[debug] render set pendingVictoryInfo fallback', { len: (state.completedRunCards||[]).length });
         }
     }
   } catch (e) { void e; }
@@ -4311,9 +4335,9 @@ function confirmAndStartNewGame(seed) {
 }
 
 async function maybePromptNewGameAfterRestore() {
-  console.debug('[debug] maybePromptNewGameAfterRestore invoked, state:', state && state.status);
+  debugLog('[debug] maybePromptNewGameAfterRestore invoked, state:', state && state.status);
   if (!state || state.status !== 'won') {
-    console.debug('[debug] maybePromptNewGameAfterRestore early exit: state not won', state && state.status);
+    debugLog('[debug] maybePromptNewGameAfterRestore early exit: state not won', state && state.status);
     return;
   }
 
@@ -4377,18 +4401,18 @@ async function maybePromptNewGameAfterRestore() {
 
   try {
     if (!dlg.open) {
-      console.debug('[debug] maybePromptNewGameAfterRestore: calling dlg.showModal()');
+      debugLog('[debug] maybePromptNewGameAfterRestore: calling dlg.showModal()');
       dlg.showModal();
-      console.debug('[debug] maybePromptNewGameAfterRestore: dlg.showModal() returned');
+      debugLog('[debug] maybePromptNewGameAfterRestore: dlg.showModal() returned');
     }
   } catch (err) {
-    console.debug('[debug] maybePromptNewGameAfterRestore: dlg.showModal() threw', err);
+    debugLog('[debug] maybePromptNewGameAfterRestore: dlg.showModal() threw', err);
     // Fallback to native confirm if <dialog> is unavailable
     const shouldStartNew = window.confirm('You completed your last game. Start a new game now?');
     if (shouldStartNew) {
       try {
         await startNewGame(getSeedForNewGame());
-        console.debug('[debug] maybePromptNewGameAfterRestore: fallback confirm -> started new game');
+        debugLog('[debug] maybePromptNewGameAfterRestore: fallback confirm -> started new game');
       } catch (err2) {
         console.error('Failed to start new game after restore (fallback):', err2);
         try { window.alert('Failed to start new game: ' + (err2 && err2.message ? err2.message : String(err2))); } catch (e) { void e; }
@@ -5116,14 +5140,14 @@ async function bootstrap() {
       let lastState = null;
       try {
         if (window.spiderApi && window.spiderApi.getWindowState) {
-            console.debug('[debug] startup: calling getWindowState()');
+            debugLog('[debug] startup: calling getWindowState()');
             lastState = await window.spiderApi.getWindowState();
-            console.debug('[debug] startup: getWindowState returned', lastState);
+            debugLog('[debug] startup: getWindowState returned', lastState);
         }
       } catch (e) { void e; }
 
       if (lastState && lastState.lastGameCompleted) {
-        console.debug('[debug] startup: lastGameCompleted marker found', lastState);
+        debugLog('[debug] startup: lastGameCompleted marker found', lastState);
         try {
           await maybePromptNewGameAfterWinNoSave(lastState.lastGameMode || Number(modeSelectEl.value) || 1);
         } catch (e) {
@@ -5131,15 +5155,15 @@ async function bootstrap() {
           startNewGame(randomSeed());
         }
       } else {
-        console.debug('[debug] startup: no lastGameCompleted marker, starting new game');
+        debugLog('[debug] startup: no lastGameCompleted marker, starting new game');
         startNewGame(randomSeed());
       }
     } else {
       pendingAnimationPlan = null;
       updateSuitBadge();
       render();
-      console.debug('[debug] startup: restored snapshot found, calling maybePromptNewGameAfterRestore (state.status=', state && state.status, ')');
-      try { maybePromptNewGameAfterRestore(); } catch (e) { console.warn('[debug] maybePromptNewGameAfterRestore threw', e); }
+      debugLog('[debug] startup: restored snapshot found, calling maybePromptNewGameAfterRestore (state.status=', state && state.status, ')');
+      try { maybePromptNewGameAfterRestore(); } catch (e) { debugWarn('[debug] maybePromptNewGameAfterRestore threw', e); }
       // After the initial render the card elements exist â€” recompute sizing
       // and re-render a few times (rAF + timed retries + load event) so
       // overlap calculations use real measurements and catch late shifts

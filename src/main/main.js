@@ -7,6 +7,14 @@ const { registerIpcHandlers } = require("./ipc");
 const { makeStorePaths, readJsonOrDefault, atomicWriteJson } = require("./persistence");
 const { normalizePreferences, createDefaultPreferences } = require("../shared/preferences-schema");
 
+const DEBUG_LOGS = process.env.SPIDER_DEBUG === '1';
+
+function debugLog(...args) {
+  if (DEBUG_LOGS) {
+    console.log(...args);
+  }
+}
+
 if (process.env.SPIDER_USER_DATA_DIR) {
   app.setPath("userData", process.env.SPIDER_USER_DATA_DIR);
 }
@@ -18,7 +26,7 @@ process.on('unhandledRejection', (reason) => {
   try { console.error('Main unhandledRejection:', reason); } catch (_e) { void _e; }
 });
 
-console.log('Main process starting. __dirname=', __dirname);
+debugLog('Main process starting. __dirname=', __dirname);
 
 let mainWindow = null;
 let windowStatePath = null;
@@ -121,7 +129,7 @@ function createWindow(startFullScreen = false, lastWindowState = null) {
   mainWindow = new BrowserWindow(windowOptions);
   const indexPath = path.join(__dirname, "../renderer/index.html");
   try {
-    console.log('Loading renderer file:', indexPath, 'exists=', fs.existsSync(indexPath));
+    debugLog('Loading renderer file:', indexPath, 'exists=', fs.existsSync(indexPath));
     // Prefer waiting for 'ready-to-show' so we can control visibility and focus.
     mainWindow.once('ready-to-show', () => {
       try {
@@ -132,19 +140,19 @@ function createWindow(startFullScreen = false, lastWindowState = null) {
         if (typeof winX !== 'number' || typeof winY !== 'number') {
           mainWindow.center();
         }
-        console.log('Main window ready-to-show and shown.');
+        debugLog('Main window ready-to-show and shown.');
       } catch (_e) { void _e; }
     });
 
     mainWindow.webContents.once('did-finish-load', () => {
-      try { console.log('Renderer finished load, url=', mainWindow.webContents.getURL()); } catch (_e) { void _e; }
+      try { debugLog('Renderer finished load, url=', mainWindow.webContents.getURL()); } catch (_e) { void _e; }
       try {
         // Only open DevTools when explicitly requested via env var.
         // This prevents the devtools from popping up automatically.
         const openDev = process.env.SPIDER_OPEN_DEVTOOLS === '1';
         if (openDev) {
           try { mainWindow.webContents.openDevTools({ mode: 'detach' }); } catch (_e) { void _e; }
-          console.log('DevTools opened automatically for debugging.');
+          debugLog('DevTools opened automatically for debugging.');
         }
       } catch (_e) { void _e; }
     });
@@ -171,12 +179,13 @@ function createWindow(startFullScreen = false, lastWindowState = null) {
       });
     } catch (_e) { void _e; }
 
-    // Forward renderer console messages to main process logs for easier debugging
-    try {
-      mainWindow.webContents.on('console-message', (event, level, message, line, sourceId) => {
-        try { console.log(`[Renderer console:${level}] ${message} (${sourceId}:${line})`); } catch (_e) { void _e; }
-      });
-    } catch (_e) { void _e; }
+    if (DEBUG_LOGS) {
+      try {
+        mainWindow.webContents.on('console-message', (event, level, message, line, sourceId) => {
+          try { debugLog(`[Renderer console:${level}] ${message} (${sourceId}:${line})`); } catch (_e) { void _e; }
+        });
+      } catch (_e) { void _e; }
+    }
   } catch (err) {
     console.error('Error loading renderer file:', err && err.stack ? err.stack : err);
   }
@@ -225,7 +234,7 @@ ipcMain.handle(IPC_CHANNELS.GET_WINDOW_STATE, async () => {
 
 ipcMain.handle(IPC_CHANNELS.SET_WINDOW_STATE, async (_event, payload) => {
   try {
-    console.debug && console.debug('[main] SET_WINDOW_STATE payload:', payload);
+    debugLog('[main] SET_WINDOW_STATE payload:', payload);
     if (!mainWindow) return { ok: false, error: 'no-window' };
     const state = payload && payload.state ? String(payload.state) : '';
     if (state === 'maximize') {
@@ -267,7 +276,7 @@ ipcMain.handle(IPC_CHANNELS.SET_WINDOW_STATE, async (_event, payload) => {
               }
             }
       }
-    } catch (_e) { /* ignore */ }
+    } catch (e) { void e; }
     // Persist the changed state
     scheduleWindowStateSave();
     return { ok: true };
@@ -287,15 +296,14 @@ app.whenReady().then(async () => {
   try {
     const raw = await readJsonOrDefault(storePaths.preferences, null);
     prefs = raw ? normalizePreferences(raw) : createDefaultPreferences();
-  } catch (_e) {
-    void _e;
+  } catch {
     prefs = createDefaultPreferences();
   }
   // Load last window state (if any) and prefer restoring fullscreen if recorded
   let lastWindowState = null;
   try {
     lastWindowState = await readJsonOrDefault(windowStatePath, null);
-  } catch (_e) { void _e; }
+  } catch (e) { void e; }
   // If the persisted window-state file contained extra keys (for example
   // `lastGameCompleted` written by the renderer), load them into
   // `extraWindowState` so `getWindowState()` will return them on startup.
