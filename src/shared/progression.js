@@ -11,6 +11,7 @@ function createDefaultModeStats() {
     currentWinStreak: 0,
     currentLossStreak: 0,
     bestWinStreak: 0,
+    bestLossStreak: 0,
     highScores: {
       bestPoints: [],
       fastestTime: [],
@@ -70,6 +71,7 @@ function recordGameResult(progression, result) {
   if (typeof modeStats.currentWinStreak !== 'number') modeStats.currentWinStreak = 0;
   if (typeof modeStats.currentLossStreak !== 'number') modeStats.currentLossStreak = 0;
   if (typeof modeStats.bestWinStreak !== 'number') modeStats.bestWinStreak = 0;
+  if (typeof modeStats.bestLossStreak !== 'number') modeStats.bestLossStreak = 0;
 
   if (result.won) {
     modeStats.currentWinStreak += 1;
@@ -80,6 +82,9 @@ function recordGameResult(progression, result) {
   } else {
     modeStats.currentLossStreak += 1;
     modeStats.currentWinStreak = 0;
+    if (modeStats.currentLossStreak > modeStats.bestLossStreak) {
+      modeStats.bestLossStreak = modeStats.currentLossStreak;
+    }
   }
 
   modeStats.highScores.bestPoints = insertScore(

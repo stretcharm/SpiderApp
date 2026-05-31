@@ -45,4 +45,34 @@ describe("progression", () => {
 		expect(progression.achievements.elite95After20).toBe(true);
 		expect(progression.achievements.wins100).toBe(false);
 	});
+
+	it("tracks current and best loss streaks", () => {
+		let progression = createDefaultProgression();
+
+		for (let i = 0; i < 3; i += 1) {
+			progression = recordGameResult(progression, {
+				mode: 4,
+				won: false,
+				points: 100,
+				moves: 200,
+				elapsedMs: 120000,
+				seed: `loss-${i}`,
+				timestamp: i
+			});
+		}
+
+		progression = recordGameResult(progression, {
+			mode: 4,
+			won: true,
+			points: 500,
+			moves: 120,
+			elapsedMs: 90000,
+			seed: "win-breaker",
+			timestamp: 99
+		});
+
+		expect(progression.byMode[4].currentLossStreak).toBe(0);
+		expect(progression.byMode[4].bestLossStreak).toBe(3);
+		expect(progression.byMode[4].currentWinStreak).toBe(1);
+	});
 });

@@ -469,9 +469,9 @@ let timerTickIntervalId = null;
 let lastRenderedElapsedSecond = -1;
 let progressionState = {
   byMode: {
-    1: { completedGames: 0, wins: 0, losses: 0, totalPoints: 0, totalMoves: 0, totalElapsedMs: 0, highScores: { bestPoints: [], fastestTime: [], leastMoves: [] } },
-    2: { completedGames: 0, wins: 0, losses: 0, totalPoints: 0, totalMoves: 0, totalElapsedMs: 0, highScores: { bestPoints: [], fastestTime: [], leastMoves: [] } },
-    4: { completedGames: 0, wins: 0, losses: 0, totalPoints: 0, totalMoves: 0, totalElapsedMs: 0, highScores: { bestPoints: [], fastestTime: [], leastMoves: [] } }
+    1: { completedGames: 0, wins: 0, losses: 0, totalPoints: 0, totalMoves: 0, totalElapsedMs: 0, currentWinStreak: 0, currentLossStreak: 0, bestWinStreak: 0, bestLossStreak: 0, highScores: { bestPoints: [], fastestTime: [], leastMoves: [] } },
+    2: { completedGames: 0, wins: 0, losses: 0, totalPoints: 0, totalMoves: 0, totalElapsedMs: 0, currentWinStreak: 0, currentLossStreak: 0, bestWinStreak: 0, bestLossStreak: 0, highScores: { bestPoints: [], fastestTime: [], leastMoves: [] } },
+    4: { completedGames: 0, wins: 0, losses: 0, totalPoints: 0, totalMoves: 0, totalElapsedMs: 0, currentWinStreak: 0, currentLossStreak: 0, bestWinStreak: 0, bestLossStreak: 0, highScores: { bestPoints: [], fastestTime: [], leastMoves: [] } }
   },
   achievements: {
     wins10: false,
@@ -497,6 +497,7 @@ let victoryAnimationRequested = false;
 let progressionRevision = 0;
 let statsDialogRenderKey = "";
 let statsDialogRenderFrame = 0;
+let statsDialogActiveTab = "overall";
 
 // Precomputed next-game analysis (non-blocking background work)
 let precomputedNextGame = null; // { mode, seed, analysis }
@@ -2175,6 +2176,7 @@ function defaultModeStats() {
     currentWinStreak: 0,
     currentLossStreak: 0,
     bestWinStreak: 0,
+    bestLossStreak: 0,
     highScores: {
       bestPoints: [],
       fastestTime: [],
@@ -2184,7 +2186,16 @@ function defaultModeStats() {
 }
 
 function getModeStats(mode) {
-  return progressionState.byMode[mode] || defaultModeStats();
+  const modeStats = progressionState.byMode[mode] || defaultModeStats();
+  return {
+    ...defaultModeStats(),
+    ...modeStats,
+    highScores: {
+      bestPoints: Array.isArray(modeStats.highScores?.bestPoints) ? modeStats.highScores.bestPoints : [],
+      fastestTime: Array.isArray(modeStats.highScores?.fastestTime) ? modeStats.highScores.fastestTime : [],
+      leastMoves: Array.isArray(modeStats.highScores?.leastMoves) ? modeStats.highScores.leastMoves : []
+    }
+  };
 }
 
 function formatModeLabel(mode) {
@@ -2199,17 +2210,59 @@ function formatDateTime(timestamp) {
   return new Date(timestamp).toLocaleString();
 }
 
-function formatScoreList(entries, formatter) {
+function formatScoreList(entries, formatter, options = {}) {
+  const showMode = options.showMode === true;
   if (!entries.length) {
     return '<li><span class="stats-empty">No completed games yet.</span></li>';
   }
 
   return entries
-    .slice(0, 5)
+    .slice(0, 10)
     .map((entry) => {
-      return `<li>${escapeHtml(formatter(entry))}<span class="score-meta">Seed ${escapeHtml(entry.seed)} | ${escapeHtml(formatDateTime(entry.timestamp))}</span></li>`;
+      const modePart = showMode && Number.isFinite(Number(entry.mode))
+        ? ` | ${escapeHtml(formatModeLabel(Number(entry.mode)))}`
+        : "";
+      const seedPart = entry.seed ? ` | Seed ${escapeHtml(entry.seed)}` : "";
+      const timePart = entry.timestamp ? ` | ${escapeHtml(formatDateTime(entry.timestamp))}` : "";
+      return `<li>${escapeHtml(formatter(entry))}${modePart}${seedPart}${timePart}</li>`;
     })
     .join("");
+}
+
+function buildOverallStats() {
+  const byMode = [1, 2, 4].map((mode) => ({ mode, stats: getModeStats(mode) }));
+  const overall = defaultModeStats();
+
+  for (const entry of byMode) {
+    const modeStats = entry.stats;
+    overall.completedGames += modeStats.completedGames;
+    overall.wins += modeStats.wins;
+    overall.losses += modeStats.losses;
+    overall.totalPoints += modeStats.totalPoints;
+    overall.totalMoves += modeStats.totalMoves;
+    overall.totalElapsedMs += modeStats.totalElapsedMs;
+    overall.currentWinStreak = Math.max(overall.currentWinStreak, modeStats.currentWinStreak || 0);
+    overall.currentLossStreak = Math.max(overall.currentLossStreak, modeStats.currentLossStreak || 0);
+    overall.bestWinStreak = Math.max(overall.bestWinStreak, modeStats.bestWinStreak || 0);
+    overall.bestLossStreak = Math.max(overall.bestLossStreak, modeStats.bestLossStreak || 0);
+  }
+
+  const mergeAndRank = (key, comparator) => {
+    const merged = [];
+    for (const entry of byMode) {
+      const list = entry.stats.highScores[key] || [];
+      for (const item of list) {
+        merged.push({ ...item, mode: entry.mode });
+      }
+    }
+    return merged.sort(comparator).slice(0, 10);
+  };
+
+  overall.highScores.bestPoints = mergeAndRank("bestPoints", (a, b) => b.points - a.points);
+  overall.highScores.fastestTime = mergeAndRank("fastestTime", (a, b) => a.elapsedMs - b.elapsedMs);
+  overall.highScores.leastMoves = mergeAndRank("leastMoves", (a, b) => a.moves - b.moves);
+
+  return overall;
 }
 
 function renderStatisticsDialog() {
@@ -2217,13 +2270,16 @@ function renderStatisticsDialog() {
     return;
   }
 
-  const activeMode = Number(modeSelectEl.value || state?.mode || 1);
-  const cacheKey = `${activeMode}:${progressionRevision}`;
+  const activeTab = statsDialogActiveTab || "overall";
+  const cacheKey = `${activeTab}:${progressionRevision}`;
   if (statsDialogRenderKey === cacheKey) {
     return;
   }
-  const currentStats = getModeStats(activeMode);
-      const winRate = currentStats.completedGames === 0 ? "-" : formatPercent(currentStats.wins / currentStats.completedGames);
+  const isOverallTab = activeTab === "overall";
+  const activeMode = isOverallTab ? Number(modeSelectEl.value || state?.mode || 1) : Number(activeTab);
+  const currentStats = isOverallTab ? buildOverallStats() : getModeStats(activeMode);
+  const headerLabel = isOverallTab ? "Overall" : formatModeLabel(activeMode);
+  const winRate = currentStats.completedGames === 0 ? "-" : formatPercent(currentStats.wins / currentStats.completedGames);
   const averagePoints = currentStats.completedGames === 0
     ? "-"
     : Math.round(currentStats.totalPoints / currentStats.completedGames).toLocaleString();
@@ -2250,6 +2306,15 @@ function renderStatisticsDialog() {
       `;
     })
     .join("");
+  const tabButtons = [
+    { id: "overall", label: "Overall" },
+    { id: "1", label: "1 Suit" },
+    { id: "2", label: "2 Suits" },
+    { id: "4", label: "4 Suits" }
+  ].map((tab) => {
+    const activeClass = tab.id === activeTab ? " is-active" : "";
+    return `<button type="button" class="stats-tab${activeClass}" data-stats-tab="${tab.id}">${escapeHtml(tab.label)}</button>`;
+  }).join("");
   const achievements = [
     { unlocked: progressionState.achievements.wins10, label: "Win 10 total games" },
     { unlocked: progressionState.achievements.wins100, label: "Win 100 total games" },
@@ -2257,10 +2322,14 @@ function renderStatisticsDialog() {
   ];
 
   statsDialogBodyEl.innerHTML = `
+    <section class="stats-tabs" role="tablist" aria-label="Statistics tabs">
+      ${tabButtons}
+    </section>
+
     <section class="stats-section">
       <div class="stats-grid">
         <div class="stats-card">
-          <h3>${escapeHtml(formatModeLabel(activeMode))}</h3>
+          <h3>${escapeHtml(headerLabel)}</h3>
           <p>${currentStats.completedGames}</p>
           <span>Completed games</span>
         </div>
@@ -2287,7 +2356,7 @@ function renderStatisticsDialog() {
         <div class="stats-card">
           <h3>Loss Streak</h3>
           <p>${currentStats.currentLossStreak ?? 0}</p>
-          <span>Current run of losses</span>
+          <span>Most in a row: ${currentStats.bestLossStreak ?? 0}</span>
         </div>
       </div>
     </section>
@@ -2297,20 +2366,20 @@ function renderStatisticsDialog() {
       <div class="score-lists">
         <section class="score-list">
           <h4>Best Points</h4>
-          <ol>${formatScoreList(currentStats.highScores.bestPoints, (entry) => `${entry.points} points`)}</ol>
+          <ol>${formatScoreList(currentStats.highScores.bestPoints, (entry) => `${entry.points} points`, { showMode: isOverallTab })}</ol>
         </section>
         <section class="score-list">
           <h4>Fastest Wins</h4>
-          <ol>${formatScoreList(currentStats.highScores.fastestTime, (entry) => formatElapsed(entry.elapsedMs))}</ol>
+          <ol>${formatScoreList(currentStats.highScores.fastestTime, (entry) => formatElapsed(entry.elapsedMs), { showMode: isOverallTab })}</ol>
         </section>
         <section class="score-list">
           <h4>Least Moves</h4>
-          <ol>${formatScoreList(currentStats.highScores.leastMoves, (entry) => `${entry.moves} moves`)}</ol>
+          <ol>${formatScoreList(currentStats.highScores.leastMoves, (entry) => `${entry.moves} moves`, { showMode: isOverallTab })}</ol>
         </section>
       </div>
     </section>
 
-    <section class="stats-section">
+    <section class="stats-section" ${isOverallTab ? "" : "hidden"}>
       <h3>All Modes</h3>
       <table class="stats-mode-summary">
         <thead>
@@ -2544,8 +2613,33 @@ function getBoardHash() {
   return window.spiderEngine.stateHash(state);
 }
 
+function isSameSuitDescendingRun(column, startIndex) {
+  if (!state || !state.columns[column]) {
+    return false;
+  }
+
+  const cards = state.columns[column].up.slice(startIndex);
+  if (cards.length === 0) {
+    return false;
+  }
+
+  for (let i = 0; i < cards.length - 1; i += 1) {
+    const current = cards[i];
+    const next = cards[i + 1];
+    if (current.suit !== next.suit || current.rank !== next.rank + 1) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
 function runFromCard(column, index) {
   if (index < 0 || !state.columns[column]) {
+    return null;
+  }
+  if (!isSameSuitDescendingRun(column, index)) {
+    setStatusDetail("You cannot move this stack because it is not a continuous same-suit run.");
     return null;
   }
   return { sourceColumn: column, startIndex: index };
@@ -2589,14 +2683,28 @@ function applyMove(move) {
 }
 
 function handleDealStock() {
+  if (!state || state.status !== "in_progress") {
+    setStatusDetail("Cannot deal stock right now.");
+    return;
+  }
+
+  if (!Array.isArray(state.stockDeals) || state.stockDeals.length === 0) {
+    setStatusDetail("You cannot deal anymore. There are no cards left to deal.");
+    return;
+  }
+
+  const hasEmptyColumn = state.columns.some((column) => {
+    return (!Array.isArray(column.down) || column.down.length === 0)
+      && (!Array.isArray(column.up) || column.up.length === 0);
+  });
+  if (hasEmptyColumn) {
+    setStatusDetail("You cannot deal until you fill the empty column.");
+    return;
+  }
+
   try {
     applyMove({ type: "DEAL_STOCK" });
   } catch {
-    // Don't show an error when the stock is simply empty â€” ignore silently.
-    if (state && state.stockDeals && state.stockDeals.length === 0) {
-      return;
-    }
-
     setStatusDetail("Cannot deal stock right now.");
   }
 }
@@ -3395,6 +3503,10 @@ function onPointerUp(event) {
     const element = document.elementFromPoint(event.clientX, event.clientY);
     const targetCol = element?.closest(".column");
     if (targetCol) {
+      if (!isSameSuitDescendingRun(release.sourceColumn, release.startIndex)) {
+        setStatusDetail("You cannot move this stack because it is not a continuous same-suit run.");
+        return;
+      }
       const move = {
         type: "MOVE",
         sourceColumn: release.sourceColumn,
@@ -4309,6 +4421,19 @@ function wireControls() {
       renderStatisticsDialog();
     });
   });
+  statsDialogBodyEl?.addEventListener("click", (event) => {
+    const tabButton = event.target.closest("[data-stats-tab]");
+    if (!tabButton) {
+      return;
+    }
+    const tabId = tabButton.dataset.statsTab || "overall";
+    if (tabId === statsDialogActiveTab) {
+      return;
+    }
+    statsDialogActiveTab = tabId;
+    statsDialogRenderKey = "";
+    renderStatisticsDialog();
+  });
   if (clearStatsButtonEl) {
     clearStatsButtonEl.addEventListener('click', () => {
       try {
@@ -4319,9 +4444,9 @@ function wireControls() {
         } else {
           progressionState = {
             byMode: {
-              1: { completedGames: 0, wins: 0, losses: 0, totalPoints: 0, totalMoves: 0, totalElapsedMs: 0, highScores: { bestPoints: [], fastestTime: [], leastMoves: [] } },
-              2: { completedGames: 0, wins: 0, losses: 0, totalPoints: 0, totalMoves: 0, totalElapsedMs: 0, highScores: { bestPoints: [], fastestTime: [], leastMoves: [] } },
-              4: { completedGames: 0, wins: 0, losses: 0, totalPoints: 0, totalMoves: 0, totalElapsedMs: 0, highScores: { bestPoints: [], fastestTime: [], leastMoves: [] } }
+              1: { completedGames: 0, wins: 0, losses: 0, totalPoints: 0, totalMoves: 0, totalElapsedMs: 0, currentWinStreak: 0, currentLossStreak: 0, bestWinStreak: 0, bestLossStreak: 0, highScores: { bestPoints: [], fastestTime: [], leastMoves: [] } },
+              2: { completedGames: 0, wins: 0, losses: 0, totalPoints: 0, totalMoves: 0, totalElapsedMs: 0, currentWinStreak: 0, currentLossStreak: 0, bestWinStreak: 0, bestLossStreak: 0, highScores: { bestPoints: [], fastestTime: [], leastMoves: [] } },
+              4: { completedGames: 0, wins: 0, losses: 0, totalPoints: 0, totalMoves: 0, totalElapsedMs: 0, currentWinStreak: 0, currentLossStreak: 0, bestWinStreak: 0, bestLossStreak: 0, highScores: { bestPoints: [], fastestTime: [], leastMoves: [] } }
             },
             achievements: { wins10: false, wins100: false, elite95After20: false }
           };

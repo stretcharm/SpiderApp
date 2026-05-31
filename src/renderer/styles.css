@@ -1806,6 +1806,35 @@ dialog[open] > form {
   grid-template-columns: 1fr;
 }
 
+.stats-tabs {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.stats-tab {
+  border-radius: 999px;
+  border: 1px solid var(--surface-border-strong);
+  background: var(--surface-1);
+  color: var(--ink);
+  padding: 6px 12px;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+}
+
+.stats-tab:hover {
+  background: var(--surface-2);
+}
+
+.stats-tab.is-active {
+  background: var(--accent-soft);
+  border-color: var(--accent-ring);
+  color: var(--accent-strong);
+}
+
 .stats-grid {
   grid-column: 1 / -1;
 }
@@ -1896,6 +1925,9 @@ dialog[open] > form {
 .score-list li {
   margin: 0 0 6px;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .score-list li:last-child { margin-bottom: 0; }

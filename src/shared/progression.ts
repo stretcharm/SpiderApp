@@ -11,6 +11,7 @@ export type ModeStats = {
   currentWinStreak: number;
   currentLossStreak: number;
   bestWinStreak: number;
+  bestLossStreak: number;
   highScores: {
     bestPoints: HighScoreEntry[];
     fastestTime: HighScoreEntry[];
@@ -29,6 +30,7 @@ export function createDefaultModeStats(): ModeStats {
     currentWinStreak: 0,
     currentLossStreak: 0,
     bestWinStreak: 0,
+    bestLossStreak: 0,
     highScores: {
       bestPoints: [],
       fastestTime: [],
@@ -87,6 +89,7 @@ export function recordGameResult(progression: any, result: { mode: number; won: 
   if (typeof modeStats.currentWinStreak !== 'number') modeStats.currentWinStreak = 0;
   if (typeof modeStats.currentLossStreak !== 'number') modeStats.currentLossStreak = 0;
   if (typeof modeStats.bestWinStreak !== 'number') modeStats.bestWinStreak = 0;
+  if (typeof modeStats.bestLossStreak !== 'number') modeStats.bestLossStreak = 0;
 
   if (result.won) {
     modeStats.currentWinStreak += 1;
@@ -97,6 +100,9 @@ export function recordGameResult(progression: any, result: { mode: number; won: 
   } else {
     modeStats.currentLossStreak += 1;
     modeStats.currentWinStreak = 0;
+    if (modeStats.currentLossStreak > modeStats.bestLossStreak) {
+      modeStats.bestLossStreak = modeStats.currentLossStreak;
+    }
   }
 
   modeStats.highScores.bestPoints = insertScore(
