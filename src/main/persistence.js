@@ -15,7 +15,7 @@ async function atomicWriteJson(filePath, data) {
   await ensureDir(path.dirname(filePath));
   const tempFile = `${filePath}.tmp`;
   try {
-    await fsPromises.writeFile(tempFile, JSON.stringify(data, null, 2), "utf-8");
+    await fsPromises.writeFile(tempFile, JSON.stringify(data), "utf-8");
     await fsPromises.rename(tempFile, filePath);
   } catch (err) {
     // Clean up temp file on failure
