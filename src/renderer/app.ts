@@ -470,6 +470,11 @@ const COMPACT_VISIBLE_RATIO = 0.14;
 // Kept low so columns with many cards stay within the board height.
 const MIN_VISIBLE_UP_RATIO = 0.08;
 const ABSOLUTE_MIN_VISIBLE_PX = 18;
+// Hard floor (fraction of card height) below which a face-up card's visible
+// strip must never shrink, so the top-left rank+suit index is always legible.
+// Applied regardless of density; deeper columns rely on the hover fisheye and
+// board scroll rather than hiding the suit entirely.
+const SUIT_INDEX_VISIBLE_RATIO = 0.13;
 // Face-down cards always show a fixed-pixel strip regardless of stack depth.
 // Increased to improve readability/counting of hidden cards at stack tops.
 const VISIBLE_DOWN_PX = 18;
@@ -802,8 +807,8 @@ function cardSvgMarkup(card, isFaceDown) {
           </linearGradient>
         </defs>
         <rect x="4" y="4" width="172" height="242" rx="14" fill="url(#frontGrad-${gid})" />
-        <rect x="14" y="14" width="152" height="30" rx="8" fill="rgba(0,0,0,0.04)" />
-        <text x="26" y="35" font-size="24" font-family="'Trebuchet MS', 'Segoe UI', sans-serif" font-weight="700" fill="${suitColor}">${rank}${suit}</text>
+        <rect x="14" y="12" width="152" height="26" rx="8" fill="rgba(0,0,0,0.04)" />
+        <text x="26" y="32" font-size="25" font-family="'Trebuchet MS', 'Segoe UI', sans-serif" font-weight="700" fill="${suitColor}">${rank}${suit}</text>
         <text x="90" y="146" text-anchor="middle" font-size="82" font-family="'Trebuchet MS', 'Segoe UI', sans-serif" font-weight="700" fill="${suitColor}">${rank}</text>
         <text x="90" y="198" text-anchor="middle" font-size="34" font-family="'Trebuchet MS', 'Segoe UI', sans-serif" fill="${suitColor}">${suit}</text>
         <text x="154" y="222" text-anchor="end" font-size="24" font-family="'Trebuchet MS', 'Segoe UI', sans-serif" font-weight="700" fill="${suitColor}">${rank}${suit}</text>
@@ -820,8 +825,8 @@ function cardSvgMarkup(card, isFaceDown) {
         </linearGradient>
       </defs>
       <rect x="4" y="4" width="172" height="242" rx="14" fill="url(#frontGrad-${gid})" />
-      <rect x="14" y="14" width="152" height="30" rx="8" fill="rgba(0,0,0,0.04)" />
-      <text x="26" y="35" font-size="24" font-family="'Trebuchet MS', 'Segoe UI', sans-serif" font-weight="700" fill="${suitColor}">${rank}${suit}</text>
+      <rect x="14" y="12" width="152" height="26" rx="8" fill="rgba(0,0,0,0.04)" />
+      <text x="26" y="32" font-size="25" font-family="'Trebuchet MS', 'Segoe UI', sans-serif" font-weight="700" fill="${suitColor}">${rank}${suit}</text>
       ${pipMarkup}
       <text x="154" y="222" text-anchor="end" font-size="24" font-family="'Trebuchet MS', 'Segoe UI', sans-serif" font-weight="700" fill="${suitColor}">${rank}${suit}</text>
     </svg>
@@ -955,18 +960,40 @@ function applyHoverTransforms(cardEl) {
   // If there's only one face-up card, nothing to space out
   if (faceUpCards.length <= 1) return;
   // Find the hovered card index among the face-up list (be robust against dataset mismatch)
-  const hoveredIndex = faceUpCards.findIndex((el) => el.dataset.cardId === cardEl.dataset.cardId);
-  if (hoveredIndex < 0) return;
-  // If hovering the bottom-most face-up card, nothing to reveal below
-  if (hoveredIndex === faceUpCards.length - 1) return;
-  const maxDown = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--card-hover-expand-down')) || 18;
+  const focus = faceUpCards.findIndex((el) => el.dataset.cardId === cardEl.dataset.cardId);
+  if (focus < 0) return;
 
-  // Move all face-up cards after the hovered card downward by the same amount
-  // so their spacing remains unchanged. Do not move the hovered card itself.
-  const translateAll = Math.round(maxDown);
-  for (let i = hoveredIndex + 1; i < faceUpCards.length; i += 1) {
+  // Fisheye lens: cards near the focus gain extra separation so their rank+suit
+  // are fully readable; the effect tapers back to the normal compact spacing a
+  // few cards away. The focus card stays put while neighbours fan up (above) and
+  // down (below), so the spread stays bounded regardless of how deep the column
+  // is â€” the key to scanning very long stacks.
+  const rootStyles = getComputedStyle(document.documentElement);
+  const reach = Math.max(1, parseInt(rootStyles.getPropertyValue('--fisheye-reach'), 10) || 3);
+  const targetRatio = parseFloat(rootStyles.getPropertyValue('--fisheye-target-ratio')) || 0.4;
+  const { cardHeight } = getCardDimensions();
+  const baseVisible = getVisibleCardOffsets().up; // current strip per face-up card
+  // Extra reveal to add to the gap below the most-focused cards.
+  const maxExtra = Math.max(0, cardHeight * targetRatio - baseVisible);
+  if (maxExtra < 1) return; // cards already fully readable; nothing to do
+
+  // Extra reveal added to the gap below card i (raised-cosine bump on the focus).
+  const extraBelow = (i) => {
+    const k = Math.abs(i - focus);
+    if (k > reach) return 0;
+    return maxExtra * 0.5 * (1 + Math.cos((Math.PI * k) / (reach + 1)));
+  };
+
+  // Cumulative offsets, then anchor on the focus card so it does not move.
+  const offsets = new Array(faceUpCards.length).fill(0);
+  for (let i = 1; i < faceUpCards.length; i += 1) {
+    offsets[i] = offsets[i - 1] + extraBelow(i - 1);
+  }
+  const anchor = offsets[focus];
+  for (let i = 0; i < faceUpCards.length; i += 1) {
+    const dy = Math.round(offsets[i] - anchor);
     const el = faceUpCards[i];
-    el.style.transform = `translateY(${translateAll}px)`;
+    el.style.transform = dy ? `translateY(${dy}px)` : '';
     el.style.willChange = 'transform';
     hoverState.affectedEls.push(el);
   }
@@ -3370,7 +3397,10 @@ function optimizeCardSizing() {
 
   const defaultVisibleUp = cardHeight * defaultRatio * densityScale;
   const minVisiblePx = Math.max(10, Math.round(ABSOLUTE_MIN_VISIBLE_PX * densityScale));
-  const minVisibleUp = Math.max(minVisiblePx, cardHeight * MIN_VISIBLE_UP_RATIO * densityScale);
+  // Hard legibility floor (not scaled by density) keeps the rank+suit index
+  // visible even in the most compressed columns.
+  const suitLegibleFloor = Math.round(cardHeight * SUIT_INDEX_VISIBLE_RATIO);
+  const minVisibleUp = Math.max(suitLegibleFloor, minVisiblePx, cardHeight * MIN_VISIBLE_UP_RATIO * densityScale);
 
   // Find the column that most tightly constrains visibleUp.
   let maxAllowedVisibleUp = defaultVisibleUp;

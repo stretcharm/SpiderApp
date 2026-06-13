@@ -77,6 +77,10 @@
   --card-hover-expand-up: 8px;
   --card-hover-expand-down: 18px;
   --card-hover-compensate: 0px;
+  /* Fisheye hover lens: how many cards either side of the cursor get spread,
+     and the target visible strip (fraction of card height) at the focus. */
+  --fisheye-reach: 3;
+  --fisheye-target-ratio: 0.4;
   --hover-transition-duration: calc(180ms * var(--animation-scale));
   --hover-transition-easing: cubic-bezier(0.2, 0.9, 0.2, 1);
   --stock-width: 92px;
