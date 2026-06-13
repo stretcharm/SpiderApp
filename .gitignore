@@ -9,3 +9,5 @@ test-results/*
 test-results/.last-run.json
 tmpdist/
 tmp/
+
+.claude/worktrees/
