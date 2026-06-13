@@ -1,9 +1,9 @@
 import { ipcMain, app } from 'electron';
 import path from 'path';
-import { Worker } from 'worker_threads';
 import { IPC_CHANNELS, IPC_ASYNC, IPC_INTERNAL } from '../shared/ipc-contracts';
 import { atomicWriteJson, readJsonOrDefault } from './persistence';
 import { createDefaultPreferences, normalizePreferences } from '../shared/preferences-schema';
+import * as winnabilityService from './winnability-service';
 
 type StorePaths = {
   game: string;
@@ -114,67 +114,21 @@ export function registerIpcHandlers({ storePaths }: { storePaths: StorePaths }) 
   });
 
   ipcMain.handle(IPC_ASYNC.ANALYZE_WINNABILITY_ASYNC, async (_event, { mode, seed }: { mode: number; seed?: string }) => {
-    const workerPath = path.join(__dirname, 'winnability-worker.js');
-    return new Promise((resolve) => {
-      const worker = new Worker(workerPath, { workerData: { action: 'analyze', mode, seed } });
-      const onMessage = (msg: any) => {
-        if (msg && msg.ok) {
-          resolve(msg.analysis);
-        } else {
-          console.error('[ipc] ANALYZE_WINNABILITY_ASYNC worker error:', msg && msg.error);
-          resolve(null);
-        }
-        cleanup();
-      };
-      const onError = (err: any) => {
-        console.error('[ipc] ANALYZE_WINNABILITY_ASYNC worker error:', err);
-        resolve(null);
-        cleanup();
-      };
-      const onExit = (code: number) => {
-        if (code !== 0) console.warn('[ipc] ANALYZE_WINNABILITY_ASYNC worker exited', code);
-      };
-      function cleanup() {
-        worker.removeListener('message', onMessage);
-        worker.removeListener('error', onError);
-        worker.removeListener('exit', onExit);
-      }
-      worker.on('message', onMessage);
-      worker.on('error', onError);
-      worker.on('exit', onExit);
-    });
+    try {
+      return await winnabilityService.analyze(mode, String(seed));
+    } catch (err: any) {
+      console.error('[ipc] ANALYZE_WINNABILITY_ASYNC worker error:', err);
+      return null;
+    }
   });
 
   ipcMain.handle(IPC_ASYNC.FIND_WINNABLE_SEED_ASYNC, async (_event, { mode, maxAttempts }: { mode: number; maxAttempts?: number }) => {
-    const workerPath = path.join(__dirname, 'winnability-worker.js');
-    return new Promise((resolve) => {
-      const worker = new Worker(workerPath, { workerData: { action: 'find', mode, maxAttempts } });
-      const onMessage = (msg: any) => {
-        if (msg && msg.ok) {
-          resolve(msg.result);
-        } else {
-          console.error('[ipc] FIND_WINNABLE_SEED_ASYNC worker error:', msg && msg.error);
-          resolve(null);
-        }
-        cleanup();
-      };
-      const onError = (err: any) => {
-        console.error('[ipc] FIND_WINNABLE_SEED_ASYNC worker error:', err);
-        resolve(null);
-        cleanup();
-      };
-      const onExit = (code: number) => {
-        if (code !== 0) console.warn('[ipc] FIND_WINNABLE_SEED_ASYNC worker exited', code);
-      };
-      function cleanup() {
-        worker.removeListener('message', onMessage);
-        worker.removeListener('error', onError);
-        worker.removeListener('exit', onExit);
-      }
-      worker.on('message', onMessage);
-      worker.on('error', onError);
-      worker.on('exit', onExit);
-    });
+    try {
+      return await winnabilityService.find(mode, maxAttempts);
+    } catch (err: any) {
+      console.error('[ipc] FIND_WINNABLE_SEED_ASYNC worker error:', err);
+      return null;
+    }
   });
 
   ipcMain.handle(IPC_INTERNAL.EXIT_APP, async () => {

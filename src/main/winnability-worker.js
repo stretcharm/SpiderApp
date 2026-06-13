@@ -1,23 +1,27 @@
-const { parentPort, workerData } = require('worker_threads');
+const { parentPort } = require('worker_threads');
 const engine = require('../engine');
 
 function randomSeed() {
   return `${Date.now()}-${Math.floor(Math.random() * 1_000_000)}`;
 }
 
-(async () => {
+if (!parentPort) {
+  throw new Error('winnability-worker must be run as a Worker thread');
+}
+
+parentPort.on('message', async (msg) => {
+  const { id, action, mode, seed, maxAttempts } = msg;
   try {
-    const { action, mode, seed, maxAttempts } = workerData || {};
     if (action === 'analyze') {
-      const analysis = engine.analyzeWinnability(mode, seed);
-      parentPort.postMessage({ ok: true, analysis });
+      const analysis = engine.analyzeWinnability(mode, String(seed));
+      parentPort.postMessage({ id, ok: true, analysis });
     } else if (action === 'find') {
-      const found = engine.findWinnableSeed(mode, randomSeed, maxAttempts || 20);
-      parentPort.postMessage({ ok: true, result: found });
+      const result = engine.findWinnableSeed(mode, randomSeed, maxAttempts || 20);
+      parentPort.postMessage({ id, ok: true, result });
     } else {
-      parentPort.postMessage({ ok: false, error: 'unknown action' });
+      parentPort.postMessage({ id, ok: false, error: 'unknown action' });
     }
   } catch (err) {
-    parentPort.postMessage({ ok: false, error: String(err && err.stack || err) });
+    parentPort.postMessage({ id, ok: false, error: String(err && err.stack || err) });
   }
-})();
+});
