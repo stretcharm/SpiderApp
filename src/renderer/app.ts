@@ -506,6 +506,7 @@ let progressionState = {
 let recordedSeeds = new Set();
 let completionRecorded = false;
 let saveTimeout = null;
+let lastPersistedKey = "";
 let stackingMode = 'compact';
 let maxFaceUpCards = 16; // user-configurable target for face-up cards to fit (0 = disabled)
 let winnableGuaranteeMode = false; // only deal games estimated to be winnable
@@ -3141,16 +3142,57 @@ function buildSnapshot() {
   };
 }
 
+function computePersistKey({ boardHash, pastLen, futureLen, hintCnt, seed }) {
+  return `${boardHash}|${pastLen}|${futureLen}|${hintCnt}|${seed}`;
+}
+
 function queueSave() {
   if (!window.spiderApi) {
+    return;
+  }
+  const key = computePersistKey({
+    boardHash: getBoardHash(),
+    pastLen: historyPast.length,
+    futureLen: historyFuture.length,
+    hintCnt: hintCount,
+    seed: activeSeed
+  });
+  if (key === lastPersistedKey) {
     return;
   }
   if (saveTimeout) {
     window.clearTimeout(saveTimeout);
   }
   saveTimeout = window.setTimeout(() => {
+    saveTimeout = null;
+    const currentKey = computePersistKey({
+      boardHash: getBoardHash(),
+      pastLen: historyPast.length,
+      futureLen: historyFuture.length,
+      hintCnt: hintCount,
+      seed: activeSeed
+    });
     window.spiderApi.saveGame(buildSnapshot());
+    lastPersistedKey = currentKey;
   }, 150);
+}
+
+function flushPendingSave() {
+  if (!window.spiderApi) {
+    return;
+  }
+  if (saveTimeout) {
+    window.clearTimeout(saveTimeout);
+    saveTimeout = null;
+  }
+  window.spiderApi.saveGame(buildSnapshot());
+  lastPersistedKey = computePersistKey({
+    boardHash: getBoardHash(),
+    pastLen: historyPast.length,
+    futureLen: historyFuture.length,
+    hintCnt: hintCount,
+    seed: activeSeed
+  });
 }
 
 // Expose lightweight debug getters to the DevTools global so we can
@@ -5137,9 +5179,17 @@ function wireResize() {
 
 function wireTimerVisibility() {
   // Pause elapsed timer while the app is hidden/minimized, and resume when visible.
+  // Also flush any pending save when the page becomes hidden.
   document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      flushPendingSave();
+    }
     syncTimerToWindowState();
     updateElapsedDisplay(true);
+  });
+
+  window.addEventListener('pagehide', () => {
+    flushPendingSave();
   });
 
   // Keep the time display moving even when no gameplay render happens.
@@ -5267,9 +5317,7 @@ async function bootstrap() {
       window.clearInterval(timerTickIntervalId);
       timerTickIntervalId = null;
     }
-    if (window.spiderApi) {
-      window.spiderApi.saveGame(buildSnapshot());
-    }
+    flushPendingSave();
     persistProgression();
   });
 }
