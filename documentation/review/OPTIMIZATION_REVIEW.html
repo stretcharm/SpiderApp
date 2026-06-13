@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Spider Solitaire — Optimization &amp; Code Review</title>
+<style>
+  :root {
+    --bg: #0f1f1a;
+    --panel: #15302a;
+    --panel-2: #1b3a32;
+    --ink: #e8f3ee;
+    --muted: #9fc2b6;
+    --line: #2a4a42;
+    --crit: #e5484d;
+    --high: #f5a524;
+    --med: #4cc4ff;
+    --low: #8a9aa3;
+    --ok: #46c98b;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 16px/1.55 -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  header {
+    padding: 40px 24px 28px; background: linear-gradient(160deg, #133229, #0c1a16);
+    border-bottom: 1px solid var(--line);
+  }
+  header .wrap, main { max-width: 1080px; margin: 0 auto; }
+  main { padding: 28px 24px 80px; }
+  h1 { margin: 0 0 6px; font-size: 30px; letter-spacing: .3px; }
+  .sub { color: var(--muted); margin: 0; }
+  .meta { color: var(--muted); font-size: 13px; margin-top: 14px; }
+  h2 { margin: 38px 0 14px; font-size: 21px; border-bottom: 1px solid var(--line); padding-bottom: 8px; }
+  p.lead { color: var(--muted); }
+
+  .cards { display: grid; gap: 16px; }
+  .card {
+    background: var(--panel); border: 1px solid var(--line); border-left-width: 5px;
+    border-radius: 10px; padding: 18px 20px;
+  }
+  .card.crit { border-left-color: var(--crit); }
+  .card.high { border-left-color: var(--high); }
+  .card.med  { border-left-color: var(--med); }
+  .card.low  { border-left-color: var(--low); }
+
+  .card .top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 4px; }
+  .badge {
+    font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .6px;
+    padding: 3px 9px; border-radius: 999px; color: #0c1a16;
+  }
+  .badge.crit { background: var(--crit); color: #fff; }
+  .badge.high { background: var(--high); }
+  .badge.med  { background: var(--med); }
+  .badge.low  { background: var(--low); color:#fff; }
+  .issue { margin-left: auto; font-size: 13px; }
+  .issue a { color: var(--med); text-decoration: none; }
+  .issue a:hover { text-decoration: underline; }
+  .card h3 { margin: 2px 0 8px; font-size: 17px; }
+  .card .label { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .5px; margin: 12px 0 2px; }
+  .card p { margin: 4px 0; }
+  code {
+    background: var(--panel-2); border: 1px solid var(--line); border-radius: 5px;
+    padding: 1px 6px; font-family: "SF Mono", Consolas, "Liberation Mono", monospace; font-size: 13px;
+  }
+  .file { color: var(--muted); font-size: 12.5px; }
+  table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 14px; }
+  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .5px; }
+  .pill { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; }
+  .pill.crit { background: var(--crit); color:#fff; }
+  .pill.high { background: var(--high); color:#0c1a16; }
+  .pill.med  { background: var(--med); color:#0c1a16; }
+  .pill.low  { background: var(--low); color:#fff; }
+  .note { background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; color: var(--muted); font-size: 14px; }
+  footer { max-width: 1080px; margin: 0 auto; padding: 0 24px 60px; color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <h1>Spider Solitaire — Optimization &amp; Code Review</h1>
+    <p class="sub">Focused review of save/persistence cost, redundant computation, and renderer efficiency.</p>
+    <p class="meta">Codebase: <code>spider-solitaire-electron</code> v0.0.13-beta · Electron + vanilla TS renderer · Review date: 2026-06-13</p>
+  </div>
+</header>
+
+<main>
+
+  <p class="lead">
+    The engine is clean and deterministic, persistence is atomic, and earlier review rounds already
+    landed strong wins (keyed DOM reconciliation, <code>structuredClone</code>, bounded history depth,
+    state validation, async I/O). The remaining hot spots are concentrated in <strong>how often and how
+    heavily the app persists state</strong> and in <strong>repeated work that could be cached</strong>.
+    This review captures those, prioritized below. Each item links to its tracking GitHub issue.
+  </p>
+
+  <h2>Priority overview</h2>
+  <table>
+    <thead><tr><th>#</th><th>Priority</th><th>Improvement</th><th>Primary win</th></tr></thead>
+    <tbody>
+      <tr><td>31</td><td><span class="pill crit">Critical</span></td><td>Stop persisting full undo/redo history on every move</td><td>Removes multi-MB serialize+write per move</td></tr>
+      <tr><td>33</td><td><span class="pill high">High</span></td><td>Dirty-check saves &amp; reliable flush on exit</td><td>No-op writes eliminated; no lost last move</td></tr>
+      <tr><td>34</td><td><span class="pill high">High</span></td><td>Reuse winnability worker &amp; cache by (mode, seed)</td><td>No thread spawn churn; no duplicate analysis</td></tr>
+      <tr><td>35</td><td><span class="pill med">Medium</span></td><td>Memoize ranked moves/hints by state hash</td><td>Cheaper pointer interaction &amp; hints</td></tr>
+      <tr><td>37</td><td><span class="pill med">Medium</span></td><td>Batch progression IPC &amp; debounce preference saves</td><td>Fewer round-trips; no bursty writes</td></tr>
+      <tr><td>38</td><td><span class="pill low">Low</span></td><td>Startup render/IPC hygiene</td><td>Faster cold start; less idle work</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Critical &amp; High — detailed rationale</h2>
+  <div class="cards">
+
+    <div class="card crit">
+      <div class="top">
+        <span class="badge crit">Critical</span>
+        <span class="issue"><a href="https://github.com/stretcharm/SpiderApp/issues/31">issue #31</a></span>
+      </div>
+      <h3>Stop shipping full undo/redo history over IPC on every save</h3>
+      <p class="file">src/renderer/app.ts:3122 (<code>buildSnapshot</code>), :3144 (<code>queueSave</code>) · src/main/persistence.ts:17</p>
+
+      <p class="label">What happens today</p>
+      <p><code>buildSnapshot()</code> embeds <code>historyPast</code> and <code>historyFuture</code> — up to
+        <strong>500 deep-cloned game states</strong> (<code>MAX_HISTORY_DEPTH = 500</code>). That whole object is
+        sent to the main process after <em>every move</em> (150 ms debounce) and written
+        <strong>pretty-printed</strong> via <code>JSON.stringify(data, null, 2)</code>, which inflates size ~1.5–2×.</p>
+
+      <p class="label">Why it is critical</p>
+      <p>Late in a long game this is a multi-megabyte serialize + atomic disk write <em>per move</em> — the single
+        dominant per-move cost in the app, and pure overhead since only a small recent slice of history is ever used
+        for undo.</p>
+
+      <p class="label">Recommended fix</p>
+      <p>Persist only a bounded recent window of history (e.g. 20–50 entries) — or persist <code>activeSeed</code> +
+        command log and rebuild by deterministic replay. Write compact JSON. Bump
+        <code>CURRENT_SAVE_VERSION</code> to 2 with a migration branch so existing saves still load. Add a
+        save-size regression test (200-move game well under ~100 KB).</p>
+    </div>
+
+    <div class="card high">
+      <div class="top">
+        <span class="badge high">High</span>
+        <span class="issue"><a href="https://github.com/stretcharm/SpiderApp/issues/33">issue #33</a></span>
+      </div>
+      <h3>Dirty-check saves and flush the pending save reliably on exit</h3>
+      <p class="file">src/renderer/app.ts:2924 (<code>showHint</code> → <code>queueSave</code>), :5265 (<code>beforeunload</code>)</p>
+
+      <p class="label">What happens today</p>
+      <p><code>queueSave()</code> fires after actions that change nothing persistent (showing a hint, cycling a
+        selection), so the full snapshot is re-serialized and written even when the board is identical. Separately,
+        a save still inside its 150 ms debounce window when the app quits can be dropped, because the timer never
+        fires before teardown and <code>beforeunload</code> only kicks off a fire-and-forget write.</p>
+
+      <p class="label">Why it matters</p>
+      <p>Removes redundant writes (compounds the win from #31) and closes a real data-loss window where the most
+        recent move is lost if the app is closed within ~150 ms of making it.</p>
+
+      <p class="label">Recommended fix</p>
+      <p>Track a cheap revision counter (or hash board state + history lengths); skip the save when unchanged. On
+        <code>beforeunload</code>/<code>pagehide</code>, cancel the debounce and write immediately so the latest
+        state always lands.</p>
+    </div>
+
+    <div class="card high">
+      <div class="top">
+        <span class="badge high">High</span>
+        <span class="issue"><a href="https://github.com/stretcharm/SpiderApp/issues/34">issue #34</a></span>
+      </div>
+      <h3>Reuse the winnability worker and cache analysis per (mode, seed)</h3>
+      <p class="file">src/main/ipc.ts:116–178 (<code>ANALYZE_WINNABILITY_ASYNC</code>, <code>FIND_WINNABLE_SEED_ASYNC</code>)</p>
+
+      <p class="label">What happens today</p>
+      <p>Each request spawns a <strong>brand-new worker thread</strong> and results are never cached. The renderer
+        analyzes on every new game and also precomputes the next game, so identical (mode, seed) pairs are analyzed
+        more than once; <code>findWinnableSeed(mode, 25)</code> can run up to 25 full analyses back to back.</p>
+
+      <p class="label">Why it matters</p>
+      <p>Thread spawn churn plus duplicated CPU-heavy analysis delays new-game start, most visibly in
+        “winnable guarantee” mode and when replaying the same seed.</p>
+
+      <p class="label">Recommended fix</p>
+      <p>Keep one persistent worker (or small pool) alive and message it per request, with crash-respawn. Add an LRU
+        cache (≈50 entries) keyed by <code>mode:seed</code> in the main process; cached hits skip the worker entirely.
+        The existing precompute path then stops duplicating the start-of-game analysis.</p>
+    </div>
+
+  </div>
+
+  <h2>Medium &amp; Low</h2>
+  <div class="cards">
+    <div class="card med">
+      <div class="top"><span class="badge med">Medium</span><span class="issue"><a href="https://github.com/stretcharm/SpiderApp/issues/35">issue #35</a></span></div>
+      <h3>Memoize <code>getRankedMoves</code>/<code>getRankedHints</code> by state hash</h3>
+      <p class="file">src/renderer/app.ts:2739 (<code>legalMovesForSource</code>), :2892 (<code>showHint</code>)</p>
+      <p>Full move enumeration + ranking is recomputed on every pointer interaction and hint press, though the board
+        only changes when a command is applied. A single-entry memo keyed by the existing <code>stateHash</code>
+        removes the repeat work; invalidate on apply/undo/redo/new-game.</p>
+    </div>
+
+    <div class="card med">
+      <div class="top"><span class="badge med">Medium</span><span class="issue"><a href="https://github.com/stretcharm/SpiderApp/issues/37">issue #37</a></span></div>
+      <h3>Batch progression persistence &amp; debounce preference saves</h3>
+      <p class="file">src/renderer/app.ts:2929 (<code>persistProgression</code>), :227 (<code>persistUserPreferences</code>)</p>
+      <p><code>persistProgression()</code> makes two IPC round-trips (<code>saveStats</code> + <code>saveAchievements</code>)
+        that always travel together; preference saves fire per <code>setPreferencePath</code> with no debounce, so
+        dragging a slider produces a burst of writes. Batch the two writes and debounce preferences (~250 ms, flush on
+        dialog close).</p>
+    </div>
+
+    <div class="card low">
+      <div class="top"><span class="badge low">Low</span><span class="issue"><a href="https://github.com/stretcharm/SpiderApp/issues/38">issue #38</a></span></div>
+      <h3>Startup render/IPC hygiene</h3>
+      <p class="file">src/renderer/app.ts:5236–5254 · src/main/ipc.ts:94 · src/renderer/app.ts:5149</p>
+      <p>Post-restore startup fires ~5 full <code>optimizeCardSizing() + render()</code> passes via rAF + 100/300/800 ms
+        timers + window load — a shotgun that could be a <code>ResizeObserver</code> + <code>document.fonts.ready</code>.
+        <code>GET_APP_VERSION</code> re-reads package.json by path arithmetic where <code>app.getVersion()</code> is
+        built-in. The 250 ms timer tick runs even when no game is in progress.</p>
+    </div>
+  </div>
+
+  <h2>Reconciliation with existing issues</h2>
+  <div class="note">
+    <p style="margin-top:0"><strong>Closed as satisfied:</strong> #13 (README + PRODUCT_CONTRACT now exist).</p>
+    <p><strong>Closed as out of scope:</strong> #32 and a Tauri/WebView asset issue — the cross-platform/API-usage
+      angle was set aside for this pass.</p>
+    <p><strong>Left open (legitimately active):</strong> the TypeScript-migration epic (#22–#28), #11 split renderer
+      monolith (cross-referenced — it is the natural home for #31/#35), #21 magic numbers, #12 test coverage, #14
+      accessibility, #15 platform-abstraction roadmap, #16 daily-challenge feature.</p>
+  </div>
+
+  <h2>Suggested sequencing</h2>
+  <p class="lead">#31 → #33 land together (both touch the save path; #33’s dirty-check multiplies #31’s payload win).
+    Then #34 (independent, main-process only). #35/#37 are small follow-ups; #38 is opportunistic cleanup. Each is
+    being delivered on its own branch + PR.</p>
+
+</main>
+
+<footer>
+  Generated as part of a code review pass. Line references reflect the working tree at review time and may shift as fixes land.
+</footer>
+</body>
+</html>
