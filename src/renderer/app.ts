@@ -253,7 +253,7 @@ const ASSET_BASE = '../../assets/cards';
 
 // Save format version. Bump this whenever the snapshot schema changes in a
 // backwards-incompatible way, and add a migration branch in restoreFromPersistence.
-const CURRENT_SAVE_VERSION = 1;
+const CURRENT_SAVE_VERSION = 2;
 
 const PIP_POSITIONS = {
   1: [[90, 126]],
@@ -443,6 +443,9 @@ function shouldUseDeferredArt(isFaceDown) {
 // Keep a bounded undo history to avoid unbounded memory growth in long
 // play sessions. 500 is a practical default (can be tuned later).
 const MAX_HISTORY_DEPTH = 500;
+// Maximum number of history entries persisted to disk per save. In-memory depth
+// stays at MAX_HISTORY_DEPTH; only the most recent slice is written.
+const MAX_PERSISTED_HISTORY = 50;
 
 // Keyed card element cache â€” maps cardId -> HTMLElement so DOM nodes are reused
 // across renders instead of being destroyed and recreated every frame.
@@ -3119,15 +3122,20 @@ function sanitizeRestoredHistoryEntries(entries, label) {
   return next;
 }
 
+/** Pure helper — caps history arrays to the persisted slice. Exported for testing. */
+export function boundHistoryForPersistence<T>(entries: T[], max: number): T[] {
+  return entries.slice(-max);
+}
+
 function buildSnapshot() {
   return {
-    version: 1,
+    version: CURRENT_SAVE_VERSION,
     state,
     activeSeed,
     selection,
     clickCycle,
-    historyPast,
-    historyFuture,
+    historyPast: boundHistoryForPersistence(historyPast, MAX_PERSISTED_HISTORY),
+    historyFuture: boundHistoryForPersistence(historyFuture, MAX_PERSISTED_HISTORY),
     hintCount,
     elapsedMs: elapsedMs(),
     theme: themeSelectEl.value,
@@ -3193,8 +3201,10 @@ async function restoreFromPersistence() {
     return false;
   }
 
-  // Version guard â€” unknown/future versions are not safe to restore.
-  if (savedGame.version !== CURRENT_SAVE_VERSION) {
+  // Version guard — accept v1 (larger history arrays, compatible) and current v2.
+  // Unknown/future versions are not safe to restore.
+  const SUPPORTED_SAVE_VERSIONS = [1, 2];
+  if (!SUPPORTED_SAVE_VERSIONS.includes(savedGame.version)) {
     console.warn(`[persistence] Unsupported save version ${savedGame.version}. Starting new game.`);
     return false;
   }
