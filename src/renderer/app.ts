@@ -189,7 +189,6 @@ function applyUserPreferences() {
   root.dataset.cardShadows = userPreferences.board.showCardShadows ? "on" : "off";
   root.dataset.selectionGlow = userPreferences.animation.selectionGlow ? "on" : "off";
   root.dataset.victoryAnimation = userPreferences.animation.victoryAnimation ? "on" : "off";
-  root.dataset.victoryAnimationType = userPreferences.animation.victoryAnimationType || "return";
 
   // Respect user's preferred card overlap/stacking mode (compact | normal | expanded)
   const overlapMode = (userPreferences.board && userPreferences.board.cardOverlapMode) || stackingMode;
@@ -581,24 +580,6 @@ function estimateCompletionAnimationTotalMs(delayMs = 0) {
   const descendTail = t.revealPauseMs + ((cards - 1) * t.descendStaggerMs) + t.descendDurationMs + t.flipDownDurationMs;
   const returnTail = t.holdPileMs + ((cards - 1) * t.toSlotStaggerMs) + t.toSlotDurationMs + t.flipUpDurationMs;
   return delayMs + descendTail + returnTail;
-}
-
-// Dev animation cycling list and index for the test button
-const DEV_ANIMATIONS = ['return','waterfall','fanout','royalMarch','reverseBuild','waterwheel','shuffle'];
-let devAnimationIndex = 0;
-
-function getVictoryAnimationDisplayName(key) {
-  switch (key) {
-    case 'waterfall': return 'Waterfall / Cascade';
-    case 'fanout': return 'Fanning Out by Suit';
-    case 'royalMarch': return 'Royal March';
-    case 'reverseBuild': return 'Reverse Build';
-    case 'waterwheel': return 'Waterwheel';
-    case 'shuffle': return 'Shuffle';
-    case 'return':
-    default:
-      return 'Return (classic)';
-  }
 }
 
 function getAnimRunCount(options) {
@@ -1008,6 +989,7 @@ function clearHoverTransforms() {
 function removeAllVictoryFlyers() {
   try {
     const selectors = [
+      '.victory-celebrate-flyer',
       '.victory-return-flyer',
       '.victory-waterfall-flyer',
       '.victory-fan-flyer',
@@ -1467,135 +1449,43 @@ function animateCompletionToSlot(completionAnimation) {
   }, settleDelay);
 }
 
-function pickVictoryAnimationChoice() {
-  if (!userPreferences || !userPreferences.animation) return 'return';
-  const t = userPreferences.animation.victoryAnimationType || 'return';
-  if (t === 'random') {
-    const pool = ['return', 'waterfall', 'fanout', 'royalMarch', 'reverseBuild', 'waterwheel', 'shuffle'];
-    return pool[Math.floor(Math.random() * pool.length)];
-  }
-  return t;
-}
-
-function playReturnAnimation(completedRunCards, options = {}) {
+// Single, unified victory celebration.
+//
+// Each completed run flows smoothly out of its finished pile (the run-slots at
+// the top) and scatters loosely across the whole table, then rests where it
+// lands. Flyers are intentionally NOT removed afterwards: the spread stays on
+// the table until a new game is started (removeAllVictoryFlyers clears them).
+function playCelebration(completedRunCards, options = {}) {
   if (!completedRunCards || completedRunCards.length === 0) return;
   const boardRect = boardEl.getBoundingClientRect();
   if (boardRect.width < 120 || boardRect.height < 120) return;
 
   const runCount = getAnimRunCount(options);
+  const scale = getVictoryAnimationScale();
+  const { cardWidth, cardHeight } = getCardDimensions();
 
   victoryReturnAnimationRunning = true;
   let latestEndMs = 0;
-  const scale = getVictoryAnimationScale();
-  const columnEls = Array.from(boardEl.querySelectorAll('.column'));
 
-  completedRunCards.forEach((card, slotIndex) => {
-    const slotEl = completeRunSlotsEl.querySelector(`.run-slot[data-slot-index="${slotIndex}"]`);
-    if (!slotEl) return;
-
-    const targetColumnIndex = slotIndex % columnEls.length;
-    const targetColumn = columnEls[targetColumnIndex];
-    if (!targetColumn) return;
-
-    const slotRect = slotEl.getBoundingClientRect();
-    slotEl.classList.remove('complete', 'receiving-complete', 'run-slot-landed');
-    slotEl.replaceChildren();
-    const columnRect = targetColumn.getBoundingClientRect();
-    const { cardWidth, cardHeight } = getCardDimensions();
-    // Compute flyer origin so the flyer matches the board card display size
-    const initialLeft = slotRect.left + (slotRect.width - cardWidth) / 2;
-    const initialTop = slotRect.top + (slotRect.height - cardHeight) / 2;
-
-    for (let i = 0; i < runCount; i += 1) {
-      const rank = runCount - i;
-      const animCard = { ...card, rank, id: `${card.id}-victory-anim-${rank}` };
-
-      const flyer = document.createElement('div');
-      flyer.className = 'card victory-return-flyer';
-      flyer.dataset.face = 'up';
-      flyer.dataset.rank = String(animCard.rank);
-      flyer.dataset.suit = animCard.suit;
-      flyer.innerHTML = cardSvgMarkup(animCard, false);
-      applyCardArt(flyer, animCard, false);
-
-      flyer.style.position = 'fixed';
-      flyer.style.left = `${initialLeft}px`;
-      flyer.style.top = `${initialTop}px`;
-      flyer.style.width = `${cardWidth}px`;
-      flyer.style.height = `${cardHeight}px`;
-      flyer.style.zIndex = String(1000 + slotIndex * 20 + i);
-      flyer.style.pointerEvents = 'none';
-      flyer.style.margin = '0';
-      flyer.style.transformOrigin = 'top left';
-      flyer.style.willChange = 'transform';
-
-      const dx = columnRect.left - initialLeft;
-      const dy = columnRect.top - initialTop;
-      const sx = cardWidth > 0 ? columnRect.width / cardWidth : 1;
-      const sy = cardHeight > 0 ? columnRect.height / cardHeight : 1;
-
-      const cardDelayMs = Math.max(0, Math.round((slotIndex * 110 + i * 35) * scale));
-      const durationMs = Math.max(8, Math.round(1100 * scale));
-
-      debugLog('[debug] playReturnAnimation creating flyer', animCard.id, 'slot', slotIndex);
-      document.body.appendChild(flyer);
-      debugLog('[debug] playReturnAnimation appended flyer', animCard.id);
-      void flyer.offsetHeight; // force reflow so initial position is committed before transition starts
-
-      window.requestAnimationFrame(() => {
-        flyer.style.transition = `transform ${durationMs}ms cubic-bezier(0.2, 0.75, 0.2, 1) ${cardDelayMs}ms`;
-        flyer.style.transform = `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`;
-      });
-
-      window.setTimeout(() => {
-        if (!options.dev) {
-          // Don't remove the flyer; keep it visible as the final result
-          flyer.style.transition = 'none';
-          flyer.style.willChange = '';
-        } else {
-          flyer.remove();
-        }
-      }, durationMs + cardDelayMs + Math.max(8, Math.round(60 * scale)));
-
-      latestEndMs = Math.max(latestEndMs, cardDelayMs + durationMs);
-    }
-  });
-
-  window.setTimeout(() => {
-    // Hide run slot previews so they don't show behind the animated cards
-    if (completeRunSlotsEl) {
-      completeRunSlotsEl.style.visibility = 'hidden';
-    }
-    victoryReturnAnimationRunning = false;
-  }, latestEndMs + Math.max(40, Math.round(260 * scale)));
-}
-
-function animateWaterfall(completedRunCards, options = {}) {
-  const runCount = getAnimRunCount(options);
-  victoryReturnAnimationRunning = true;
-  const scale = getVictoryAnimationScale();
-  const boardRect = boardEl.getBoundingClientRect();
-  // Use broader areas of the board for gathering and final pile so the
-  // celebration uses more of the table space instead of clustering near
-  // the top; this produces a more expansive, less static effect.
-  const gatherPoint = { x: boardRect.left + boardRect.width / 2, y: boardRect.top + boardRect.height * 0.35 };
-  const finalPile = { x: boardRect.left + boardRect.width / 2 - 40, y: boardRect.top + boardRect.height * 0.7 };
-  let latest = 0;
+  // Keep resting cards comfortably inside the table.
+  const padX = Math.max(8, Math.round(cardWidth * 0.3));
+  const padY = Math.max(8, Math.round(cardHeight * 0.2));
+  const spanX = Math.max(1, boardRect.width - cardWidth - padX * 2);
+  const spanY = Math.max(1, boardRect.height - cardHeight - padY * 2);
 
   completedRunCards.forEach((card, slotIndex) => {
     const slotEl = completeRunSlotsEl.querySelector(`.run-slot[data-slot-index="${slotIndex}"]`);
     if (!slotEl) return;
     const slotRect = slotEl.getBoundingClientRect();
-
-    const { cardWidth, cardHeight } = getCardDimensions();
     const initialLeft = slotRect.left + (slotRect.width - cardWidth) / 2;
     const initialTop = slotRect.top + (slotRect.height - cardHeight) / 2;
 
     for (let i = 0; i < runCount; i += 1) {
-      const rank = runCount - i;
-      const animCard = { ...card, rank, id: `${card.id}-waterfall-${rank}` };
+      const rank = runCount - i; // King first, down to Ace
+      const animCard = { ...card, rank, id: `${card.id}-celebrate-${rank}` };
+
       const flyer = document.createElement('div');
-      flyer.className = 'card victory-waterfall-flyer';
+      flyer.className = 'card victory-celebrate-flyer';
       flyer.dataset.face = 'up';
       flyer.dataset.rank = String(animCard.rank);
       flyer.dataset.suit = animCard.suit;
@@ -1607,418 +1497,55 @@ function animateWaterfall(completedRunCards, options = {}) {
       flyer.style.top = `${initialTop}px`;
       flyer.style.width = `${cardWidth}px`;
       flyer.style.height = `${cardHeight}px`;
-      flyer.style.zIndex = String(2000 + slotIndex * 50 + i);
-      flyer.style.pointerEvents = 'none';
-      flyer.style.margin = '0';
-      flyer.style.transformOrigin = 'top left';
-      flyer.style.willChange = 'transform, opacity';
-
-      debugLog('[debug] animateWaterfall creating flyer', animCard.id, 'slot', slotIndex);
-      document.body.appendChild(flyer);
-      debugLog('[debug] animateWaterfall appended flyer', animCard.id);
-      void flyer.offsetHeight; // force reflow so initial position is committed before transition starts
-
-      const delay1 = Math.max(0, Math.round((slotIndex * 60 + i * 15) * scale));
-      const dur1 = Math.max(8, Math.round(420 * scale));
-      const dur2 = Math.max(8, Math.round(320 * scale));
-
-      window.requestAnimationFrame(() => {
-        flyer.style.transition = `transform ${dur1}ms cubic-bezier(0.2,0.8,0.2,1) ${delay1}ms, opacity ${dur1}ms linear ${delay1}ms`;
-        const dx1 = gatherPoint.x - initialLeft + (Math.random() * 12 - 6);
-        const dy1 = gatherPoint.y - initialTop + (Math.random() * 6 - 3);
-        flyer.style.transform = `translate(${dx1}px, ${dy1}px) scale(0.95)`;
-      });
-
-      window.setTimeout(() => {
-        window.requestAnimationFrame(() => {
-          flyer.style.transition = `transform ${dur2}ms cubic-bezier(0.2,0.8,0.2,1) 0ms, opacity ${dur2}ms linear 0ms`;
-          const dx2 = finalPile.x - initialLeft + (Math.random() * 40 - 20);
-          const dy2 = finalPile.y - initialTop + (Math.random() * 40 - 20);
-          flyer.style.transform = `translate(${dx2}px, ${dy2}px) scale(0.6)`;
-          flyer.style.opacity = '0.9';
-        });
-      }, delay1 + dur1 + 20);
-
-      window.setTimeout(() => {
-        flyer.remove();
-      }, delay1 + dur1 + dur2 + Math.max(8, Math.round(240 * scale)));
-
-      latest = Math.max(latest, delay1 + dur1 + dur2 + Math.max(8, Math.round(240 * scale)));
-    }
-  });
-
-  window.setTimeout(() => {
-    // Hide run slot previews so they don't show behind the animated cards
-    if (completeRunSlotsEl) {
-      completeRunSlotsEl.style.visibility = 'hidden';
-    }
-    window.setTimeout(() => { victoryReturnAnimationRunning = false; }, 300);
-  }, latest + 300);
-}
-
-function animateFanOutBySuit(completedRunCards, options = {}) {
-  const runCount = getAnimRunCount(options);
-  victoryReturnAnimationRunning = true;
-  const scale = getVictoryAnimationScale();
-  const boardRect = boardEl.getBoundingClientRect();
-  const center = { x: boardRect.left + boardRect.width / 2, y: boardRect.top + boardRect.height / 2 };
-  const suits = { S: [], H: [], C: [], D: [] };
-  completedRunCards.forEach((c) => { suits[c.suit] = suits[c.suit] || []; suits[c.suit].push(c); });
-  let latest = 0;
-  const suitKeys = ['S','H','C','D'];
-
-  suitKeys.forEach((suit, sIdx) => {
-    const runs = suits[suit] || [];
-    // Position suit groups proportionally to the board size so they spread
-    // nicely on both small and large layouts.
-    const horizOffset = Math.max(120, Math.round(boardRect.width * 0.22));
-    const vertOffset = Math.max(80, Math.round(boardRect.height * 0.18));
-    const suitCenter = {
-      x: center.x + (sIdx % 2 === 0 ? -horizOffset : horizOffset),
-      y: center.y + (sIdx < 2 ? -vertOffset : vertOffset)
-    };
-    runs.forEach((card, runIdx) => {
-      const slotEl = completeRunSlotsEl.querySelector(`.run-slot[data-slot-index="${completedRunCards.indexOf(card)}"]`);
-      const slotRect = slotEl ? slotEl.getBoundingClientRect() : { left: center.x, top: center.y, width: 80, height: 110 };
-      const { cardWidth, cardHeight } = getCardDimensions();
-      const initialLeft = slotRect.left + (slotRect.width - cardWidth) / 2;
-      const initialTop = slotRect.top + (slotRect.height - cardHeight) / 2;
-      for (let i = 0; i < runCount; i += 1) {
-        const rank = runCount - i;
-        const animCard = { ...card, rank, id: `${card.id}-fan-${rank}-${i}` };
-        const flyer = document.createElement('div');
-        flyer.className = 'card victory-fan-flyer';
-        flyer.dataset.face = 'up';
-        flyer.dataset.rank = String(animCard.rank);
-        flyer.dataset.suit = animCard.suit;
-        flyer.innerHTML = cardSvgMarkup(animCard, false);
-        applyCardArt(flyer, animCard, false);
-        flyer.style.position = 'fixed';
-        flyer.style.left = `${initialLeft}px`;
-        flyer.style.top = `${initialTop}px`;
-        flyer.style.width = `${cardWidth}px`;
-        flyer.style.height = `${cardHeight}px`;
-        flyer.style.zIndex = String(2500 + runIdx * 40 + i);
-        flyer.style.pointerEvents = 'none';
-        flyer.style.margin = '0';
-        flyer.style.transformOrigin = 'center center';
-        flyer.style.willChange = 'transform, opacity';
-        document.body.appendChild(flyer);
-        void flyer.offsetHeight; // force reflow so initial position is committed before transition starts
-
-        const angle = (-20 + (i * (40 / Math.max(1, runCount - 1)))) * (Math.PI / 180);
-        const radius = 80 + runIdx * 6;
-        const tx = suitCenter.x + Math.cos(angle) * radius - initialLeft;
-        const ty = suitCenter.y + Math.sin(angle) * radius - initialTop;
-        const delay = Math.max(0, Math.round((runIdx * 90 + i * 12) * scale));
-        const dur = Math.max(8, Math.round(520 * scale));
-
-        window.requestAnimationFrame(() => {
-          flyer.style.transition = `transform ${dur}ms cubic-bezier(0.2,0.8,0.2,1) ${delay}ms, opacity ${dur}ms linear ${delay}ms`;
-          flyer.style.transform = `translate(${tx}px, ${ty}px) scale(0.9)`;
-          flyer.style.opacity = '0.95';
-        });
-
-        window.setTimeout(() => flyer.remove(), delay + dur + Math.max(8, Math.round(220 * scale)));
-        latest = Math.max(latest, delay + dur + Math.max(8, Math.round(220 * scale)));
-      }
-    });
-  });
-
-  window.setTimeout(() => {
-    // Hide run slot previews
-    if (completeRunSlotsEl) {
-      completeRunSlotsEl.style.visibility = 'hidden';
-    }
-    window.setTimeout(() => { victoryReturnAnimationRunning = false; }, 260);
-  }, latest + 260);
-}
-
-function animateRoyalMarch(completedRunCards, options = {}) {
-  victoryReturnAnimationRunning = true;
-  const scale = getVictoryAnimationScale();
-  const boardRect = boardEl.getBoundingClientRect();
-  const topY = boardRect.top + 40;
-  const spacingX = Math.max(64, Math.floor(boardRect.width / Math.max(1, completedRunCards.length)));
-  let latest = 0;
-  completedRunCards.forEach((card, idx) => {
-    const slotEl = completeRunSlotsEl.querySelector(`.run-slot[data-slot-index="${idx}"]`);
-    const slotRect = slotEl ? slotEl.getBoundingClientRect() : { left: boardRect.left + idx * spacingX, top: boardRect.top + 40, width: 80, height: 110 };
-    const { cardWidth, cardHeight } = getCardDimensions();
-    const initialLeft = slotRect.left + (slotRect.width - cardWidth) / 2;
-    const initialTop = slotRect.top + (slotRect.height - cardHeight) / 2;
-    const runCount = getAnimRunCount(options);
-    for (let r = 0; r < runCount; r += 1) {
-      const rank = runCount - r;
-      const animCard = { ...card, rank, id: `${card.id}-royal-${rank}-${r}` };
-      const flyer = document.createElement('div');
-      flyer.className = 'card victory-royal-flyer';
-      flyer.dataset.face = 'up';
-      flyer.dataset.rank = String(animCard.rank);
-      flyer.dataset.suit = animCard.suit;
-      flyer.innerHTML = cardSvgMarkup(animCard, false);
-      applyCardArt(flyer, animCard, false);
-      flyer.style.position = 'fixed';
-      flyer.style.left = `${initialLeft}px`;
-      flyer.style.top = `${initialTop}px`;
-      flyer.style.width = `${cardWidth}px`;
-      flyer.style.height = `${cardHeight}px`;
-      flyer.style.zIndex = String(3000 + idx * 30 + r);
-      flyer.style.pointerEvents = 'none';
-      flyer.style.margin = '0';
-      flyer.style.transformOrigin = 'top left';
-      flyer.style.willChange = 'transform, opacity';
-      document.body.appendChild(flyer);
-      void flyer.offsetHeight; // force reflow so initial position is committed before transition starts
-
-      const targetX = boardRect.left + idx * spacingX;
-      const targetY = topY + r * 18;
-      const delay = Math.max(0, Math.round((r * 100 + idx * 40) * scale));
-      const dur = Math.max(8, Math.round(420 * scale));
-      window.requestAnimationFrame(() => {
-        flyer.style.transition = `transform ${dur}ms cubic-bezier(0.2,0.8,0.2,1) ${delay}ms`;
-        flyer.style.transform = `translate(${targetX - initialLeft}px, ${targetY - initialTop}px) scale(0.8)`;
-      });
-
-      window.setTimeout(() => flyer.remove(), delay + dur + Math.max(8, Math.round(180 * scale)));
-      latest = Math.max(latest, delay + dur + Math.max(8, Math.round(180 * scale)));
-    }
-  });
-  window.setTimeout(() => {
-    // Hide run slot previews
-    if (completeRunSlotsEl) {
-      completeRunSlotsEl.style.visibility = 'hidden';
-    }
-    window.setTimeout(() => { victoryReturnAnimationRunning = false; }, 260);
-  }, latest + 260);
-}
-
-function animateReverseBuild(completedRunCards, options = {}) {
-  const runCount = getAnimRunCount(options);
-  victoryReturnAnimationRunning = true;
-  const scale = getVictoryAnimationScale();
-  const boardRect = boardEl.getBoundingClientRect();
-  const corner = { x: boardRect.right - 80, y: boardRect.top + 40 };
-  let latest = 0;
-  const runs = completedRunCards.slice();
-  // Animate top cards away sequentially
-  for (let pass = 0; pass < runCount - 1; pass += 1) {
-    runs.forEach((card, idx) => {
-      const slotEl = completeRunSlotsEl.querySelector(`.run-slot[data-slot-index="${idx}"]`);
-      const slotRect = slotEl ? slotEl.getBoundingClientRect() : { left: corner.x - 40, top: corner.y + idx * 6, width: 72, height: 110 };
-      const { cardWidth, cardHeight } = getCardDimensions();
-      const initialLeft = slotRect.left + (slotRect.width - cardWidth) / 2;
-      const initialTop = slotRect.top + (slotRect.height - cardHeight) / 2;
-      const rank = runCount - pass;
-      const animCard = { ...card, rank, id: `${card.id}-reverse-${rank}-${pass}` };
-      const flyer = document.createElement('div');
-      flyer.className = 'card victory-reverse-flyer';
-      flyer.dataset.face = 'up';
-      flyer.dataset.rank = String(animCard.rank);
-      flyer.dataset.suit = animCard.suit;
-      flyer.innerHTML = cardSvgMarkup(animCard, false);
-      applyCardArt(flyer, animCard, false);
-      flyer.style.position = 'fixed';
-      flyer.style.left = `${initialLeft}px`;
-      flyer.style.top = `${initialTop}px`;
-      flyer.style.width = `${cardWidth}px`;
-      flyer.style.height = `${cardHeight}px`;
-      flyer.style.zIndex = String(3200 + idx * 20 + pass);
-      flyer.style.pointerEvents = 'none';
-      flyer.style.margin = '0';
-      flyer.style.transformOrigin = 'top left';
-      flyer.style.willChange = 'transform, opacity';
-      document.body.appendChild(flyer);
-      void flyer.offsetHeight; // force reflow so initial position is committed before transition starts
-
-      const delay = Math.max(0, Math.round((idx * 90 + pass * 60) * scale));
-      const dur = Math.max(8, Math.round(360 * scale));
-      window.requestAnimationFrame(() => {
-        flyer.style.transition = `transform ${dur}ms cubic-bezier(0.2,0.8,0.2,1) ${delay}ms, opacity ${dur}ms linear ${delay}ms`;
-        flyer.style.transform = `translate(${corner.x - initialLeft + (Math.random() * 40 - 20)}px, ${corner.y - initialTop + (Math.random() * 30 - 15)}px) scale(0.7)`;
-        flyer.style.opacity = '0.9';
-      });
-      window.setTimeout(() => flyer.remove(), delay + dur + Math.max(8, Math.round(180 * scale)));
-      latest = Math.max(latest, delay + dur + Math.max(8, Math.round(180 * scale)));
-    });
-  }
-  // After reverse passes, spin remaining aces (visual only)
-  window.setTimeout(() => {
-    completedRunCards.forEach((card, idx) => {
-      const aceRank = 1;
-      const animCard = { ...card, rank: aceRank, id: `${card.id}-ace-final-${idx}` };
-      const slotEl = completeRunSlotsEl.querySelector(`.run-slot[data-slot-index="${idx}"]`);
-      const slotRect = slotEl ? slotEl.getBoundingClientRect() : { left: boardRect.left + idx * 40, top: boardRect.top + boardRect.height / 2, width: 72, height: 110 };
-      const { cardWidth, cardHeight } = getCardDimensions();
-      const initialLeft = slotRect.left + (slotRect.width - cardWidth) / 2;
-      const initialTop = slotRect.top + (slotRect.height - cardHeight) / 2;
-      const aceEl = document.createElement('div');
-      aceEl.className = 'card victory-ace-flyer';
-      aceEl.dataset.face = 'up';
-      aceEl.dataset.rank = String(animCard.rank);
-      aceEl.dataset.suit = animCard.suit;
-      aceEl.innerHTML = cardSvgMarkup(animCard, false);
-      applyCardArt(aceEl, animCard, false);
-      aceEl.style.position = 'fixed';
-      aceEl.style.left = `${initialLeft}px`;
-      aceEl.style.top = `${initialTop}px`;
-      aceEl.style.width = `${cardWidth}px`;
-      aceEl.style.height = `${cardHeight}px`;
-      aceEl.style.zIndex = String(3600 + idx);
-      aceEl.style.pointerEvents = 'none';
-      aceEl.style.margin = '0';
-      aceEl.style.transformOrigin = 'center center';
-      aceEl.style.willChange = 'transform, opacity';
-      document.body.appendChild(aceEl);
-      void aceEl.offsetHeight; // force reflow so initial position is committed before transition starts
-      const aceDur = Math.max(8, Math.round(900 * scale));
-      window.requestAnimationFrame(() => {
-        aceEl.style.transition = `transform ${aceDur}ms cubic-bezier(0.2,0.8,0.2,1) 0ms`;
-        aceEl.style.transform = 'rotate(720deg) scale(0.9)';
-      });
-      window.setTimeout(() => aceEl.remove(), Math.max(16, Math.round(1000 * scale)));
-    });
-  }, latest + 240);
-
-  window.setTimeout(() => {
-    // Hide run slot previews
-    if (completeRunSlotsEl) {
-      completeRunSlotsEl.style.visibility = 'hidden';
-    }
-    window.setTimeout(() => { victoryReturnAnimationRunning = false; }, 1400);
-  }, latest + Math.max(40, Math.round(1400 * scale)));
-}
-
-function animateWaterwheel(completedRunCards, options = {}) {
-  const runCount = getAnimRunCount(options);
-  victoryReturnAnimationRunning = true;
-  const scale = getVictoryAnimationScale();
-  const boardRect = boardEl.getBoundingClientRect();
-  const center = { x: boardRect.left + boardRect.width / 2, y: boardRect.top + boardRect.height / 2 };
-  // Increase radius so the wheel reaches farther across the play area.
-  const radius = Math.min(boardRect.width, boardRect.height) * 0.45;
-  let latest = 0;
-  const total = completedRunCards.length * runCount;
-  let idxCounter = 0;
-  completedRunCards.forEach((card, slotIdx) => {
-    const slotEl = completeRunSlotsEl.querySelector(`.run-slot[data-slot-index="${slotIdx}"]`);
-    const slotRect = slotEl ? slotEl.getBoundingClientRect() : { left: center.x, top: center.y, width: 72, height: 110 };
-    const { cardWidth, cardHeight } = getCardDimensions();
-    const initialLeft = slotRect.left + (slotRect.width - cardWidth) / 2;
-    const initialTop = slotRect.top + (slotRect.height - cardHeight) / 2;
-    for (let i = 0; i < runCount; i += 1) {
-      const rank = runCount - i;
-      const animCard = { ...card, rank, id: `${card.id}-wheel-${rank}-${i}` };
-      const flyer = document.createElement('div');
-      flyer.className = 'card victory-wheel-flyer';
-      flyer.dataset.face = 'up';
-      flyer.dataset.rank = String(animCard.rank);
-      flyer.dataset.suit = animCard.suit;
-      flyer.innerHTML = cardSvgMarkup(animCard, false);
-      applyCardArt(flyer, animCard, false);
-      flyer.style.position = 'fixed';
-      flyer.style.left = `${initialLeft}px`;
-      flyer.style.top = `${initialTop}px`;
-      flyer.style.width = `${cardWidth}px`;
-      flyer.style.height = `${cardHeight}px`;
-      flyer.style.zIndex = String(4000 + idxCounter);
+      flyer.style.zIndex = String(1000 + slotIndex * runCount + i);
       flyer.style.pointerEvents = 'none';
       flyer.style.margin = '0';
       flyer.style.transformOrigin = 'center center';
-      flyer.style.willChange = 'transform, opacity';
-      document.body.appendChild(flyer);
-      void flyer.offsetHeight; // force reflow so initial position is committed before transition starts
+      flyer.style.willChange = 'transform';
+      flyer.style.transform = 'translate(0px, 0px) rotate(0deg)';
 
-      const angle = (idxCounter / total) * Math.PI * 2;
-      const tx = center.x + Math.cos(angle) * radius - initialLeft;
-      const ty = center.y + Math.sin(angle) * radius - initialTop;
-      const delay = Math.max(0, Math.round((idxCounter * 18) * scale));
-      const dur = Math.max(8, Math.round(520 * scale));
-      const spinDur = Math.max(8, Math.round(800 * scale));
+      // Loose scattered resting position anywhere on the table.
+      const restLeft = boardRect.left + padX + Math.random() * spanX;
+      const restTop = boardRect.top + padY + Math.random() * spanY;
+      const dx = restLeft - initialLeft;
+      const dy = restTop - initialTop;
+      const rot = Math.round(Math.random() * 50 - 25);
+
+      // Stream the cards out smoothly: stagger by pile then by card so the
+      // spread builds as a continuous flow rather than a single jump.
+      const delayMs = Math.max(0, Math.round((slotIndex * 50 + i * 28) * scale));
+      const durationMs = Math.max(8, Math.round(720 * scale));
+
+      document.body.appendChild(flyer);
+      void flyer.offsetHeight; // commit initial position before transitioning
+
       window.requestAnimationFrame(() => {
-        flyer.style.transition = `transform ${dur}ms cubic-bezier(0.2,0.8,0.2,1) ${delay}ms`;
-        flyer.style.transform = `translate(${tx}px, ${ty}px) scale(0.9)`;
+        flyer.style.transition = `transform ${durationMs}ms cubic-bezier(0.18, 0.85, 0.24, 1) ${delayMs}ms`;
+        flyer.style.transform = `translate(${dx}px, ${dy}px) rotate(${rot}deg)`;
       });
 
+      const endMs = delayMs + durationMs;
       window.setTimeout(() => {
-        flyer.style.transition = `transform ${spinDur}ms linear 0ms`;
-        flyer.style.transform += ' rotate(720deg)';
-      }, delay + dur + Math.max(8, Math.round(40 * scale)));
+        if (options.dev) {
+          flyer.remove();
+        } else {
+          // Settle: drop the transition so the card simply rests in place.
+          flyer.style.transition = 'none';
+          flyer.style.willChange = '';
+        }
+      }, endMs + Math.max(8, Math.round(80 * scale)));
 
-      window.setTimeout(() => flyer.remove(), delay + dur + Math.max(8, Math.round(980 * scale)));
-      latest = Math.max(latest, delay + dur + Math.max(8, Math.round(980 * scale)));
-      idxCounter += 1;
+      latestEndMs = Math.max(latestEndMs, endMs);
     }
   });
+
   window.setTimeout(() => {
-    // Hide run slot previews
-    if (completeRunSlotsEl) {
+    // Hide the run-slot previews so they don't show behind the resting spread.
+    if (!options.dev && completeRunSlotsEl) {
       completeRunSlotsEl.style.visibility = 'hidden';
     }
-    window.setTimeout(() => { victoryReturnAnimationRunning = false; }, 260);
-  }, latest + 260);
-}
-
-function animateShuffle(completedRunCards, options = {}) {
-  const runCount = getAnimRunCount(options);
-  victoryReturnAnimationRunning = true;
-  const scale = getVictoryAnimationScale();
-  const boardRect = boardEl.getBoundingClientRect();
-  const center = { x: boardRect.left + boardRect.width / 2, y: boardRect.top + boardRect.height / 2 };
-  let latest = 0;
-  completedRunCards.forEach((card, idx) => {
-    const slotEl = completeRunSlotsEl.querySelector(`.run-slot[data-slot-index="${idx}"]`);
-    const slotRect = slotEl ? slotEl.getBoundingClientRect() : { left: center.x, top: center.y, width: 72, height: 110 };
-    const { cardWidth, cardHeight } = getCardDimensions();
-    const initialLeft = slotRect.left + (slotRect.width - cardWidth) / 2;
-    const initialTop = slotRect.top + (slotRect.height - cardHeight) / 2;
-    for (let i = 0; i < runCount; i += 1) {
-      const rank = runCount - i;
-      const animCard = { ...card, rank, id: `${card.id}-shuffle-${rank}-${i}` };
-      const flyer = document.createElement('div');
-      flyer.className = 'card victory-shuffle-flyer';
-      flyer.dataset.face = 'up';
-      flyer.dataset.rank = String(animCard.rank);
-      flyer.dataset.suit = animCard.suit;
-      flyer.innerHTML = cardSvgMarkup(animCard, false);
-      applyCardArt(flyer, animCard, false);
-      flyer.style.position = 'fixed';
-      flyer.style.left = `${initialLeft}px`;
-      flyer.style.top = `${initialTop}px`;
-      flyer.style.width = `${cardWidth}px`;
-      flyer.style.height = `${cardHeight}px`;
-      flyer.style.zIndex = String(5000 + idx * 30 + i);
-      flyer.style.pointerEvents = 'none';
-      flyer.style.margin = '0';
-      flyer.style.transformOrigin = 'top left';
-      flyer.style.willChange = 'transform, opacity';
-      document.body.appendChild(flyer);
-      void flyer.offsetHeight; // force reflow so initial position is committed before transition starts
-
-      const delay = Math.max(0, Math.round((idx * 40 + i * 12) * scale));
-      const dur = Math.max(8, Math.round((240 + Math.random() * 240) * scale));
-      window.requestAnimationFrame(() => {
-        flyer.style.transition = `transform ${dur}ms cubic-bezier(0.2,0.8,0.2,1) ${delay}ms, opacity ${dur}ms linear ${delay}ms`;
-        // Spread the shuffle targets across a larger portion of the board so
-        // the shuffling feels energetic instead of tightly clustered.
-        const spread = Math.max(160, Math.round(Math.min(boardRect.width, boardRect.height) * 0.45));
-        const dx = center.x - initialLeft + (Math.random() * spread - spread / 2);
-        const dy = center.y - initialTop + (Math.random() * spread - spread / 2);
-        flyer.style.transform = `translate(${dx}px, ${dy}px) scale(${0.6 + Math.random() * 0.6})`;
-        flyer.style.opacity = '0.9';
-      });
-
-      window.setTimeout(() => flyer.remove(), delay + dur + Math.max(8, Math.round(180 * scale)));
-      latest = Math.max(latest, delay + dur + Math.max(8, Math.round(180 * scale)));
-    }
-  });
-  window.setTimeout(() => {
-    // Hide run slot previews
-    if (completeRunSlotsEl) {
-      completeRunSlotsEl.style.visibility = 'hidden';
-    }
-    window.setTimeout(() => { victoryReturnAnimationRunning = false; }, 260);
-  }, latest + 260);
+    victoryReturnAnimationRunning = false;
+  }, latestEndMs + Math.max(40, Math.round(220 * scale)));
 }
 
 function generateDevCompletedRunCards(count = 8) {
@@ -2046,9 +1573,6 @@ function playVictoryReturnAnimation() {
 
   const completedRunCards = pendingVictoryReturnAnimation.completedRunCards || [];
   debugLog('[debug] pendingVictoryReturnAnimation.completedRunCards.length', (completedRunCards && completedRunCards.length) || 0, completedRunCards && completedRunCards.slice ? completedRunCards.slice(0,4) : completedRunCards);
-  const choice = (pendingVictoryReturnAnimation && pendingVictoryReturnAnimation.animationKey)
-    ? pendingVictoryReturnAnimation.animationKey
-    : pickVictoryAnimationChoice();
   const opts = (pendingVictoryReturnAnimation && pendingVictoryReturnAnimation.options)
     ? pendingVictoryReturnAnimation.options
     : { runCardCount: COMPLETION_RUN_CARD_COUNT };
@@ -2065,41 +1589,8 @@ function playVictoryReturnAnimation() {
   pendingVictoryReturnAnimation = null;
   pendingVictoryInfo = null;
   victoryAnimationRequested = true;
-  // Update status to show which animation will run (preserve existing text)
-  try {
-    const display = getVictoryAnimationDisplayName(choice);
-    const prev = statusDetailEl ? statusDetailEl.textContent : '';
-    if (prev && prev.length) {
-      setStatusDetail(`${prev} Showing animation: ${display}.`);
-    } else {
-      setStatusDetail(`Showing animation: ${display}.`);
-    }
-  } catch (e) { void e; }
   playVictoryBurst();
-  switch (choice) {
-    case 'waterfall':
-      animateWaterfall(completedRunCards, opts);
-      break;
-    case 'fanout':
-      animateFanOutBySuit(completedRunCards, opts);
-      break;
-    case 'royalMarch':
-      animateRoyalMarch(completedRunCards, opts);
-      break;
-    case 'reverseBuild':
-      animateReverseBuild(completedRunCards, opts);
-      break;
-    case 'waterwheel':
-      animateWaterwheel(completedRunCards, opts);
-      break;
-    case 'shuffle':
-      animateShuffle(completedRunCards, opts);
-      break;
-    case 'return':
-    default:
-      playReturnAnimation(completedRunCards, opts);
-      break;
-  }
+  playCelebration(completedRunCards, opts);
 }
 
 function playPendingAnimations() {
@@ -2985,13 +2476,12 @@ function handleCompletion(previousStatus) {
   renderStatisticsDialog();
 
   if (state.status === "won") {
-    // Capture the user's chosen animation at the moment of completion so
-    // later playback is deterministic even if preferences change.
-    // Also request the full run card count so the animation shows Kâ†’A.
+    // Capture the completed runs at the moment of completion so playback is
+    // deterministic. Request the full run card count so the celebration shows
+    // a complete Kâ†’A spread per pile.
     pendingVictoryInfo = {
       completedRunCards: (state.completedRunCards || []).slice(0, 8),
-      options: { runCardCount: COMPLETION_RUN_CARD_COUNT },
-      animationKey: pickVictoryAnimationChoice()
+      options: { runCardCount: COMPLETION_RUN_CARD_COUNT }
     };
     debugLog('[debug] handleCompletion set pendingVictoryInfo', { len: (state.completedRunCards||[]).length, sample: (state.completedRunCards||[]).slice(0,4) });
     setStatusDetail("Game won. Your result has been added to the statistics.");
@@ -4193,8 +3683,7 @@ function render() {
         if (!victoryAnimationRequested) {
           pendingVictoryInfo = {
             completedRunCards: (state.completedRunCards || []).slice(0, 8),
-            options: { runCardCount: COMPLETION_RUN_CARD_COUNT },
-            animationKey: pickVictoryAnimationChoice()
+            options: { runCardCount: COMPLETION_RUN_CARD_COUNT }
           };
           victoryAnimationRequested = true;
           debugLog('[debug] render set pendingVictoryInfo fallback', { len: (state.completedRunCards||[]).length });
@@ -4672,36 +4161,17 @@ function wireControls() {
   })();
   if (devTestVictoryButtonEl) {
     devTestVictoryButtonEl.addEventListener('click', () => {
-      // Cycle to next animation option and run it with a reduced flyer count for dev tests.
-      devAnimationIndex = (devAnimationIndex + 1) % DEV_ANIMATIONS.length;
-      const animKey = DEV_ANIMATIONS[devAnimationIndex];
+      // Dev preview of the victory celebration (flyers removed afterwards so it
+      // can be replayed). Uses the live completed runs when available.
       const completed = (state && Array.isArray(state.completedRunCards) && state.completedRunCards.length >= 8)
         ? state.completedRunCards.slice(0, 8)
         : generateDevCompletedRunCards(8);
 
-      // Update a short status so it's obvious which animation ran.
-      try { setStatusDetail(`Dev: Showing animation: ${getVictoryAnimationDisplayName(animKey)}.`); } catch (e) { void e; }
-
-      // Reflect selection in settings UI if present (non-persistent shortcut).
-      try {
-        const el = document.getElementById('settingsVictoryAnimationType');
-        if (el) el.value = animKey;
-      } catch (e) { void e; }
+      try { setStatusDetail('Dev: Showing victory celebration.'); } catch (e) { void e; }
 
       try {
-        const opts = { dev: true, runCardCount: COMPLETION_RUN_CARD_COUNT };
-        switch (animKey) {
-          case 'waterfall': animateWaterfall(completed, opts); break;
-          case 'fanout': animateFanOutBySuit(completed, opts); break;
-          case 'royalMarch': animateRoyalMarch(completed, opts); break;
-          case 'reverseBuild': animateReverseBuild(completed, opts); break;
-          case 'waterwheel': animateWaterwheel(completed, opts); break;
-          case 'shuffle': animateShuffle(completed, opts); break;
-          case 'return':
-          default:
-            playReturnAnimation(completed, opts);
-            break;
-        }
+        playVictoryBurst();
+        playCelebration(completed, { dev: true, runCardCount: COMPLETION_RUN_CARD_COUNT });
       } catch (e) { console.warn('Dev victory play failed', e); }
     });
   }
@@ -4833,7 +4303,6 @@ function wireSettings() {
   const settingsShowCardShadowsEl   = document.getElementById('settingsShowCardShadows');
   const settingsSelectionGlowEl     = document.getElementById('settingsSelectionGlow');
   const settingsVictoryAnimationEl  = document.getElementById('settingsVictoryAnimation');
-  const settingsVictoryAnimationTypeEl = document.getElementById('settingsVictoryAnimationType');
   const settingsFocusColorEl        = document.getElementById('settingsFocusColor');
   const settingsFocusThicknessEl    = document.getElementById('settingsFocusThickness');
   const settingsConfirmNewGameEl    = document.getElementById('settingsConfirmNewGame');
@@ -4852,7 +4321,6 @@ function wireSettings() {
     if (settingsShowCardShadowsEl)  settingsShowCardShadowsEl.checked = userPreferences.board.showCardShadows;
     if (settingsSelectionGlowEl)    settingsSelectionGlowEl.checked = userPreferences.animation.selectionGlow;
     if (settingsVictoryAnimationEl) settingsVictoryAnimationEl.checked = userPreferences.animation.victoryAnimation;
-    if (settingsVictoryAnimationTypeEl) settingsVictoryAnimationTypeEl.value = userPreferences.animation.victoryAnimationType || 'return';
     if (settingsFocusColorEl)       settingsFocusColorEl.value = userPreferences.accessibility.focusColor;
     if (settingsFocusThicknessEl)   settingsFocusThicknessEl.value = userPreferences.accessibility.focusThickness;
     if (settingsConfirmNewGameEl)   settingsConfirmNewGameEl.checked = userPreferences.accessibility.confirmNewGame;
@@ -4996,11 +4464,6 @@ function wireSettings() {
   if (settingsVictoryAnimationEl) {
     settingsVictoryAnimationEl.addEventListener('change', () => {
       setPreferencePath('animation.victoryAnimation', settingsVictoryAnimationEl.checked);
-    });
-  }
-  if (settingsVictoryAnimationTypeEl) {
-    settingsVictoryAnimationTypeEl.addEventListener('change', () => {
-      setPreferencePath('animation.victoryAnimationType', settingsVictoryAnimationTypeEl.value);
     });
   }
   if (settingsFocusColorEl) {
