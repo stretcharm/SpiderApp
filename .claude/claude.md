@@ -69,13 +69,20 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 ## Project Overview
 SpiderApp is an Electron desktop implementation of Spider Solitaire.
 
-- Runtime: Electron + plain JavaScript (CommonJS)
-- Core gameplay: deterministic rules engine in `src/engine/`
-- UI: vanilla DOM renderer in `src/renderer/`
+- Runtime: Electron + CommonJS (engine/main/shared) + TypeScript (renderer)
+- Core gameplay: deterministic rules engine in `src/engine/` (plain JS)
+- UI: vanilla DOM renderer in `src/renderer/app.ts` (TypeScript, bundled via Rollup)
 - Main/preload bridge: `src/main/` + `src/preload/`
 - Persistence: JSON files in Electron user data (`savedata/`)
 
-Primary app entry is `src/main/main.js`, with renderer loaded from `src/renderer/index.html`.
+Primary app entry is `dist/main/main.js` (compiled from `src/main/main.js`), with renderer loaded from `src/renderer/index.html`.
+
+### Build Pipeline
+Source is compiled before running. Two steps:
+1. `tsc -p tsconfig.build.json` — compiles `src/main/`, `src/engine/`, `src/shared/`, `src/preload/` to `dist/`
+2. `rollup -c rollup.config.js` — bundles `src/renderer/app.ts` → `dist/renderer/app.js` (IIFE)
+
+`npm run build` runs both steps. `npm start` builds then launches Electron.
 
 ## Architecture Patterns
 
@@ -135,13 +142,20 @@ If you change hint ranking, update `tests/hint.spec.js` accordingly.
 
 ### Run and Build
 ```powershell
-# Run app
-npm run dev
-# or
+# Run app (build + launch Electron)
 npm start
+
+# Dev with TSC watch + Electron (preferred for active development)
+.\rundev.ps1
 
 # Unit/integration tests
 npm test
+
+# Type-check only (no emit)
+npm run type-check
+
+# Type-check + unit tests (CI gate)
+npm run test-ci
 
 # Watch tests
 npm run test:watch
@@ -156,9 +170,9 @@ npm run lint
 npm run package
 ```
 
-PowerShell helpers also exist:
-- `rundev.ps1`
-- `runtest.ps1`
+Note: `npm run dev` only starts `tsc --watch` (no Electron, no Rollup). Use `rundev.ps1` or `npm start` to actually run the app.
+
+PowerShell helper also exists: `runtest.ps1`
 
 ### Card Asset Importers
 Card set fetch scripts are in `scripts/` and wired in `package.json`:
@@ -203,7 +217,7 @@ assets/cards/    # Card art sets from multiple providers
 
 ### Renderer Changes
 - Renderer state is large and UI-heavy; prefer small, localized edits.
-- Respect save schema versioning in `src/renderer/app.js` (`CURRENT_SAVE_VERSION`).
+- Respect save schema versioning in `src/renderer/app.ts` (`CURRENT_SAVE_VERSION`).
 - When save format changes, add migration/compatibility handling in restore logic.
 
 ### IPC Changes

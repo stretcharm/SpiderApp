@@ -1,0 +1,21 @@
+# Compiled output — read source in src/ instead
+dist/
+out/
+tmpdist/
+
+# Dependencies — never useful for coding tasks
+node_modules/
+
+# Binary card art assets
+assets/cards/
+
+# Test artefacts
+test-results/
+coverage/
+
+# Skill definitions bundled with the repo
+.claude/skills/
+.github/skills/
+
+# Electron user data (local savedata, not checked in)
+savedata/
