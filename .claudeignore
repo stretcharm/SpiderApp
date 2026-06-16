@@ -19,3 +19,8 @@ coverage/
 
 # Electron user data (local savedata, not checked in)
 savedata/
+
+# Logs & temp
+tmp/
+*.log
+dev.log
