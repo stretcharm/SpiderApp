@@ -2928,7 +2928,7 @@ function onCardActivate(column, index) {
               break;
             }
           } else {
-            if (c.rank === lastRank - 1) {
+            if (c.rank === lastRank + 1) {
               destSuffixCount += 1;
               lastRank = c.rank;
             } else {

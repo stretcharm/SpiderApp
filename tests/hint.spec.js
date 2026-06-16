@@ -80,6 +80,17 @@ describe("hint ranking", () => {
     expect(getBestHint(state)).toBeNull();
   });
 
+  it("prefers the same-suit destination with a longer existing run", () => {
+    const state = blankState();
+    // Moving 5♠ — two same-suit destinations: one bare 6♠, one already has 8♠-7♠-6♠
+    state.columns[0].up = [card("s5", "S", 5)];
+    state.columns[1].up = [card("s6a", "S", 6)];
+    state.columns[2].up = [card("s8", "S", 8), card("s7", "S", 7), card("s6b", "S", 6)];
+
+    const rankedMoves = getRankedMoves(state).filter((m) => m.sourceColumn === 0);
+    expect(rankedMoves[0].targetColumn).toBe(2);
+  });
+
   it("does not hint splitting a same-suit run", () => {
     const state = blankState();
     state.columns[0].up = [card("s8", "S", 8), card("s7", "S", 7), card("s6", "S", 6)];
