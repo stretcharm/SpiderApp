@@ -43,7 +43,8 @@ module.exports = [
         describe: "readonly",
         it: "readonly",
         expect: "readonly",
-        setTimeout: "readonly"
+        setTimeout: "readonly",
+        Buffer: "readonly"
       }
     }
   }
