@@ -6,7 +6,7 @@
     "checkJs": false,
     "rootDir": "./",
     "outDir": "./dist",
-    "types": ["node", "electron"],
+    "types": ["node"],
 
     "sourceMap": true,
     "declaration": true,
