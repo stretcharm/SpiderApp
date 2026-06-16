@@ -70,6 +70,19 @@ function registerIpcHandlers({ storePaths }) {
     }
   });
 
+  ipcMain.handle(IPC_CHANNELS.SAVE_PROGRESSION, async (_event, { stats, achievements }) => {
+    try {
+      await Promise.all([
+        atomicWriteJson(storePaths.stats, stats),
+        atomicWriteJson(storePaths.achievements, achievements)
+      ]);
+      return { ok: true };
+    } catch (err) {
+      console.error("[ipc] SAVE_PROGRESSION failed:", err);
+      return { ok: false, error: err.message };
+    }
+  });
+
   ipcMain.handle(IPC_CHANNELS.SAVE_PREFERENCES, async (_event, payload) => {
     try {
       const normalized = normalizePreferences(payload);

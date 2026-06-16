@@ -223,11 +223,21 @@ function applyUserPreferences() {
   }
 }
 
+let _prefSaveTimer = null;
+
 function persistUserPreferences() {
   if (!window.spiderApi || !window.spiderApi.savePreferences) return;
   window.spiderApi.savePreferences(userPreferences).catch((err) => {
     console.warn("Failed to save preferences:", err);
   });
+}
+
+function schedulePersistUserPreferences() {
+  if (_prefSaveTimer !== null) window.clearTimeout(_prefSaveTimer);
+  _prefSaveTimer = window.setTimeout(() => {
+    _prefSaveTimer = null;
+    persistUserPreferences();
+  }, 250);
 }
 
 function setPreferencePath(path, value) {
@@ -240,7 +250,7 @@ function setPreferencePath(path, value) {
   }
   obj[segments[segments.length - 1]] = value;
   applyUserPreferences();
-  persistUserPreferences();
+  schedulePersistUserPreferences();
 }
 
 // Asset configuration â€” changeable at runtime via the Settings dialog.
@@ -512,6 +522,9 @@ let progressionState = {
 // Track seeds for which we've already recorded progression to avoid double-counting
 let recordedSeeds = new Set();
 let completionRecorded = false;
+let _moveCacheBoardHash: string | null = null;
+let _moveCacheRankedMoves: any[] | null = null;
+let _moveCacheRankedHints: any[] | null = null;
 let saveTimeout = null;
 let lastPersistedKey = "";
 let stackingMode = 'compact';
@@ -2258,8 +2271,19 @@ function runFromCard(column, index) {
   return { sourceColumn: column, startIndex: index };
 }
 
+function ensureMoveCache() {
+  const hash = window.spiderEngine.stateHash(state);
+  if (hash === _moveCacheBoardHash) return;
+  const rankedMoves = window.spiderEngine.getRankedMoves(state);
+  const rankedHints = window.spiderEngine.getRankedHints(state);
+  _moveCacheBoardHash = hash;
+  _moveCacheRankedMoves = rankedMoves;
+  _moveCacheRankedHints = rankedHints;
+}
+
 function legalMovesForSource(sourceColumn, startIndex) {
-  return window.spiderEngine.getRankedMoves(state).filter((move) => {
+  ensureMoveCache();
+  return _moveCacheRankedMoves.filter((move) => {
     return move.sourceColumn === sourceColumn && move.startIndex === startIndex;
   });
 }
@@ -2411,8 +2435,9 @@ function redoMove() {
 }
 
 function showHint() {
-  const rankedMoves = window.spiderEngine.getRankedHints(state);
-  const boardHash = getBoardHash();
+  ensureMoveCache();
+  const rankedMoves = _moveCacheRankedHints;
+  const boardHash = _moveCacheBoardHash;
   const resolution = window.spiderInteraction.resolveCycledHint({
     rankedMoves,
     boardHash,
@@ -2454,8 +2479,17 @@ function persistProgression() {
   }
   progressionRevision += 1;
   statsDialogRenderKey = "";
-  window.spiderApi.saveStats(progressionState.byMode);
-  window.spiderApi.saveAchievements(progressionState.achievements);
+  try {
+    if (typeof window.spiderApi.saveProgression === 'function') {
+      window.spiderApi.saveProgression({ stats: progressionState.byMode, achievements: progressionState.achievements });
+    } else {
+      // Fallback for builds where the combined channel is not yet available
+      if (typeof window.spiderApi.saveStats === 'function') window.spiderApi.saveStats(progressionState.byMode);
+      if (typeof window.spiderApi.saveAchievements === 'function') window.spiderApi.saveAchievements(progressionState.achievements);
+    }
+  } catch (err) {
+    console.warn('[persistence] persistProgression failed:', err);
+  }
 }
 
 function handleCompletion(previousStatus) {

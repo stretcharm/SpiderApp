@@ -16,6 +16,7 @@ const api = {
   loadStats: () => ipcRenderer.invoke(IPC_CHANNELS.LOAD_STATS),
   saveAchievements: (payload) => ipcRenderer.invoke(IPC_CHANNELS.SAVE_ACHIEVEMENTS, payload),
   loadAchievements: () => ipcRenderer.invoke(IPC_CHANNELS.LOAD_ACHIEVEMENTS),
+  saveProgression: (payload) => ipcRenderer.invoke(IPC_CHANNELS.SAVE_PROGRESSION, payload),
   savePreferences: (payload) => ipcRenderer.invoke(IPC_CHANNELS.SAVE_PREFERENCES, payload),
   loadPreferences: () => ipcRenderer.invoke(IPC_CHANNELS.LOAD_PREFERENCES)
   ,
