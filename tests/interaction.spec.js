@@ -1,9 +1,9 @@
-const {
+import {
   classifyPointerAction,
   resolveCycledMove,
   resolveCycledHint,
   keyboardActionFromEvent
-} = require("../src/shared/interaction");
+} from "../src/shared/interaction";
 
 describe("interaction helpers", () => {
   it("classifies click vs drag consistently for pointer inputs", () => {

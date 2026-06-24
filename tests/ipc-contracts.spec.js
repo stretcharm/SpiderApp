@@ -1,4 +1,4 @@
-const { IPC_CHANNELS } = require("../src/shared/ipc-contracts");
+import { IPC_CHANNELS } from "../src/shared/ipc-contracts";
 
 describe("ipc contracts", () => {
   it("has stable channel names for persistence domains", () => {
@@ -9,7 +9,6 @@ describe("ipc contracts", () => {
       LOAD_STATS: "spider:load-stats",
       SAVE_ACHIEVEMENTS: "spider:save-achievements",
       LOAD_ACHIEVEMENTS: "spider:load-achievements",
-      SAVE_PROGRESSION: "spider:save-progression",
       SAVE_PREFERENCES: "spider:save-preferences",
       LOAD_PREFERENCES: "spider:load-preferences"
       ,

@@ -1,4 +1,4 @@
-const { createDefaultProgression, recordGameResult } = require("../src/shared/progression");
+import { createDefaultProgression, recordGameResult } from "../src/shared/progression";
 
 describe("progression", () => {
 	it("tracks per-mode records and keeps top score ordering", () => {

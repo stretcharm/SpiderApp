@@ -1,8 +1,8 @@
-const {
+import {
   createDefaultPreferences,
   normalizePreferences,
   ALLOWED
-} = require("../src/shared/preferences-schema");
+} from "../src/shared/preferences-schema";
 
 describe("preferences-schema", () => {
   it("creates a complete default preferences object", () => {

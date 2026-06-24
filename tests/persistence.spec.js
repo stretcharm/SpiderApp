@@ -1,7 +1,7 @@
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { atomicWriteJson, readJsonOrDefault, makeStorePaths } = require("../src/main/persistence");
+import { atomicWriteJson, readJsonOrDefault, makeStorePaths } from "../src/main/persistence";
 
 describe("persistence", () => {
   it("writes and reads game payload atomically", async () => {

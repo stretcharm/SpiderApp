@@ -1,4 +1,4 @@
-const { computePersistKey } = require("../src/shared/persist-key");
+import { computePersistKey } from "../src/shared/persist-key";
 
 function baseArgs() {
   return { boardHash: "abc123", pastLen: 2, futureLen: 1, hintCnt: 3, seed: "seed-x" };

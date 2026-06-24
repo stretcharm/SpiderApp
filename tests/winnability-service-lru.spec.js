@@ -1,4 +1,4 @@
-const { createLruCache } = require('../src/main/winnability-service');
+import { createLruCache } from '../src/main/winnability-service';
 
 describe('createLruCache', () => {
   it('returns undefined for missing keys', () => {

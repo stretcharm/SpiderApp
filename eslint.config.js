@@ -39,6 +39,7 @@ module.exports = [
   {
     files: ["tests/**/*.js"],
     languageOptions: {
+      sourceType: "module",
       globals: {
         describe: "readonly",
         it: "readonly",
