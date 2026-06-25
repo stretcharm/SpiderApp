@@ -452,9 +452,9 @@ function shouldUseDeferredArt(isFaceDown) {
 // Keep a bounded undo history to avoid unbounded memory growth in long
 // play sessions. 500 is a practical default (can be tuned later).
 const MAX_HISTORY_DEPTH = 500;
-// Maximum number of history entries persisted to disk per save. In-memory depth
-// stays at MAX_HISTORY_DEPTH; only the most recent slice is written.
-const MAX_PERSISTED_HISTORY = 50;
+// Maximum number of history entries persisted to disk per save. Matches the
+// in-memory depth so undo/redo history survives app exits in full.
+const MAX_PERSISTED_HISTORY = MAX_HISTORY_DEPTH;
 
 // Keyed card element cache â€” maps cardId -> HTMLElement so DOM nodes are reused
 // across renders instead of being destroyed and recreated every frame.
