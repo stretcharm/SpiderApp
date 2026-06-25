@@ -75,4 +75,37 @@ describe("progression", () => {
 		expect(progression.byMode[4].bestLossStreak).toBe(3);
 		expect(progression.byMode[4].currentWinStreak).toBe(1);
 	});
+
+	it("excludes losses from high-score lists, even with a fast/low-move/high-point loss", () => {
+		// Regression: an abandoned game recorded as a loss with a very short
+		// elapsed time was polluting the "Fastest Wins" high-score list because
+		// insertScore ran unconditionally regardless of result.won.
+		let progression = createDefaultProgression();
+		progression = recordGameResult(progression, {
+			mode: 1,
+			won: true,
+			points: 600,
+			moves: 150,
+			elapsedMs: 200000,
+			seed: "real-win",
+			timestamp: 1
+		});
+		progression = recordGameResult(progression, {
+			mode: 1,
+			won: false,
+			points: 900,
+			moves: 5,
+			elapsedMs: 27000,
+			seed: "abandoned-loss",
+			timestamp: 2
+		});
+
+		const { highScores } = progression.byMode[1];
+		expect(highScores.fastestTime.some((entry) => entry.seed === "abandoned-loss")).toBe(false);
+		expect(highScores.bestPoints.some((entry) => entry.seed === "abandoned-loss")).toBe(false);
+		expect(highScores.leastMoves.some((entry) => entry.seed === "abandoned-loss")).toBe(false);
+		expect(highScores.fastestTime).toEqual([
+			expect.objectContaining({ seed: "real-win", elapsedMs: 200000 })
+		]);
+	});
 });
