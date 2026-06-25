@@ -543,9 +543,6 @@ let statsDialogRenderKey = "";
 let statsDialogRenderFrame = 0;
 let statsDialogActiveTab = "overall";
 
-// Precomputed next-game analysis (non-blocking background work)
-let precomputedNextGame = null; // { mode, seed, analysis }
-let precomputeRequestToken = 0;
 let currentWinnabilityAnalysis = null; // analysis for the activeSeed
 
 const COMPLETION_RUN_CARD_COUNT = 13;
@@ -664,6 +661,14 @@ if (window.spiderProgression && window.spiderProgression.createDefaultProgressio
 
 function randomSeed() {
   return `${Date.now()}-${Math.floor(Math.random() * 1_000_000)}`;
+}
+
+function formatDifficultyLabel(analysis) {
+  if (!analysis) return 'Difficulty: unknown';
+  const label = analysis.difficulty || analysis.status || 'unknown';
+  return typeof analysis.score === 'number'
+    ? `Difficulty: ${label} (${analysis.score}/100)`
+    : `Difficulty: ${label}`;
 }
 
 function elapsedMs() {
@@ -2031,7 +2036,13 @@ function renderStatisticsDialog() {
   statsDialogRenderKey = cacheKey;
 }
 
-async function startNewGame(seed) {
+async function startNewGame(seedInput) {
+  // seedInput may be a plain seed string, a {seed, analysis} pool entry, or a
+  // Promise of either (callers can pass getSeedForNewGame() directly).
+  const resolvedInput = await seedInput;
+  const seed = (resolvedInput && typeof resolvedInput === 'object') ? resolvedInput.seed : resolvedInput;
+  let presetAnalysis = (resolvedInput && typeof resolvedInput === 'object') ? (resolvedInput.analysis || null) : null;
+
   // If a game is currently in progress (not yet finished), count it as a loss.
   if (state && state.status === 'in_progress' && !completionRecorded) {
     if (window.spiderProgression && window.spiderProgression.recordGameResult) {
@@ -2052,61 +2063,37 @@ async function startNewGame(seed) {
 
   const mode = Number(modeSelectEl.value);
 
-  // Winnable analysis: prefer any precomputed result, otherwise run async worker or fallback to sync.
+  // Winnable analysis: use the seed pool's precomputed result when supplied,
+  // otherwise fall back to an on-demand analysis (or a live search in
+  // guarantee mode) so the seed still ends up with a difficulty estimate.
   let resolvedSeed = seed;
-  let winnabilityResult = null;
+  let winnabilityResult = presetAnalysis;
 
-  // If we have a matching precomputed result, use it and consume.
-  if (precomputedNextGame && precomputedNextGame.mode === mode && precomputedNextGame.seed === seed) {
-    winnabilityResult = precomputedNextGame.analysis;
-    resolvedSeed = precomputedNextGame.seed;
-    precomputedNextGame = null;
-    if (newGameButtonEl) newGameButtonEl.title = "New Game";
-  } else if (winnableGuaranteeMode) {
-    // When guarantee mode is on, we need a seed the greedy solver doesn't reject.
-    if (precomputedNextGame && precomputedNextGame.mode === mode && precomputedNextGame.analysis) {
-      resolvedSeed = precomputedNextGame.seed;
-      winnabilityResult = precomputedNextGame.analysis;
-      precomputedNextGame = null;
-      if (newGameButtonEl) newGameButtonEl.title = "New Game";
-    } else if (window.spiderEngine && window.spiderEngine.findWinnableSeedAsync) {
-      const found = await window.spiderEngine.findWinnableSeedAsync(mode, 25);
-      if (found) {
+  if (!winnabilityResult) {
+    if (winnableGuaranteeMode) {
+      // Need a seed the rollout-based estimate doesn't reject.
+      if (window.spiderEngine && window.spiderEngine.findWinnableSeedAsync) {
+        const found = await window.spiderEngine.findWinnableSeedAsync(mode, 25);
+        if (found) {
+          resolvedSeed = found.seed;
+          winnabilityResult = found.analysis;
+        }
+      } else if (window.spiderEngine && window.spiderEngine.findWinnableSeed) {
+        const found = window.spiderEngine.findWinnableSeed(mode, randomSeed, 25);
         resolvedSeed = found.seed;
         winnabilityResult = found.analysis;
       }
-    } else if (window.spiderEngine && window.spiderEngine.findWinnableSeed) {
-      const found = window.spiderEngine.findWinnableSeed(mode, randomSeed, 25);
-      resolvedSeed = found.seed;
-      winnabilityResult = found.analysis;
-    }
-  } else if (window.spiderEngine) {
-    if (window.spiderEngine.analyzeWinnabilityAsync) {
-      if (precomputedNextGame && precomputedNextGame.mode === mode && precomputedNextGame.seed) {
-        // If precomputed for this seed, use it
-        if (precomputedNextGame.seed === seed) {
-          winnabilityResult = precomputedNextGame.analysis;
-          precomputedNextGame = null;
-          if (newGameButtonEl) newGameButtonEl.title = "New Game";
-        } else {
-          // Otherwise ask worker to analyze the provided seed without blocking UI.
-          try {
-            winnabilityResult = await window.spiderEngine.analyzeWinnabilityAsync(mode, resolvedSeed);
-          } catch (err) {
-            console.warn('analyzeWinnabilityAsync failed:', err);
-            winnabilityResult = null;
-          }
-        }
-      } else {
+    } else if (window.spiderEngine) {
+      if (window.spiderEngine.analyzeWinnabilityAsync) {
         try {
           winnabilityResult = await window.spiderEngine.analyzeWinnabilityAsync(mode, resolvedSeed);
         } catch (err) {
           console.warn('analyzeWinnabilityAsync failed:', err);
           winnabilityResult = null;
         }
+      } else if (window.spiderEngine.analyzeWinnability) {
+        winnabilityResult = window.spiderEngine.analyzeWinnability(mode, resolvedSeed);
       }
-    } else if (window.spiderEngine.analyzeWinnability) {
-      winnabilityResult = window.spiderEngine.analyzeWinnability(mode, resolvedSeed);
     }
   }
 
@@ -2140,9 +2127,7 @@ async function startNewGame(seed) {
 
   // Show winnability / difficulty status in the detail bar.
   if (winnabilityResult && mode !== 1) {
-    if (winnabilityResult.difficulty === 'impossible') {
-      setStatusDetail('\u26a0\ufe0f Impossible: this deal is likely not winnable.');
-    } else if (winnabilityResult.status === 'likely_unwinnable') {
+    if (winnabilityResult.status === 'likely_unwinnable') {
       setStatusDetail('\u26a0\ufe0f Warning: this deal may be very difficult or unwinnable. Use Undo freely or start a new game.');
     } else if (winnabilityResult.status === 'uncertain') {
       setStatusDetail('\u2139\ufe0f This deal looks challenging but may be winnable with careful play.');
@@ -2156,7 +2141,7 @@ async function startNewGame(seed) {
   // Also update the short status element for screen-readers and quick glance.
   if (statusEl) {
     statusEl.textContent = (winnabilityResult && winnabilityResult.difficulty)
-      ? `Difficulty: ${winnabilityResult.difficulty}`
+      ? formatDifficultyLabel(winnabilityResult)
       : '';
   }
 
@@ -2172,55 +2157,24 @@ async function startNewGame(seed) {
       window.spiderApi.setWindowState({ lastGameCompleted: false });
     }
   } catch (e) { void e; }
-
-  // Begin precomputing the next game's analysis in background.
-  schedulePrecomputeNextGame();
 }
 
-  // Schedule a background analysis for the next random game (or find a winnable seed when requested).
-  function schedulePrecomputeNextGame() {
-    precomputeRequestToken += 1;
-    const token = precomputeRequestToken;
-    const mode = Number(modeSelectEl.value);
-    precomputedNextGame = null;
-    if (!window.spiderEngine) return;
-
-    // If guarantee mode is enabled, prefer to find a non-rejected seed.
-    if (winnableGuaranteeMode && window.spiderEngine.findWinnableSeedAsync) {
-      window.spiderEngine.findWinnableSeedAsync(mode, 25).then((found) => {
-        if (token !== precomputeRequestToken) return; // stale
-        if (found) {
-          precomputedNextGame = { mode, seed: found.seed, analysis: found.analysis };
-          if (newGameButtonEl) newGameButtonEl.title = `New Game (next: ${found.analysis?.difficulty || found.analysis?.status})`;
-        }
-      }).catch((err) => {
-        console.warn('precompute find failed:', err);
-      });
-      return;
-    }
-
-    // Otherwise, precompute analysis for one random seed.
-    if (window.spiderEngine.analyzeWinnabilityAsync) {
-      const seed = randomSeed();
-      window.spiderEngine.analyzeWinnabilityAsync(mode, seed).then((analysis) => {
-        if (token !== precomputeRequestToken) return; // stale
-        if (analysis) {
-          precomputedNextGame = { mode, seed, analysis };
-          if (newGameButtonEl) newGameButtonEl.title = `New Game (next: ${analysis?.difficulty || analysis?.status})`;
-        }
-      }).catch((err) => {
-        console.warn('precompute analyze failed:', err);
-      });
+// Pulls a ready, already-analyzed seed from the main process's background
+// pool (10 per mode, refilled continuously) so starting a new game doesn't
+// have to wait on a fresh rollout analysis. Falls back to a fresh random
+// seed (analyzed on demand by startNewGame) if the pool is momentarily empty.
+async function getSeedForNewGame() {
+  const mode = Number(modeSelectEl.value);
+  if (window.spiderEngine && window.spiderEngine.getNextSeedAsync) {
+    try {
+      const entry = await window.spiderEngine.getNextSeedAsync(mode, winnableGuaranteeMode);
+      if (entry && entry.seed) return entry;
+    } catch (err) {
+      console.warn('getNextSeedAsync failed:', err);
     }
   }
-
-  function getSeedForNewGame() {
-    const mode = Number(modeSelectEl.value);
-    if (precomputedNextGame && precomputedNextGame.mode === mode && precomputedNextGame.seed) {
-      return precomputedNextGame.seed;
-    }
-    return randomSeed();
-  }
+  return randomSeed();
+}
 
 // History snapshots omit commandLog to avoid O(nÂ²) memory growth.
 // commandLog is append-only and never read back for gameplay decisions.
@@ -3263,7 +3217,7 @@ function bindKeyboard() {
     } else if (action === "redo") {
       redoMove();
     } else if (action === "new_game") {
-      confirmAndStartNewGame(randomSeed());
+      confirmAndStartNewGame(getSeedForNewGame());
     } else if (action === "restart_seed") {
       confirmAndStartNewGame(activeSeed);
     } else if (action === "deal_stock") {
@@ -4173,14 +4127,14 @@ function wireControls() {
 
       if (helpDifficultyEl) {
         if (currentWinnabilityAnalysis) {
-          helpDifficultyEl.textContent = `Difficulty: ${currentWinnabilityAnalysis.difficulty || currentWinnabilityAnalysis.status || 'unknown'}`;
+          helpDifficultyEl.textContent = formatDifficultyLabel(currentWinnabilityAnalysis);
         } else if (window.spiderEngine && window.spiderEngine.analyzeWinnabilityAsync && activeSeed) {
           helpDifficultyEl.textContent = 'Difficulty: analyzing...';
           try {
             const analysis = await window.spiderEngine.analyzeWinnabilityAsync(Number(modeSelectEl.value), activeSeed);
             if (analysis) {
               currentWinnabilityAnalysis = analysis;
-              helpDifficultyEl.textContent = `Difficulty: ${analysis.difficulty || analysis.status || 'unknown'}`;
+              helpDifficultyEl.textContent = formatDifficultyLabel(analysis);
             } else {
               helpDifficultyEl.textContent = 'Difficulty: unknown';
             }
@@ -4443,7 +4397,7 @@ function wireSettings() {
   });
 
   modeSelectEl.addEventListener('change', () => {
-    startNewGame(randomSeed());
+    startNewGame(getSeedForNewGame());
   });
   if (settingsStackingEl) {
     settingsStackingEl.addEventListener('change', () => {
@@ -4803,11 +4757,11 @@ async function bootstrap() {
           await maybePromptNewGameAfterWinNoSave(lastState.lastGameMode || Number(modeSelectEl.value) || 1);
         } catch (e) {
           console.error('Prompt after completed-marker failed, falling back to new game:', e);
-          startNewGame(randomSeed());
+          startNewGame(getSeedForNewGame());
         }
       } else {
         debugLog('[debug] startup: no lastGameCompleted marker, starting new game');
-        startNewGame(randomSeed());
+        startNewGame(getSeedForNewGame());
       }
     } else {
       pendingAnimationPlan = null;
@@ -4842,8 +4796,6 @@ async function bootstrap() {
       } catch (e) {
         console.warn('scheduling post-restore sizing retries failed', e);
       }
-      // Kick off background precompute for the next game
-      schedulePrecomputeNextGame();
     }
   } catch {
     startNewGame(randomSeed());

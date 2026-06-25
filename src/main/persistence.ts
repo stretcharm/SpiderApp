@@ -41,7 +41,8 @@ export function makeStorePaths(baseDir: string) {
     game: path.join(baseDir, 'game-state.json'),
     stats: path.join(baseDir, 'stats.json'),
     achievements: path.join(baseDir, 'achievements.json'),
-    preferences: path.join(baseDir, 'preferences.json')
+    preferences: path.join(baseDir, 'preferences.json'),
+    seedPool: path.join(baseDir, 'seed-pool.json')
   };
 }
 

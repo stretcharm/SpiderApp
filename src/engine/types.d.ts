@@ -53,4 +53,6 @@ export interface WinnabilityResult {
   status: WinnabilityStatus;
   runsCompleted: number;
   difficulty: string;
+  score: number;
+  winRate: number;
 }
