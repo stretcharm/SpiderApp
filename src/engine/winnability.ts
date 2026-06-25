@@ -53,32 +53,71 @@ function weightedPick(rng: () => number, moves: RankedMove[]): RankedMove {
   return moves[0]!;
 }
 
+const STALL_WINDOW = 30;
+
+// Monotonically non-decreasing as real progress is made: flipping a hidden
+// card face-up and dealing from stock can never be undone, and completing a
+// run dominates everything. Used to detect when the greedy heuristic is
+// shuffling cards between columns without actually advancing the game —
+// MOVE commands can otherwise cycle indefinitely without ever revisiting an
+// exact prior board (each move bumps unrelated bookkeeping), so literal
+// state-repeat detection doesn't catch it.
+function progressMetric(state: GameState): number {
+  const downRemaining = state.columns.reduce((sum, col) => sum + col.down.length, 0);
+  return state.completedRuns * 10000 - downRemaining * 10 - state.stockDeals.length;
+}
+
 function simulateRollout(mode: number, seed: string, rolloutIndex: number): RolloutResult {
   const rng = mulberry32(hashStringToInt(`${seed}:${rolloutIndex}`));
   let state: GameState = createInitialState({ mode, seed });
   let steps = 0;
+  let bestProgress = progressMetric(state);
+  let stalledSteps = 0;
 
   while (steps < MAX_GREEDY_STEPS) {
     if (state.status === "won") return { won: true, runsCompleted: 8 };
     if (state.status === "lost") return { won: false, runsCompleted: state.completedRuns || 0 };
 
-    const moves = getRankedMoves(state);
+    // After a long stretch with no real progress, force a stock deal (when
+    // legal) instead of consulting ranked moves — the heuristic has nothing
+    // new to offer and would otherwise shuffle cards forever.
+    const isStalled = stalledSteps >= STALL_WINDOW;
+    const forceDeal = isStalled && legalStockDeal(state);
+    const moves = forceDeal ? [] : getRankedMoves(state);
+    let nextState: GameState | null = null;
+
     if (moves.length > 0) {
-      const move = weightedPick(rng, moves);
+      // Once stalled with no stock left to break the loop, the top-ranked
+      // moves (biased against splitting runs / filling empty columns) are
+      // exactly what's keeping it stuck — sample uniformly from all legal
+      // moves instead so it can try the moves the ranking avoids.
+      const move = isStalled ? moves[Math.floor(rng() * moves.length)]! : weightedPick(rng, moves);
       try {
-        state = applyCommand(state, move).state;
+        nextState = applyCommand(state, move).state;
       } catch {
-        break;
+        nextState = null;
       }
-    } else if (legalStockDeal(state)) {
-      try {
-        state = applyCommand(state, { type: "DEAL_STOCK" }).state;
-      } catch {
-        break;
-      }
-    } else {
-      break;
     }
+
+    if (!nextState && legalStockDeal(state)) {
+      try {
+        nextState = applyCommand(state, { type: "DEAL_STOCK" }).state;
+      } catch {
+        nextState = null;
+      }
+    }
+
+    if (!nextState) break;
+
+    const progress = progressMetric(nextState);
+    if (progress > bestProgress) {
+      bestProgress = progress;
+      stalledSteps = 0;
+    } else {
+      stalledSteps += 1;
+    }
+
+    state = nextState;
     steps += 1;
   }
 
