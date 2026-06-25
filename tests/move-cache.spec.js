@@ -1,4 +1,4 @@
-const { getRankedMoves, getRankedHints, stateHash } = require("../src/engine");
+import { getRankedMoves, getRankedHints, stateHash } from "../src/engine";
 
 function blankState() {
   return {

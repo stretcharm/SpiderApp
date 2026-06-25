@@ -1,29 +1,18 @@
-/** @typedef {import('./types').GameState} GameState */
-/** @typedef {import('./types').Card} Card */
-/** @typedef {import('./types').MoveCommand} MoveCommand */
+import type { Column, GameState } from "./types";
+import { buildDeck } from "./deck";
+import { createSeededRandom } from "./rng";
+import { shuffle } from "./shuffle";
+import { enumerateLegalMoves, findCompletedRunStart, legalStockDeal } from "./rules";
 
-const { buildDeck } = require("./deck");
-const { createSeededRandom } = require("./rng");
-const { shuffle } = require("./shuffle");
-const { enumerateLegalMoves, findCompletedRunStart, legalStockDeal } = require("./rules");
-
-function createEmptyColumns() {
+function createEmptyColumns(): Column[] {
   return Array.from({ length: 10 }, () => ({ down: [], up: [] }));
 }
 
-/**
- * @param {GameState} state
- * @returns {GameState}
- */
-function cloneState(state) {
+export function cloneState(state: GameState): GameState {
   return structuredClone(state);
 }
 
-/**
- * @param {{mode:number, seed: string|number}} options
- * @returns {GameState}
- */
-function createInitialState({ mode, seed }) {
+export function createInitialState({ mode, seed }: { mode: number; seed: string | number }): GameState {
   const random = createSeededRandom(seed);
   const shuffled = shuffle(buildDeck(mode), random);
   const columns = createEmptyColumns();
@@ -35,7 +24,7 @@ function createInitialState({ mode, seed }) {
     cursor += cardCount;
 
     const down = cards.slice(0, cards.length - 1);
-    const up = [cards[cards.length - 1]];
+    const up = [cards[cards.length - 1]!];
     columns[columnIndex] = { down, up };
   }
 
@@ -45,7 +34,7 @@ function createInitialState({ mode, seed }) {
     stockDeals.push(stock.slice(i, i + 10));
   }
 
-  const state = {
+  const state: GameState = {
     mode,
     seed: String(seed),
     columns,
@@ -62,32 +51,26 @@ function createInitialState({ mode, seed }) {
   return state;
 }
 
-/**
- * @param {GameState} state
- */
-function autoRemoveCompletedRuns(state) {
+export function autoRemoveCompletedRuns(state: GameState): void {
   for (let columnIndex = 0; columnIndex < state.columns.length; columnIndex += 1) {
-    const column = state.columns[columnIndex];
+    const column = state.columns[columnIndex]!;
     let start = findCompletedRunStart(column);
     while (start !== -1) {
       const completedRun = column.up.slice(start, start + 13);
       column.up.splice(start, 13);
       state.completedRuns += 1;
       state.completedRunCards = state.completedRunCards || [];
-      state.completedRunCards.push(completedRun[completedRun.length - 1]);
+      state.completedRunCards.push(completedRun[completedRun.length - 1]!);
       state.score += 100;
       if (column.up.length === 0 && column.down.length > 0) {
-        column.up.push(column.down.pop());
+        column.up.push(column.down.pop()!);
       }
       start = findCompletedRunStart(column);
     }
   }
 }
 
-/**
- * @param {GameState} state
- */
-function refreshGameStatus(state) {
+export function refreshGameStatus(state: GameState): void {
   if (state.completedRuns >= 8) {
     state.status = "won";
     return;
@@ -102,10 +85,3 @@ function refreshGameStatus(state) {
 
   state.status = "in_progress";
 }
-
-module.exports = {
-  createInitialState,
-  cloneState,
-  autoRemoveCompletedRuns,
-  refreshGameStatus
-};

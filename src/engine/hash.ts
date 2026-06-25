@@ -1,6 +1,6 @@
-/** @typedef {import('./types').GameState} GameState */
+import type { GameState } from "./types";
 
-function stableStringify(value) {
+function stableStringify(value: unknown): string {
   if (value === null || typeof value !== "object") {
     return JSON.stringify(value);
   }
@@ -9,12 +9,13 @@ function stableStringify(value) {
     return `[${value.map((item) => stableStringify(item)).join(",")}]`;
   }
 
-  const keys = Object.keys(value).sort();
-  const pairs = keys.map((key) => `${JSON.stringify(key)}:${stableStringify(value[key])}`);
+  const record = value as Record<string, unknown>;
+  const keys = Object.keys(record).sort();
+  const pairs = keys.map((key) => `${JSON.stringify(key)}:${stableStringify(record[key])}`);
   return `{${pairs.join(",")}}`;
 }
 
-function fnv1a32(str) {
+function fnv1a32(str: string): string {
   let hash = 0x811c9dc5;
   for (let i = 0; i < str.length; i += 1) {
     hash ^= str.charCodeAt(i);
@@ -23,11 +24,7 @@ function fnv1a32(str) {
   return (hash >>> 0).toString(16).padStart(8, "0");
 }
 
-/**
- * @param {GameState} state
- * @returns {string}
- */
-function stateHash(state) {
+export function stateHash(state: GameState): string {
   const snapshot = {
     mode: state.mode,
     seed: state.seed,
@@ -41,7 +38,3 @@ function stateHash(state) {
 
   return fnv1a32(stableStringify(snapshot));
 }
-
-module.exports = {
-  stateHash
-};

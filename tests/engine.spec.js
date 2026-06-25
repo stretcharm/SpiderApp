@@ -1,11 +1,11 @@
-const {
+import {
   applyCommand,
   analyzeWinnability,
   createInitialState,
   enumerateLegalMoves,
   legalStockDeal,
   stateHash
-} = require("../src/engine");
+} from "../src/engine";
 
 function card(id, suit, rank) {
   return { id, suit, rank };

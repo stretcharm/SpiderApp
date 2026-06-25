@@ -1,4 +1,4 @@
-function xmur3(str) {
+function xmur3(str: string): () => number {
   let h = 1779033703 ^ str.length;
   for (let i = 0; i < str.length; i += 1) {
     h = Math.imul(h ^ str.charCodeAt(i), 3432918353);
@@ -12,7 +12,7 @@ function xmur3(str) {
   };
 }
 
-function mulberry32(seed) {
+function mulberry32(seed: number): () => number {
   let t = seed >>> 0;
   return function random() {
     t += 0x6d2b79f5;
@@ -22,11 +22,7 @@ function mulberry32(seed) {
   };
 }
 
-function createSeededRandom(seed) {
+export function createSeededRandom(seed: string | number): () => number {
   const seedFn = xmur3(String(seed));
   return mulberry32(seedFn());
 }
-
-module.exports = {
-  createSeededRandom
-};
