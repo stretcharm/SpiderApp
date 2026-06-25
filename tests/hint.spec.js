@@ -1,4 +1,4 @@
-const { getBestHint, getRankedMoves, getRankedHints } = require("../src/engine");
+import { getBestHint, getRankedMoves, getRankedHints } from "../src/engine";
 
 function card(id, suit, rank) {
   return { id, suit, rank };

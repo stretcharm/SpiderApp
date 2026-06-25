@@ -44,3 +44,13 @@ export interface ApplyCommandResult {
   state: GameState;
   logEntry: any;
 }
+
+export type RankedMove = MoveCommand & { rankScore: number };
+
+export type WinnabilityStatus = "likely_winnable" | "uncertain" | "likely_unwinnable";
+
+export interface WinnabilityResult {
+  status: WinnabilityStatus;
+  runsCompleted: number;
+  difficulty: string;
+}

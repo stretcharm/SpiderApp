@@ -1,20 +1,13 @@
-/** @typedef {import('./types').GameState} GameState */
-/** @typedef {import('./types').MoveCommand} MoveCommand */
+import type { GameState, MoveCommand, RankedMove } from "./types";
+import { enumerateLegalMoves } from "./rules";
 
-const { enumerateLegalMoves } = require("./rules");
-
-/**
- * @param {GameState} state
- * @param {import('./types').MoveCommand} move
- * @returns {boolean}
- */
-function isHintWorthy(state, move) {
-  const source = state.columns[move.sourceColumn];
-  const destination = state.columns[move.targetColumn];
+function isHintWorthy(state: GameState, move: MoveCommand): boolean {
+  const source = state.columns[move.sourceColumn]!;
+  const destination = state.columns[move.targetColumn]!;
   const sourceHasHiddenCards = source.down.length > 0;
   const targetIsEmpty = destination.up.length === 0 && destination.down.length === 0;
-  const movingHead = source.up[move.startIndex];
-  const sourceCardAbove = move.startIndex > 0 ? source.up[move.startIndex - 1] : null;
+  const movingHead = source.up[move.startIndex]!;
+  const sourceCardAbove = move.startIndex > 0 ? source.up[move.startIndex - 1]! : null;
 
   const noHiddenCardsAndTargetEmpty = !sourceHasHiddenCards && targetIsEmpty;
   const splitsSameSuitRun =
@@ -25,16 +18,11 @@ function isHintWorthy(state, move) {
   return !noHiddenCardsAndTargetEmpty && !splitsSameSuitRun;
 }
 
-/**
- * @param {GameState} state
- * @param {import('./types').MoveCommand} move
- * @returns {number}
- */
-function evaluateMove(state, move) {
-  const source = state.columns[move.sourceColumn];
-  const destination = state.columns[move.targetColumn];
-  const movingHead = source.up[move.startIndex];
-  const sourceCardAbove = move.startIndex > 0 ? source.up[move.startIndex - 1] : null;
+function evaluateMove(state: GameState, move: MoveCommand): number {
+  const source = state.columns[move.sourceColumn]!;
+  const destination = state.columns[move.targetColumn]!;
+  const movingHead = source.up[move.startIndex]!;
+  const sourceCardAbove = move.startIndex > 0 ? source.up[move.startIndex - 1]! : null;
 
   let score = 0;
 
@@ -52,8 +40,8 @@ function evaluateMove(state, move) {
       // Count same-suit prefix in the moved run (starting at movingHead)
       let movedSameSuitPrefix = 1;
       for (let i = 1; i < movedRun.length; i += 1) {
-        const prev = movedRun[i - 1];
-        const curr = movedRun[i];
+        const prev = movedRun[i - 1]!;
+        const curr = movedRun[i]!;
         if (curr.suit === prev.suit && curr.rank === prev.rank - 1 && curr.suit === movingHead.suit) {
           movedSameSuitPrefix += 1;
         } else {
@@ -63,8 +51,9 @@ function evaluateMove(state, move) {
 
       // Count contiguous same-suit suffix in destination.up (starting at top)
       let destSuffixCount = 0;
-      for (let i = destination.up.length - 1, lastRank = null; i >= 0; i -= 1) {
-        const c = destination.up[i];
+      let lastRank: number | null = null;
+      for (let i = destination.up.length - 1; i >= 0; i -= 1) {
+        const c = destination.up[i]!;
         if (c.suit !== movingHead.suit) {
           break;
         }
@@ -77,7 +66,7 @@ function evaluateMove(state, move) {
             break;
           }
         } else {
-          if (c.rank === lastRank + 1) {
+          if (c.rank === lastRank! + 1) {
             destSuffixCount += 1;
             lastRank = c.rank;
           } else {
@@ -125,11 +114,7 @@ function evaluateMove(state, move) {
   return score;
 }
 
-/**
- * @param {GameState} state
- * @returns {Array<import('./types').MoveCommand & { rankScore: number }>} 
- */
-function getRankedMoves(state) {
+export function getRankedMoves(state: GameState): RankedMove[] {
   return enumerateLegalMoves(state)
     .map((move) => ({
       ...move,
@@ -152,27 +137,13 @@ function getRankedMoves(state) {
     });
 }
 
-/**
- * @param {GameState} state
- * @returns {Array<import('./types').MoveCommand & { rankScore: number }>} 
- */
-function getRankedHints(state) {
+export function getRankedHints(state: GameState): RankedMove[] {
   return getRankedMoves(state).filter((move) => {
     return isHintWorthy(state, move);
   });
 }
 
-/**
- * @param {GameState} state
- * @returns {import('./types').MoveCommand | null}
- */
-function getBestHint(state) {
+export function getBestHint(state: GameState): RankedMove | null {
   const ranked = getRankedHints(state);
-  return ranked.length > 0 ? ranked[0] : null;
+  return ranked.length > 0 ? ranked[0]! : null;
 }
-
-module.exports = {
-  getRankedMoves,
-  getRankedHints,
-  getBestHint
-};

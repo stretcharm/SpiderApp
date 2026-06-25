@@ -1,20 +1,9 @@
-/** @typedef {import('./types').GameState} GameState */
-/** @typedef {import('./types').Command} Command */
-/** @typedef {import('./types').ApplyCommandResult} ApplyCommandResult */
+import type { ApplyCommandResult, Command, GameState, MoveCommand } from "./types";
+import { stateHash } from "./hash";
+import { canPlaceOnDestination, isMovableRun, legalStockDeal } from "./rules";
+import { autoRemoveCompletedRuns, cloneState, refreshGameStatus } from "./state";
 
-const { stateHash } = require("./hash");
-const {
-  canPlaceOnDestination,
-  isMovableRun,
-  legalStockDeal
-} = require("./rules");
-const {
-  cloneState,
-  autoRemoveCompletedRuns,
-  refreshGameStatus
-} = require("./state");
-
-function logCommand(state, command, beforeHash, afterHash) {
+function logCommand(state: GameState, command: Command, beforeHash: string, afterHash: string): void {
   state.commandSequence += 1;
   state.commandLog.push({
     sequence: state.commandSequence,
@@ -24,11 +13,7 @@ function logCommand(state, command, beforeHash, afterHash) {
   });
 }
 
-/**
- * @param {GameState} state
- * @param {import('./types').MoveCommand} command
- */
-function applyMove(state, command) {
+function applyMove(state: GameState, command: MoveCommand): void {
   const { sourceColumn, startIndex, targetColumn } = command;
   const source = state.columns[sourceColumn];
   const destination = state.columns[targetColumn];
@@ -42,7 +27,7 @@ function applyMove(state, command) {
   }
 
   const movingCards = source.up.slice(startIndex);
-  if (!canPlaceOnDestination(movingCards[0], destination)) {
+  if (!canPlaceOnDestination(movingCards[0]!, destination)) {
     throw new Error("Illegal move: destination cannot accept run");
   }
 
@@ -52,30 +37,22 @@ function applyMove(state, command) {
   state.score -= 1;
 
   if (source.up.length === 0 && source.down.length > 0) {
-    source.up.push(source.down.pop());
+    source.up.push(source.down.pop()!);
   }
 }
 
-/**
- * @param {GameState} state
- */
-function applyDealStock(state) {
+function applyDealStock(state: GameState): void {
   if (!legalStockDeal(state)) {
     throw new Error("Illegal stock deal");
   }
 
-  const deal = state.stockDeals.shift();
+  const deal = state.stockDeals.shift()!;
   for (let i = 0; i < 10; i += 1) {
-    state.columns[i].up.push(deal[i]);
+    state.columns[i]!.up.push(deal[i]!);
   }
 }
 
-/**
- * @param {GameState} prevState
- * @param {import('./types').Command} command
- * @returns {ApplyCommandResult}
- */
-function applyCommand(prevState, command) {
+export function applyCommand(prevState: GameState, command: Command): ApplyCommandResult {
   const state = cloneState(prevState);
   const beforeHash = stateHash(state);
 
@@ -88,7 +65,7 @@ function applyCommand(prevState, command) {
   } else if (command.type === "DEAL_STOCK") {
     applyDealStock(state);
   } else {
-    throw new Error(`Unsupported command type: ${command.type}`);
+    throw new Error(`Unsupported command type: ${(command as Command).type}`);
   }
 
   autoRemoveCompletedRuns(state);
@@ -102,7 +79,3 @@ function applyCommand(prevState, command) {
     logEntry: state.commandLog[state.commandLog.length - 1]
   };
 }
-
-module.exports = {
-  applyCommand
-};

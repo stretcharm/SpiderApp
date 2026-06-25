@@ -1,4 +1,4 @@
-const { createInitialState, enumerateLegalMoves } = require("../src/engine");
+import { createInitialState, enumerateLegalMoves } from "../src/engine";
 
 describe("engine performance guard", () => {
   it("enumerates legal moves quickly on repeated calls", () => {

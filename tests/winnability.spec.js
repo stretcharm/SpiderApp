@@ -1,4 +1,4 @@
-const { analyzeWinnability } = require("../src/engine");
+import { analyzeWinnability } from "../src/engine";
 
 describe("winnability result shape", () => {
   it("returns status, runsCompleted, and difficulty for common modes", () => {

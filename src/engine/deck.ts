@@ -1,24 +1,20 @@
-/** @typedef {import('./types').Card} Card */
+import type { Card, Suit } from "./types";
 
-const SUITS = ["S", "H", "C", "D"];
+const SUITS: Suit[] = ["S", "H", "C", "D"];
 
-const MODE_SUIT_MULTIPLIERS = {
+const MODE_SUIT_MULTIPLIERS: Record<number, Record<Suit, number>> = {
   1: { S: 8, H: 0, C: 0, D: 0 },
   2: { S: 4, H: 4, C: 0, D: 0 },
   4: { S: 2, H: 2, C: 2, D: 2 }
 };
 
-/**
- * @param {number} mode
- * @returns {Card[]}
- */
-function buildDeck(mode) {
+export function buildDeck(mode: number): Card[] {
   const multipliers = MODE_SUIT_MULTIPLIERS[mode];
   if (!multipliers) {
     throw new Error(`Unsupported mode: ${mode}`);
   }
 
-  const cards = [];
+  const cards: Card[] = [];
   let cardId = 0;
 
   for (const suit of SUITS) {
@@ -41,7 +37,3 @@ function buildDeck(mode) {
 
   return cards;
 }
-
-module.exports = {
-  buildDeck
-};
