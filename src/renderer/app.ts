@@ -4147,9 +4147,31 @@ function wireControls() {
       if (helpStatusEl) {
         helpStatusEl.textContent = statusDetailEl ? statusDetailEl.textContent : '';
       }
+      const helpSeedInputEl = document.getElementById('helpSeedInput');
+      if (helpSeedInputEl) helpSeedInputEl.value = activeSeed || '';
       helpDialogEl.showModal();
     })();
   });
+
+  // "Play a specific seed" control in the help dialog: lets the user paste a
+  // seed (e.g. one flagged by the rate-seeds CLI) and deal that exact game
+  // using the currently selected suit count.
+  {
+    const helpPlaySeedButtonEl = document.getElementById('helpPlaySeedButton');
+    const helpSeedInputEl = document.getElementById('helpSeedInput');
+    const playEnteredSeed = () => {
+      const seed = helpSeedInputEl && helpSeedInputEl.value ? String(helpSeedInputEl.value).trim() : '';
+      if (!seed) return;
+      try { helpDialogEl.close(); } catch (e) { void e; }
+      confirmAndStartNewGame(seed);
+    };
+    if (helpPlaySeedButtonEl) helpPlaySeedButtonEl.addEventListener('click', playEnteredSeed);
+    if (helpSeedInputEl) {
+      helpSeedInputEl.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter') { ev.preventDefault(); playEnteredSeed(); }
+      });
+    }
+  }
   if (exitButtonEl) {
     exitButtonEl.addEventListener('click', () => {
       try {

@@ -3,7 +3,7 @@ import { applyCommand } from "./commands";
 import { stateHash } from "./hash";
 import { enumerateLegalMoves, legalStockDeal } from "./rules";
 import { getRankedMoves, getRankedHints, getBestHint } from "./hint";
-import { analyzeWinnability, findWinnableSeed } from "./winnability";
+import { analyzeWinnability, analyzeWinnabilityDetailed, findWinnableSeed } from "./winnability";
 
 export {
   createInitialState,
@@ -15,5 +15,6 @@ export {
   getRankedHints,
   getBestHint,
   analyzeWinnability,
+  analyzeWinnabilityDetailed,
   findWinnableSeed
 };

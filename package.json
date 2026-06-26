@@ -26,6 +26,7 @@
     "build:renderer:watch": "rollup -c rollup.config.js -w",
     "package:dir": "npm run build && electron-builder --win dir",
     "test-ci": "npm run type-check && npm test",
+    "rate-seeds": "node scripts/rate-seeds.js",
     "package": "npm run build && electron-builder --win"
   },
   "build": {

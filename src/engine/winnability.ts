@@ -180,17 +180,48 @@ function trivialResult(): WinnabilityResult {
  * never `likely_unwinnable`.
  */
 export function analyzeWinnability(mode: number, seed: string): WinnabilityResult {
-  if (mode === 1) return trivialResult();
+  return analyzeWinnabilityDetailed(mode, seed).result;
+}
+
+export interface DetailedWinnability {
+  result: WinnabilityResult;
+  /** Best board-health the beam reached (higher = more progress = easier). */
+  peak: number;
+  /** Depth at which a column first emptied during the beam, or -1 if never. */
+  depthToFirstEmptyColumn: number;
+  /** True if the beam happened to stumble onto a full solution. */
+  solved: boolean;
+}
+
+/**
+ * Same estimate as analyzeWinnability, but also returns the underlying beam
+ * metrics (`peak`, `depthToFirstEmptyColumn`, `solved`). Intended for tooling
+ * such as the rate-seeds CLI; the game UI only needs `result`.
+ */
+export function analyzeWinnabilityDetailed(mode: number, seed: string): DetailedWinnability {
+  if (mode === 1) {
+    return { result: trivialResult(), peak: Infinity, depthToFirstEmptyColumn: 0, solved: true };
+  }
 
   let metrics: AnalysisMetrics;
   try {
     metrics = runBeam(mode, seed);
   } catch {
-    return { status: "uncertain", runsCompleted: 0, difficulty: "challenging", score: 50, winRate: 0 };
+    return {
+      result: { status: "uncertain", runsCompleted: 0, difficulty: "challenging", score: 50, winRate: 0 },
+      peak: NaN,
+      depthToFirstEmptyColumn: -1,
+      solved: false
+    };
   }
 
   if (metrics.solved) {
-    return { status: "likely_winnable", runsCompleted: 8, difficulty: "easy", score: 5, winRate: 1 };
+    return {
+      result: { status: "likely_winnable", runsCompleted: 8, difficulty: "easy", score: 5, winRate: 1 },
+      peak: metrics.peak,
+      depthToFirstEmptyColumn: metrics.depthToFirstEmptyColumn,
+      solved: true
+    };
   }
 
   const score = Math.min(100, Math.max(0, Math.round((100 * (EASY_PEAK_CEILING - metrics.peak)) / PEAK_SPAN)));
@@ -199,7 +230,12 @@ export function analyzeWinnability(mode: number, seed: string): WinnabilityResul
   // everything else is presented as a winnable deal of varying difficulty.
   const status: WinnabilityStatus = score <= 60 ? "likely_winnable" : "uncertain";
 
-  return { status, runsCompleted: 0, difficulty, score, winRate: 0 };
+  return {
+    result: { status, runsCompleted: 0, difficulty, score, winRate: 0 },
+    peak: metrics.peak,
+    depthToFirstEmptyColumn: metrics.depthToFirstEmptyColumn,
+    solved: false
+  };
 }
 
 /**
