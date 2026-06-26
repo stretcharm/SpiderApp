@@ -2125,15 +2125,12 @@ async function startNewGame(seedInput) {
   invalidateCardCache();
   boardColumnEls = null;
 
-  // Show winnability / difficulty status in the detail bar.
-  if (winnabilityResult && mode !== 1) {
-    if (winnabilityResult.status === 'likely_unwinnable') {
-      setStatusDetail('\u26a0\ufe0f Warning: this deal may be very difficult or unwinnable. Use Undo freely or start a new game.');
-    } else if (winnabilityResult.status === 'uncertain') {
-      setStatusDetail('\u2139\ufe0f This deal looks challenging but may be winnable with careful play.');
-    } else {
-      setStatusDetail('');
-    }
+  // Show a difficulty estimate in the detail bar. This is a calibrated
+  // estimate, not a winnability proof, so the copy stays neutral \u2014 harder
+  // deals are flagged as "challenging", never as "unwinnable".
+  if (winnabilityResult && winnabilityResult.difficulty && mode !== 1) {
+    const hard = winnabilityResult.difficulty === 'hard' || winnabilityResult.difficulty === 'very_hard';
+    setStatusDetail(hard ? '\u2139\ufe0f This deal looks challenging \u2014 plan ahead and use Undo freely.' : '');
   } else {
     setStatusDetail('');
   }
