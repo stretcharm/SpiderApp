@@ -127,7 +127,21 @@ npm run rate-seeds -- gen 30 --mode=4 --rate --csv --out=ratings.csv
 **Always use the `--flag=value` (equals) form with `npm run`.** npm swallows
 every space-separated `--flag value` pair (e.g. `--out seeds.txt`,
 `--mode 4`) before it reaches the script, so those silently do nothing.
-Calling node directly avoids the issue entirely and accepts either form:
+
+**In Windows PowerShell, also quote the `--` separator: `'--'`.** PowerShell
+5.1 treats a bare `--` as its own end-of-parameters marker and drops it
+before `npm.ps1` ever sees it. Without `--` reaching npm, npm doesn't know
+where script args start and swallows `--out=...`/`--mode=...` as
+unrecognized npm options instead of forwarding them — even though the
+equals form is correct. Quoting it as `'--'` prevents PowerShell from eating
+it:
+
+```powershell
+npm run rate-seeds '--' gen 20 --out=seeds.txt
+npm run rate-seeds '--' rate seeds.txt --mode=4
+```
+
+Calling node directly avoids both issues entirely and accepts either flag form:
 
 ```
 node scripts/rate-seeds.js gen 20 --out seeds.txt
