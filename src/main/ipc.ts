@@ -1,5 +1,4 @@
 import { ipcMain, app } from 'electron';
-import path from 'path';
 import { IPC_CHANNELS, IPC_ASYNC, IPC_INTERNAL } from '../shared/ipc-contracts';
 import { atomicWriteJson, readJsonOrDefault } from './persistence';
 import { createDefaultPreferences, normalizePreferences } from '../shared/preferences-schema';
@@ -93,11 +92,7 @@ export function registerIpcHandlers({ storePaths }: { storePaths: StorePaths }) 
 
   ipcMain.handle(IPC_CHANNELS.GET_APP_VERSION, async () => {
     try {
-      const pkgPath = path.join(__dirname, '..', '..', 'package.json');
-      // Use require to benefit from Node's JSON loader
-      // eslint-disable-next-line @typescript-eslint/no-var-requires
-      const pkg = require(pkgPath);
-      return { ok: true, version: pkg && pkg.version ? String(pkg.version) : null };
+      return { ok: true, version: app.getVersion() };
     } catch (err: any) {
       console.error('[ipc] GET_APP_VERSION failed:', err);
       return { ok: false, error: err && err.message };
