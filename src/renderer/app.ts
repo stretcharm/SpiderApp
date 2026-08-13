@@ -469,6 +469,27 @@ let lastSizingSignature = null;
 let runSlotEls = null;
 let runSlotFreezeOverlay = null;
 
+// Cached getComputedStyle()-derived sizing constants (board padding/gap,
+// --card-min-width) and the bottom-controls overlay height. These only
+// change on window resize or a card-density/size preference change, so they
+// are measured once and reused across renders instead of forcing a style
+// resolution (and, for the overlay height, a forced reflow) on every call to
+// optimizeCardSizing(). Invalidated by invalidateSizingConstantsCache(),
+// called from the resize/density-change handlers below.
+let cachedSizingConstants = null;
+// Card width computed by the most recent optimizeCardSizing() pass, reused
+// by getCardDimensions()/getVisibleCardOffsets() so they don't need to
+// re-read the --card-display-width CSS custom property.
+let cachedCardWidth = null;
+// Cached left/top/width for the bottom-controls overlay (see
+// positionBottomControls()). Only recomputed alongside the sizing constants.
+let cachedBottomControlsPosition = null;
+
+function invalidateSizingConstantsCache() {
+  cachedSizingConstants = null;
+  cachedBottomControlsPosition = null;
+}
+
 const STACK_SIZING_STEP = 3;
 const TOUCH_PEEK_DELAY_MS = 320;
 // Threshold (pixels) for touch movement to be considered a drag vs tap.
@@ -913,6 +934,12 @@ function describeHintMove(hint) {
 }
 
 function getCardDimensions() {
+  // optimizeCardSizing() already computes the current card width every
+  // render and caches it - reuse that instead of re-reading the CSS custom
+  // property (getComputedStyle) which forces a style resolution pass.
+  if (typeof cachedCardWidth === 'number' && cachedCardWidth > 0) {
+    return { cardWidth: cachedCardWidth, cardHeight: cachedCardWidth * (250 / 180) };
+  }
   const widthCss = getComputedStyle(document.documentElement).getPropertyValue('--card-display-width') || '';
   let cardWidth = parseFloat(widthCss);
   if (!cardWidth || Number.isNaN(cardWidth) || cardWidth <= 0) {
@@ -932,6 +959,13 @@ function isReducedMotionPreferred() {
 }
 
 function captureCardRects() {
+  // Skip the (batched, but still non-trivial) getBoundingClientRect() pass
+  // over every card when the result would never be used: reduced-motion
+  // and "animation speed: off" both skip animation playback entirely (see
+  // buildAnimationPlan / buildDiffAnimationPlan / getAnimationScale).
+  if (isReducedMotionPreferred() || getAnimationScale() <= 0) {
+    return new Map();
+  }
   const rects = new Map();
   const cards = boardEl.querySelectorAll(".card[data-card-id]");
   cards.forEach((cardEl) => {
@@ -3323,17 +3357,39 @@ function optimizeCardSizing() {
   // factor based on the `ui.cardSize` preference so users can choose
   // Small / Medium / Large card sizing.
   const numCols = state.columns.length || 10;
-  const boardStyles = getComputedStyle(boardEl);
-  const paddingLeft = parseFloat(boardStyles.paddingLeft) || 0;
-  const paddingRight = parseFloat(boardStyles.paddingRight) || 0;
-  const paddingTop = parseFloat(boardStyles.paddingTop) || 0;
-  const paddingBottom = parseFloat(boardStyles.paddingBottom) || 0;
-  const gapX = parseFloat(boardStyles.columnGap || boardStyles.gap) || 0;
+  // Board padding/gap, --card-min-width, and the overlay height are only
+  // re-measured when invalidateSizingConstantsCache() has been called (on
+  // resize / density-change) rather than on every render.
+  if (!cachedSizingConstants) {
+    const boardStyles = getComputedStyle(boardEl);
+    const paddingLeft = parseFloat(boardStyles.paddingLeft) || 0;
+    const paddingRight = parseFloat(boardStyles.paddingRight) || 0;
+    const paddingTop = parseFloat(boardStyles.paddingTop) || 0;
+    const paddingBottom = parseFloat(boardStyles.paddingBottom) || 0;
+    const gapX = parseFloat(boardStyles.columnGap || boardStyles.gap) || 0;
+    const rootStyles = getComputedStyle(document.documentElement);
+    const minCard = parseFloat(rootStyles.getPropertyValue('--card-min-width')) || 52;
+
+    // If the control overlay is positioned over the board, subtract its
+    // height so the card sizing algorithm avoids overlapping the controls.
+    let overlayHeightRaw = 0;
+    try {
+      if (bottomControlsEl) {
+        // Force reflow to ensure CSS changes (e.g. density) have been
+        // applied before measuring the element's rendered height. Only
+        // happens when this cache is (re)built, not on every render.
+        void bottomControlsEl.offsetHeight;
+        overlayHeightRaw = bottomControlsEl.getBoundingClientRect().height;
+      }
+    } catch (e) { void e; overlayHeightRaw = 0; }
+
+    cachedSizingConstants = { paddingLeft, paddingRight, paddingTop, paddingBottom, gapX, minCard, overlayHeightRaw };
+  }
+  const { paddingLeft, paddingRight, paddingTop, paddingBottom, gapX, minCard, overlayHeightRaw } = cachedSizingConstants;
+
   const boardInner = Math.max(0, boardEl.clientWidth - paddingLeft - paddingRight);
   const gaps = Math.max(0, (numCols - 1) * gapX);
   const colWidth = (boardInner - gaps) / numCols;
-  const rootStyles = getComputedStyle(document.documentElement);
-  const minCard = parseFloat(rootStyles.getPropertyValue('--card-min-width')) || 52;
   const cardSizePref = (userPreferences && userPreferences.ui && userPreferences.ui.cardSize) || 'medium';
   const densityPref = (userPreferences && userPreferences.ui && userPreferences.ui.density) || 'normal';
   let sizeFactor = 0.88; // default (medium)
@@ -3345,23 +3401,16 @@ function optimizeCardSizing() {
     sizeFactor = 0.72;
   }
   let cardWidth = Math.max(minCard, Math.round(colWidth * sizeFactor));
+  // Reused by getCardDimensions()/getVisibleCardOffsets() later in the same
+  // render pass (and until sizing changes again) to avoid re-reading
+  // --card-display-width via getComputedStyle().
+  cachedCardWidth = cardWidth;
 
   const cardHeight = cardWidth * (250 / 180);
 
   // Available vertical space inside the board element.
   const boardPad = paddingTop + paddingBottom;
-  // If the control overlay is positioned over the board, subtract its height
-  // so the card sizing algorithm avoids overlapping the controls.
-  let overlayHeight = 0;
-  try {
-    if (bottomControlsEl) {
-      // Force reflow to ensure CSS changes (e.g. density) have been applied
-      // before measuring the element's rendered height.
-      void bottomControlsEl.offsetHeight;
-      const r = bottomControlsEl.getBoundingClientRect();
-      overlayHeight = Math.ceil(r.height) + 8; // small margin
-    }
-  } catch (e) { void e; overlayHeight = 0; }
+  const overlayHeight = bottomControlsEl ? Math.ceil(overlayHeightRaw) + 8 : 0; // small margin
   const availableHeight = Math.max(0, boardEl.clientHeight - boardPad - overlayHeight);
 
   // Build a sizing signature bucketed to STACK_SIZING_STEP so that overlap
@@ -3499,6 +3548,7 @@ function handleWindowResize() {
     window.clearTimeout(resizeTimeout);
   }
   resizeTimeout = window.setTimeout(() => {
+    invalidateSizingConstantsCache();
     optimizeCardSizing();
     // reposition overlay after sizing changes
     positionBottomControls();
@@ -3507,21 +3557,28 @@ function handleWindowResize() {
 
 function positionBottomControls() {
   if (!bottomControlsEl || !boardEl) return;
-  const container = document.querySelector('.table-shell');
-  if (!container) return;
-  const boardRect = boardEl.getBoundingClientRect();
-  const containerRect = container.getBoundingClientRect();
-  const overlayRect = bottomControlsEl.getBoundingClientRect();
+  // Board/overlay geometry only changes on resize or a density change (both
+  // invalidate this cache via invalidateSizingConstantsCache()), so avoid
+  // re-measuring with three getBoundingClientRect() calls on every render.
+  if (!cachedBottomControlsPosition) {
+    const container = document.querySelector('.table-shell');
+    if (!container) return;
+    const boardRect = boardEl.getBoundingClientRect();
+    const containerRect = container.getBoundingClientRect();
+    const overlayRect = bottomControlsEl.getBoundingClientRect();
 
-  // Compute left/top relative to .table-shell so the overlay visually sits
-  // inside the board area with a small margin.
-  const left = Math.max(12, boardRect.left - containerRect.left + 12);
-  const top = Math.max(12, boardRect.top - containerRect.top + boardRect.height - overlayRect.height - 12);
-  const width = Math.max(260, boardRect.width - 24);
+    // Compute left/top relative to .table-shell so the overlay visually sits
+    // inside the board area with a small margin.
+    const left = Math.max(12, boardRect.left - containerRect.left + 12);
+    const top = Math.max(12, boardRect.top - containerRect.top + boardRect.height - overlayRect.height - 12);
+    const width = Math.max(260, boardRect.width - 24);
 
-  bottomControlsEl.style.left = `${left}px`;
-  bottomControlsEl.style.top = `${top}px`;
-  bottomControlsEl.style.width = `${width}px`;
+    cachedBottomControlsPosition = { left: `${left}px`, top: `${top}px`, width: `${width}px` };
+  }
+
+  bottomControlsEl.style.left = cachedBottomControlsPosition.left;
+  bottomControlsEl.style.top = cachedBottomControlsPosition.top;
+  bottomControlsEl.style.width = cachedBottomControlsPosition.width;
 }
 
 
@@ -4473,6 +4530,7 @@ function wireSettings() {
       setPreferencePath('board.cardOverlapMode', v);
       stackingMode = v;
       queueSave();
+      invalidateSizingConstantsCache();
       optimizeCardSizing();
       render();
     });
@@ -4482,6 +4540,7 @@ function wireSettings() {
       const v = Number(settingsMaxFaceUpEl.value);
       maxFaceUpCards = Number.isFinite(v) && v > 0 ? Math.max(1, Math.round(v)) : 0;
       queueSave();
+      invalidateSizingConstantsCache();
       optimizeCardSizing();
       render();
     });
@@ -4499,6 +4558,7 @@ function wireSettings() {
       setPreferencePath('ui.density', settingsUIDensityEl.value);
       // Defer sizing to next frame so CSS density changes have time to apply
       window.requestAnimationFrame(() => {
+        invalidateSizingConstantsCache();
         optimizeCardSizing();
         render();
       });
@@ -4531,12 +4591,16 @@ function wireSettings() {
   if (settingsIconSizeEl) {
     settingsIconSizeEl.addEventListener('change', () => {
       setPreferencePath('ui.iconSize', settingsIconSizeEl.value);
+      // Icon size changes the bottom-controls overlay's rendered height;
+      // invalidate the cached geometry so the next render re-measures it.
+      invalidateSizingConstantsCache();
     });
   }
   if (settingsCardSizeEl) {
     settingsCardSizeEl.addEventListener('change', () => {
       setPreferencePath('ui.cardSize', settingsCardSizeEl.value);
       // Immediately apply sizing change so user sees the effect
+      invalidateSizingConstantsCache();
       optimizeCardSizing();
       render();
     });
@@ -4544,6 +4608,10 @@ function wireSettings() {
   if (settingsShowIconTextEl) {
     settingsShowIconTextEl.addEventListener('change', () => {
       setPreferencePath('ui.showIconText', settingsShowIconTextEl.checked);
+      // Showing/hiding icon labels changes the bottom-controls overlay's
+      // rendered height; invalidate the cached geometry so the next render
+      // re-measures it.
+      invalidateSizingConstantsCache();
     });
   }
   if (settingsVictoryAnimationEl) {
@@ -4720,6 +4788,7 @@ function wireResize() {
       let changeCount = 0;
       const ro = new ResizeObserver(() => {
         try {
+          invalidateSizingConstantsCache();
           optimizeCardSizing();
           render();
         } catch (e) {
@@ -4838,7 +4907,7 @@ async function bootstrap() {
       // move, without firing renders on arbitrary timers.
       try {
         const resettleAfterRestore = () => {
-          try { optimizeCardSizing(); render(); } catch (e) { console.warn('post-restore sizing failed', e); }
+          try { invalidateSizingConstantsCache(); optimizeCardSizing(); render(); } catch (e) { console.warn('post-restore sizing failed', e); }
         };
 
         // RequestAnimationFrame pass so overlap math uses real measurements
