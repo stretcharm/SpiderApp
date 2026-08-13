@@ -1,103 +1,248 @@
-import type { GameState, WinnabilityResult } from "./types";
+import type { Command, GameState, WinnabilityResult, WinnabilityStatus } from "./types";
 import { createInitialState } from "./state";
 import { applyCommand } from "./commands";
 import { legalStockDeal } from "./rules";
 import { getRankedMoves } from "./hint";
 
-const MAX_GREEDY_STEPS = 700;
+// Beam search parameters. We do NOT try to solve the deal — solving needs
+// millions of nodes (the deal is NP-hard and our engine clones full state per
+// move, so we manage only a few thousand nodes/sec). Instead we run a shallow,
+// bounded beam and read difficulty off how much board-clearing *progress* it
+// can make. See analyzeWinnability for the rationale.
+const BEAM_WIDTH = 40;
+const BEAM_MAX_DEPTH = 80;
+const TIME_BUDGET_MS = 800;
 
-function computeDifficulty(mode: number, status: string, _runsCompleted: number): string {
-  if (mode === 1) return "winnable";
-  if (status === "likely_winnable") return "winnable";
-  if (status === "uncertain") return "challenging";
-  if (status === "likely_unwinnable") {
-    // Heuristic search is not exhaustive, so avoid absolute labels like "impossible".
-    return "hard";
+// Difficulty mapping (calibrated against known human-rated seeds). `peak` is
+// the best board-heuristic score the beam reaches; higher = more progress =
+// easier. These two constants linearly map peak → a 0-100 difficulty score.
+const EASY_PEAK_CEILING = 200; // peak at/above this ⇒ score 0 (trivially open board)
+const PEAK_SPAN = 1700; // peak range from easiest to hardest
+
+type AnalysisMetrics = {
+  solved: boolean;
+  peak: number;
+  depthToFirstEmptyColumn: number; // -1 if never reached within budget
+};
+
+// Hashes only the board position (columns + remaining stock count + runs).
+// Stock is consumed in a fixed order for a given seed, so the count implies
+// the contents — no need to serialize the stock cards on every node.
+function boardSignature(state: GameState): string {
+  let sig = `${state.completedRuns}|${state.stockDeals.length}`;
+  for (const col of state.columns) {
+    sig += `|${col.down.length}:`;
+    for (const card of col.up) sig += card.id;
   }
-  return "unknown";
+  return sig;
+}
+
+// Board-health heuristic (higher = healthier / closer to a clear board).
+// Mirrors the components discussed in documentation/Diff_rating.md:
+//  - completed runs and empty columns are the big wins
+//  - face-down (hidden) cards are the core obstacle
+//  - long same-suit runs are rewarded superlinearly (movable as a unit)
+//  - low cards buried under other cards are penalized (hard to use later)
+function boardHealth(state: GameState): number {
+  let hidden = 0;
+  let emptyColumns = 0;
+  let sameSuitBonus = 0;
+  let buriedLow = 0;
+
+  for (const col of state.columns) {
+    hidden += col.down.length;
+    if (col.down.length === 0 && col.up.length === 0) emptyColumns += 1;
+
+    const up = col.up;
+    for (let i = 0; i < up.length; i += 1) {
+      if (up[i]!.rank <= 3) buriedLow += up.length - 1 - i;
+    }
+
+    let runLength = up.length > 0 ? 1 : 0;
+    for (let i = up.length - 1; i > 0; i -= 1) {
+      if (up[i]!.suit === up[i - 1]!.suit && up[i - 1]!.rank === up[i]!.rank + 1) {
+        runLength += 1;
+      } else {
+        break;
+      }
+    }
+    sameSuitBonus += runLength * runLength;
+  }
+
+  return state.completedRuns * 5000 + emptyColumns * 1000 - hidden * 40 + sameSuitBonus * 5 - buriedLow * 2;
+}
+
+function successors(state: GameState): GameState[] {
+  const out: GameState[] = [];
+  for (const move of getRankedMoves(state)) {
+    try {
+      out.push(applyCommand(state, move).state);
+    } catch {
+      /* illegal in practice; skip */
+    }
+  }
+  if (legalStockDeal(state)) {
+    try {
+      out.push(applyCommand(state, { type: "DEAL_STOCK" } as Command).state);
+    } catch {
+      /* skip */
+    }
+  }
+  return out;
+}
+
+function hasEmptyColumn(state: GameState): boolean {
+  return state.columns.some((col) => col.down.length === 0 && col.up.length === 0);
 }
 
 /**
- * Runs a fast greedy simulation to assess how likely a deal is to be winnable.
+ * Runs a shallow, deterministic beam search and reports progress metrics — it
+ * does not attempt to find a full solution. At each depth it expands every
+ * frontier state, dedupes by board signature, keeps the `BEAM_WIDTH`
+ * healthiest boards (per `boardHealth`), and records the best health reached.
+ */
+function runBeam(mode: number, seed: string): AnalysisMetrics {
+  const root = createInitialState({ mode, seed });
+  let frontier: GameState[] = [root];
+  let peak = boardHealth(root);
+  let depthToFirstEmptyColumn = hasEmptyColumn(root) ? 0 : -1;
+  const deadline = Date.now() + TIME_BUDGET_MS;
+
+  for (let depth = 0; depth < BEAM_MAX_DEPTH; depth += 1) {
+    if (Date.now() > deadline) break;
+
+    const seenThisLayer = new Set<string>();
+    const next: GameState[] = [];
+
+    for (const state of frontier) {
+      for (const child of successors(state)) {
+        if (child.status === "won") {
+          return { solved: true, peak: Math.max(peak, boardHealth(child)), depthToFirstEmptyColumn };
+        }
+        const signature = boardSignature(child);
+        if (seenThisLayer.has(signature)) continue;
+        seenThisLayer.add(signature);
+        next.push(child);
+      }
+    }
+
+    if (next.length === 0) break;
+
+    for (const child of next) {
+      const health = boardHealth(child);
+      if (health > peak) peak = health;
+      if (depthToFirstEmptyColumn === -1 && hasEmptyColumn(child)) {
+        depthToFirstEmptyColumn = depth + 1;
+      }
+    }
+
+    // Deterministic ordering: by health, then by signature as a stable tiebreak.
+    next.sort((a, b) => {
+      const diff = boardHealth(b) - boardHealth(a);
+      if (diff !== 0) return diff;
+      return boardSignature(a) < boardSignature(b) ? -1 : 1;
+    });
+    frontier = next.slice(0, BEAM_WIDTH);
+  }
+
+  return { solved: false, peak, depthToFirstEmptyColumn };
+}
+
+function scoreToDifficulty(score: number): string {
+  if (score <= 15) return "easy";
+  if (score <= 35) return "moderate";
+  if (score <= 60) return "challenging";
+  if (score <= 85) return "hard";
+  return "very_hard";
+}
+
+function trivialResult(): WinnabilityResult {
+  return { status: "likely_winnable", runsCompleted: 8, difficulty: "easy", score: 0, winRate: 1 };
+}
+
+/**
+ * Estimates how hard a deal is from cheap proxy metrics rather than by solving
+ * it. Solving is intractable here (NP-hard, and the engine clones full state
+ * per move so deep search is far too slow), and earlier attempts to derive
+ * difficulty from "runs completed by a greedy playthrough" produced constant
+ * false "very_hard / unwinnable" labels because shallow play rarely completes
+ * a full run.
  *
- * Returns:
- *   { status: 'likely_winnable' | 'uncertain' | 'likely_unwinnable', runsCompleted: number }
+ * Instead `runBeam` measures how much board-clearing *progress* a shallow beam
+ * can make — chiefly the best board-health it reaches (`peak`), which tracks
+ * the strongest human-difficulty signal from documentation/Diff_rating.md
+ * (how readily the board opens up / a column empties). Higher peak ⇒ easier,
+ * mapped linearly to a 0-100 `score` and difficulty tier.
  *
- * Caveats:
- *  - 1-suit mode is treated as always winnable (near-100% empirically).
- *  - For 2/4-suit the greedy solver is not optimal; a game labelled 'likely_unwinnable'
- *    may still be solvable with skilled play. The result is a heuristic only.
+ * This is a calibrated *estimate only*: it never proves a deal winnable or
+ * unwinnable. Status is therefore only ever `likely_winnable` (clear progress
+ * or an outright solution stumbled upon) or `uncertain` (little progress) —
+ * never `likely_unwinnable`.
  */
 export function analyzeWinnability(mode: number, seed: string): WinnabilityResult {
-  if (mode === 1) {
-    return { status: "likely_winnable", runsCompleted: 8, difficulty: computeDifficulty(mode, "likely_winnable", 8) };
-  }
+  return analyzeWinnabilityDetailed(mode, seed).result;
+}
 
-  let state: GameState;
-  try {
-    state = createInitialState({ mode, seed });
-  } catch {
-    return { status: "uncertain", runsCompleted: 0, difficulty: computeDifficulty(mode, "uncertain", 0) };
-  }
-
-  let steps = 0;
-
-  while (steps < MAX_GREEDY_STEPS) {
-    if (state.status === "won") {
-      return { status: "likely_winnable", runsCompleted: 8, difficulty: computeDifficulty(mode, "likely_winnable", 8) };
-    }
-    if (state.status === "lost") {
-      const runsCompleted = state.completedRuns || 0;
-      return { status: "likely_unwinnable", runsCompleted, difficulty: computeDifficulty(mode, "likely_unwinnable", runsCompleted) };
-    }
-
-    const moves = getRankedMoves(state);
-    if (moves.length > 0) {
-      try {
-        state = applyCommand(state, moves[0]!).state;
-      } catch {
-        break;
-      }
-    } else if (legalStockDeal(state)) {
-      try {
-        state = applyCommand(state, { type: "DEAL_STOCK" }).state;
-      } catch {
-        break;
-      }
-    } else {
-      break;
-    }
-    steps += 1;
-  }
-
-  if (state.status === "won") {
-    return { status: "likely_winnable", runsCompleted: 8, difficulty: computeDifficulty(mode, "likely_winnable", 8) };
-  }
-
-  const runsCompleted = state.completedRuns || 0;
-
-  // Thresholds differ by mode because 4-suit is inherently harder.
-  if (mode === 2) {
-    if (runsCompleted === 0) {
-      return { status: "likely_unwinnable", runsCompleted, difficulty: computeDifficulty(mode, "likely_unwinnable", runsCompleted) };
-    }
-    return { status: "uncertain", runsCompleted, difficulty: computeDifficulty(mode, "uncertain", runsCompleted) };
-  }
-
-  // mode === 4
-  if (runsCompleted === 0) {
-    return { status: "likely_unwinnable", runsCompleted, difficulty: computeDifficulty(mode, "likely_unwinnable", runsCompleted) };
-  }
-  if (runsCompleted >= 3) {
-    return { status: "uncertain", runsCompleted, difficulty: computeDifficulty(mode, "uncertain", runsCompleted) };
-  }
-  return { status: "likely_unwinnable", runsCompleted, difficulty: computeDifficulty(mode, "likely_unwinnable", runsCompleted) };
+export interface DetailedWinnability {
+  result: WinnabilityResult;
+  /** Best board-health the beam reached (higher = more progress = easier). */
+  peak: number;
+  /** Depth at which a column first emptied during the beam, or -1 if never. */
+  depthToFirstEmptyColumn: number;
+  /** True if the beam happened to stumble onto a full solution. */
+  solved: boolean;
 }
 
 /**
- * Finds a seed that the greedy heuristic does not classify as 'likely_unwinnable'.
- * Tries up to `maxAttempts` random seeds. Falls back to the last seed tried if
- * none pass.
+ * Same estimate as analyzeWinnability, but also returns the underlying beam
+ * metrics (`peak`, `depthToFirstEmptyColumn`, `solved`). Intended for tooling
+ * such as the rate-seeds CLI; the game UI only needs `result`.
+ */
+export function analyzeWinnabilityDetailed(mode: number, seed: string): DetailedWinnability {
+  if (mode === 1) {
+    return { result: trivialResult(), peak: Infinity, depthToFirstEmptyColumn: 0, solved: true };
+  }
+
+  let metrics: AnalysisMetrics;
+  try {
+    metrics = runBeam(mode, seed);
+  } catch {
+    return {
+      result: { status: "uncertain", runsCompleted: 0, difficulty: "challenging", score: 50, winRate: 0 },
+      peak: NaN,
+      depthToFirstEmptyColumn: -1,
+      solved: false
+    };
+  }
+
+  if (metrics.solved) {
+    return {
+      result: { status: "likely_winnable", runsCompleted: 8, difficulty: "easy", score: 5, winRate: 1 },
+      peak: metrics.peak,
+      depthToFirstEmptyColumn: metrics.depthToFirstEmptyColumn,
+      solved: true
+    };
+  }
+
+  const score = Math.min(100, Math.max(0, Math.round((100 * (EASY_PEAK_CEILING - metrics.peak)) / PEAK_SPAN)));
+  const difficulty = scoreToDifficulty(score);
+  // Only the hardest-looking deals (little progress made) are flagged uncertain;
+  // everything else is presented as a winnable deal of varying difficulty.
+  const status: WinnabilityStatus = score <= 60 ? "likely_winnable" : "uncertain";
+
+  return {
+    result: { status, runsCompleted: 0, difficulty, score, winRate: 0 },
+    peak: metrics.peak,
+    depthToFirstEmptyColumn: metrics.depthToFirstEmptyColumn,
+    solved: false
+  };
+}
+
+/**
+ * Picks the easiest of several random seeds. Since difficulty is now an
+ * estimate (not a winnability proof), "winnable mode" simply means biasing the
+ * deal toward the easier end: it samples `maxAttempts` seeds and returns the
+ * lowest-scoring (easiest) one, short-circuiting on anything rated `easy`.
  *
  * @param seedGenerator function that returns a new random seed string
  */
@@ -107,24 +252,23 @@ export function findWinnableSeed(
   maxAttempts = 20
 ): { seed: string; analysis: WinnabilityResult } {
   if (mode === 1) {
-    const seed = seedGenerator();
-    return { seed, analysis: { status: "likely_winnable", runsCompleted: 8, difficulty: computeDifficulty(mode, "likely_winnable", 8) } };
+    return { seed: seedGenerator(), analysis: trivialResult() };
   }
 
-  let lastSeed: string | null = null;
-  let lastAnalysis: WinnabilityResult | null = null;
+  let bestSeed: string | null = null;
+  let bestAnalysis: WinnabilityResult | null = null;
 
   for (let i = 0; i < maxAttempts; i += 1) {
     const seed = seedGenerator();
     const analysis = analyzeWinnability(mode, seed);
-    lastSeed = seed;
-    lastAnalysis = analysis;
 
-    if (analysis.status !== "likely_unwinnable") {
-      return { seed, analysis };
+    if (!bestAnalysis || analysis.score < bestAnalysis.score) {
+      bestSeed = seed;
+      bestAnalysis = analysis;
     }
+
+    if (analysis.difficulty === "easy") break;
   }
 
-  // Fallback: use whatever we found last
-  return { seed: lastSeed!, analysis: lastAnalysis! };
+  return { seed: bestSeed!, analysis: bestAnalysis! };
 }

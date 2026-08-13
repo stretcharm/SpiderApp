@@ -3,15 +3,18 @@ import { IPC_CHANNELS, IPC_ASYNC, IPC_INTERNAL } from '../shared/ipc-contracts';
 import { atomicWriteJson, readJsonOrDefault } from './persistence';
 import { createDefaultPreferences, normalizePreferences } from '../shared/preferences-schema';
 import * as winnabilityService from './winnability-service';
+import * as seedPool from './seed-pool';
 
 type StorePaths = {
   game: string;
   stats: string;
   achievements: string;
   preferences: string;
+  seedPool: string;
 };
 
 export function registerIpcHandlers({ storePaths }: { storePaths: StorePaths }) {
+  void seedPool.init(storePaths.seedPool);
   ipcMain.handle(IPC_CHANNELS.SAVE_GAME, async (_event, payload: any) => {
     try {
       await atomicWriteJson(storePaths.game, payload);
@@ -122,6 +125,15 @@ export function registerIpcHandlers({ storePaths }: { storePaths: StorePaths }) 
       return await winnabilityService.find(mode, maxAttempts);
     } catch (err: any) {
       console.error('[ipc] FIND_WINNABLE_SEED_ASYNC worker error:', err);
+      return null;
+    }
+  });
+
+  ipcMain.handle(IPC_ASYNC.GET_NEXT_SEED_ASYNC, async (_event, { mode, preferWinnable }: { mode: number; preferWinnable?: boolean }) => {
+    try {
+      return seedPool.takeSeed(mode, Boolean(preferWinnable));
+    } catch (err: any) {
+      console.error('[ipc] GET_NEXT_SEED_ASYNC failed:', err);
       return null;
     }
   });

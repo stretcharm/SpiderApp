@@ -105,23 +105,25 @@ export function recordGameResult(progression: any, result: { mode: number; won: 
     }
   }
 
-  modeStats.highScores.bestPoints = insertScore(
-    modeStats.highScores.bestPoints,
-    { points: result.points, seed: result.seed, timestamp: result.timestamp },
-    (a, b) => b.points - a.points
-  );
+  if (result.won) {
+    modeStats.highScores.bestPoints = insertScore(
+      modeStats.highScores.bestPoints,
+      { points: result.points, seed: result.seed, timestamp: result.timestamp },
+      (a, b) => b.points - a.points
+    );
 
-  modeStats.highScores.fastestTime = insertScore(
-    modeStats.highScores.fastestTime,
-    { elapsedMs: result.elapsedMs, seed: result.seed, timestamp: result.timestamp },
-    (a, b) => a.elapsedMs - b.elapsedMs
-  );
+    modeStats.highScores.fastestTime = insertScore(
+      modeStats.highScores.fastestTime,
+      { elapsedMs: result.elapsedMs, seed: result.seed, timestamp: result.timestamp },
+      (a, b) => a.elapsedMs - b.elapsedMs
+    );
 
-  modeStats.highScores.leastMoves = insertScore(
-    modeStats.highScores.leastMoves,
-    { moves: result.moves, seed: result.seed, timestamp: result.timestamp },
-    (a, b) => a.moves - b.moves
-  );
+    modeStats.highScores.leastMoves = insertScore(
+      modeStats.highScores.leastMoves,
+      { moves: result.moves, seed: result.seed, timestamp: result.timestamp },
+      (a, b) => a.moves - b.moves
+    );
+  }
 
   next.byMode[result.mode] = modeStats;
 

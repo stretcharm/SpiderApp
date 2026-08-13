@@ -1868,6 +1868,39 @@ dialog[open] > form {
   gap: 12px;
 }
 
+.help-play-seed {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.help-play-seed label {
+  font-size: 0.82rem;
+  opacity: 0.85;
+}
+
+.help-play-seed-row {
+  display: flex;
+  gap: 8px;
+}
+
+.help-play-seed-row input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border-radius: 8px;
+  border: 1px solid var(--surface-border-strong);
+  background: var(--surface-1);
+  color: var(--ink);
+  padding: 6px 10px;
+  font: inherit;
+  font-size: 0.85rem;
+}
+
+.help-play-seed-row button {
+  flex: 0 0 auto;
+}
+
 .stats-body {
   display: grid;
   gap: 18px;

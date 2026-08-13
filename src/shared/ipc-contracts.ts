@@ -21,6 +21,7 @@ export const IPC_INTERNAL = {
 export const IPC_ASYNC = {
   ANALYZE_WINNABILITY_ASYNC: "spider:analyze-winnability-async",
   FIND_WINNABLE_SEED_ASYNC: "spider:find-winnable-seed-async",
+  GET_NEXT_SEED_ASYNC: "spider:get-next-seed-async",
 } as const;
 
 export type IpcChannels = typeof IPC_CHANNELS;

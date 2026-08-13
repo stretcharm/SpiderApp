@@ -60,6 +60,7 @@ declare global {
     findWinnableSeed(mode: number, maxAttempts?: number): any | null;
     analyzeWinnabilityAsync(mode: number, seed: string): Promise<any>;
     findWinnableSeedAsync(mode: number, maxAttempts: number): Promise<any | null>;
+    getNextSeedAsync(mode: number, preferWinnable?: boolean): Promise<{ seed: string; analysis: any } | null>;
   }
 
   interface SpiderProgression {
