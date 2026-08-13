@@ -1,12 +1,13 @@
 {
   "name": "spider-solitaire-electron",
-  "version": "0.0.15-beta",
+  "version": "0.0.16-beta",
   "description": "Spider Solitaire v1 desktop app",
   "main": "dist/main/main.js",
   "author": "",
   "license": "MIT",
   "scripts": {
     "start": "npm run build && electron .",
+    "app": "electron .",
     "dev": "npm run build:watch",
     "lint": "eslint .",
     "test": "vitest run",
@@ -20,10 +21,10 @@
     "test:watch": "vitest",
     "type-check": "tsc -p tsconfig.json",
     "build:ts": "tsc -p tsconfig.build.json",
-    "build:renderer": "rollup -c rollup.config.js",
+    "build:renderer": "rollup -c rollup.config.mjs",
     "build": "npm run build:ts && npm run build:renderer && node scripts/copy-renderer.js",
     "build:watch": "tsc -p tsconfig.build.json -w",
-    "build:renderer:watch": "rollup -c rollup.config.js -w",
+    "build:renderer:watch": "rollup -c rollup.config.mjs -w",
     "package:dir": "npm run build && electron-builder --win dir",
     "test-ci": "npm run type-check && npm test",
     "package": "npm run build && electron-builder --win"
