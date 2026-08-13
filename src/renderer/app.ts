@@ -451,7 +451,7 @@ function shouldUseDeferredArt(isFaceDown) {
 
 // Keep a bounded undo history to avoid unbounded memory growth in long
 // play sessions. 500 is a practical default (can be tuned later).
-const MAX_HISTORY_DEPTH = 500;
+const MAX_HISTORY_DEPTH = 1000;
 // Maximum number of history entries persisted to disk per save. Matches the
 // in-memory depth so undo/redo history survives app exits in full.
 const MAX_PERSISTED_HISTORY = MAX_HISTORY_DEPTH;

@@ -1,0 +1,22 @@
+mode  seed                  score  difficulty   status           peak   depthToEmptyCol  solved  ms 
+----  --------------------  -----  -----------  ---------------  -----  ---------------  ------  ---
+4     1782504465531-464341  82     hard         uncertain        -1202  -1               false   841
+4     1782504465531-103914  76     hard         uncertain        -1084  -1               false   865
+4     1782504465531-466128  81     hard         uncertain        -1180  -1               false   802
+4     1782504465531-891753  17     moderate     likely_winnable  -81    10               false   854 UI Said Difficulty: easy (11/100)  very hard too 70 minutes 354 moves. lots of undos to find a path
+4     1782504465531-492072  36     challenging  likely_winnable  -415   5                false   912 Difficulty: challenging (36/100) moderage 358 moves 13:26 942 point Quick to get to a empty col fairly quick to first stack
+4     1782504465531-643312  27     moderate     likely_winnable  -254   6                false   845 Difficulty: moderate (23/100) think hard hard 53:50 289 moves 1011 points
+4     1782504465531-789862  76     hard         uncertain        -1092  -1               false   837
+4     1782504465531-675755  77     hard         uncertain        -1104  -1               false   802
+4     1782504465531-864803  80     hard         uncertain        -1159  -1               false   846
+4     1782504465531-994978  63     hard         uncertain        -870   -1               false   815
+4     1782504465531-551884  26     moderate     likely_winnable  -247   9                false   844
+4     1782504465531-115144  82     hard         uncertain        -1195  -1               false   818
+4     1782504465531-559532  14     easy         likely_winnable  -37    13               false   856
+4     1782504465531-843384  84     hard         uncertain        -1224  -1               false   802
+4     1782504465531-421918  83     hard         uncertain        -1219  -1               false   851
+4     1782504465531-219009  85     hard         uncertain        -1246  -1               false   813
+4     1782504465531-246841  25     moderate     likely_winnable  -222   12               false   801
+4     1782504465531-28693   28     moderate     likely_winnable  -276   7                false   804
+4     1782504465531-418332  36     challenging  likely_winnable  -413   8                false   812
+4     1782504465531-182967  26     moderate     likely_winnable  -249   14               false   896
