@@ -690,15 +690,36 @@ function shouldRunTimerForWindowState() {
   return !document.hidden;
 }
 
+// Starts/stops the 250ms tick that keeps the elapsed-time display moving.
+// Only runs while a game is in progress and the window is visible, so it
+// doesn't keep firing while the app sits idle in the background.
+function startTimerTickInterval() {
+  if (timerTickIntervalId) return;
+  timerTickIntervalId = window.setInterval(() => {
+    syncTimerToWindowState();
+    updateElapsedDisplay(false);
+  }, 250);
+}
+
+function stopTimerTickInterval() {
+  if (timerTickIntervalId) {
+    window.clearInterval(timerTickIntervalId);
+    timerTickIntervalId = null;
+  }
+}
+
 function syncTimerToWindowState() {
   if (!state || state.status !== 'in_progress') {
     pauseTimer();
+    stopTimerTickInterval();
     return;
   }
   if (shouldRunTimerForWindowState()) {
     resumeTimer();
+    startTimerTickInterval();
   } else {
     pauseTimer();
+    stopTimerTickInterval();
   }
 }
 
@@ -4729,15 +4750,9 @@ function wireTimerVisibility() {
     flushPendingSave();
   });
 
-  // Keep the time display moving even when no gameplay render happens.
-  if (timerTickIntervalId) {
-    window.clearInterval(timerTickIntervalId);
-  }
-  timerTickIntervalId = window.setInterval(() => {
-    syncTimerToWindowState();
-    updateElapsedDisplay(false);
-  }, 250);
-
+  // Keep the time display moving while a game is in progress and the
+  // window is visible; syncTimerToWindowState() starts/stops the 250ms
+  // tick as those conditions change (see startTimerTickInterval()).
   syncTimerToWindowState();
   updateElapsedDisplay(true);
 }
@@ -4815,30 +4830,50 @@ async function bootstrap() {
       render();
       debugLog('[debug] startup: restored snapshot found, calling maybePromptNewGameAfterRestore (state.status=', state && state.status, ')');
       try { maybePromptNewGameAfterRestore(); } catch (e) { debugWarn('[debug] maybePromptNewGameAfterRestore threw', e); }
-      // After the initial render the card elements exist â€” recompute sizing
-      // and re-render a few times (rAF + timed retries + load event) so
-      // overlap calculations use real measurements and catch late shifts
-      // (fonts, image art, or layout changes). This helps avoid the board
-      // showing an incorrect layout until the first move.
+      // After the initial render the card elements exist - recompute sizing
+      // and re-render once real measurements are available, and again
+      // whenever layout actually settles further (fonts swapping in, card
+      // art images finishing decode, or other late layout shifts). This
+      // helps avoid the board showing an incorrect layout until the first
+      // move, without firing renders on arbitrary timers.
       try {
-        // RequestAnimationFrame pass
-        window.requestAnimationFrame(() => {
+        const resettleAfterRestore = () => {
           try { optimizeCardSizing(); render(); } catch (e) { console.warn('post-restore sizing failed', e); }
-        });
-
-        // Timed retries to catch late-loading assets or font swaps
-        [100, 300, 800].forEach((delay) => {
-          window.setTimeout(() => {
-            try { optimizeCardSizing(); render(); } catch (e) { console.warn('post-restore sizing failed', e); }
-          }, delay);
-        });
-
-        // Also ensure we fix layout once all resources have loaded.
-        const onLoad = () => {
-          try { optimizeCardSizing(); render(); } catch (e) { console.warn('post-restore sizing failed', e); }
-          window.removeEventListener('load', onLoad);
         };
-        window.addEventListener('load', onLoad);
+
+        // RequestAnimationFrame pass so overlap math uses real measurements
+        // from this paint.
+        window.requestAnimationFrame(resettleAfterRestore);
+
+        // Fonts can swap in after the initial paint and shift card layout.
+        if (document.fonts && document.fonts.ready) {
+          document.fonts.ready.then(resettleAfterRestore).catch((e) => void e);
+        }
+
+        // Card art images (non-builtin card sets) may still be decoding;
+        // re-settle once they've finished.
+        if (boardEl) {
+          const artImages = Array.from(boardEl.querySelectorAll('img.card-art')) as any[];
+          if (artImages.length) {
+            Promise.all(artImages.map((img) => (img.decode ? img.decode().catch((e) => void e) : Promise.resolve())))
+              .then(resettleAfterRestore);
+          }
+        }
+
+        // Catch any further layout shifts via ResizeObserver, following the
+        // same pattern used in wireResize(): self-disconnect after a few
+        // triggers so it doesn't run indefinitely.
+        if (typeof ResizeObserver !== 'undefined' && boardEl) {
+          let settleCount = 0;
+          const settleObserver = new ResizeObserver(() => {
+            resettleAfterRestore();
+            settleCount += 1;
+            if (settleCount > 3) {
+              try { settleObserver.disconnect(); } catch (e) { void e; }
+            }
+          });
+          settleObserver.observe(boardEl);
+        }
       } catch (e) {
         console.warn('scheduling post-restore sizing retries failed', e);
       }
