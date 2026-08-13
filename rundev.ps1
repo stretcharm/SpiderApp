@@ -1,11 +1,14 @@
 
+Write-Host "Running initial build..."
+npm run build
+
 Write-Host "Starting TypeScript watch as background job (no new window)..."
 $tscJob = Start-Job -Name "tsc-watch" -ScriptBlock {
 	npm run build:watch
 }
 
-Write-Host "Starting Electron (initial build will run first)..."
-npm run start
+Write-Host "Starting Electron..."
+npm run app
 
 # When Electron exits, attempt to stop the background TypeScript watch job
 if ($tscJob) {
