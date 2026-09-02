@@ -484,10 +484,30 @@ let cachedCardWidth = null;
 // Cached left/top/width for the bottom-controls overlay (see
 // positionBottomControls()). Only recomputed alongside the sizing constants.
 let cachedBottomControlsPosition = null;
+// Cached --card-overlap-up/-down and --fisheye-reach/-target-ratio custom
+// properties, read via getVisibleCardOffsets()/applyHoverTransforms(). These
+// are only ever written by optimizeCardSizing(), so they're safe to cache
+// alongside the other sizing constants instead of resolving computed style
+// on every pointerover/tap.
+let cachedFisheyeConstants = null;
 
 function invalidateSizingConstantsCache() {
   cachedSizingConstants = null;
   cachedBottomControlsPosition = null;
+  cachedFisheyeConstants = null;
+}
+
+function getFisheyeConstants() {
+  if (!cachedFisheyeConstants) {
+    const rootStyles = getComputedStyle(document.documentElement);
+    cachedFisheyeConstants = {
+      overlapUp: parseFloat(rootStyles.getPropertyValue("--card-overlap-up")) || 0,
+      overlapDown: parseFloat(rootStyles.getPropertyValue("--card-overlap-down")) || 0,
+      reach: Math.max(1, parseInt(rootStyles.getPropertyValue('--fisheye-reach'), 10) || 3),
+      targetRatio: parseFloat(rootStyles.getPropertyValue('--fisheye-target-ratio')) || 0.4
+    };
+  }
+  return cachedFisheyeConstants;
 }
 
 const STACK_SIZING_STEP = 3;
@@ -998,9 +1018,7 @@ function findAddedCompletedRuns(prevState, nextState) {
 }
 
 function getVisibleCardOffsets() {
-  const rootStyles = getComputedStyle(document.documentElement);
-  const overlapUp = parseFloat(rootStyles.getPropertyValue("--card-overlap-up")) || 0;
-  const overlapDown = parseFloat(rootStyles.getPropertyValue("--card-overlap-down")) || 0;
+  const { overlapUp, overlapDown } = getFisheyeConstants();
   const { cardHeight } = getCardDimensions();
   return {
     up: Math.max(1, cardHeight - overlapUp),
@@ -1041,9 +1059,7 @@ function applyHoverTransforms(cardEl) {
   // few cards away. The focus card stays put while neighbours fan up (above) and
   // down (below), so the spread stays bounded regardless of how deep the column
   // is â€” the key to scanning very long stacks.
-  const rootStyles = getComputedStyle(document.documentElement);
-  const reach = Math.max(1, parseInt(rootStyles.getPropertyValue('--fisheye-reach'), 10) || 3);
-  const targetRatio = parseFloat(rootStyles.getPropertyValue('--fisheye-target-ratio')) || 0.4;
+  const { reach, targetRatio } = getFisheyeConstants();
   const { cardHeight } = getCardDimensions();
   const baseVisible = getVisibleCardOffsets().up; // current strip per face-up card
   // Extra reveal to add to the gap below the most-focused cards.
@@ -1301,7 +1317,7 @@ function animateElementFromRect(element, fromRect, options = {}) {
   const delayMs = options.delayMs || 0;
   const durationMs = (typeof options.durationMs === 'number') ? options.durationMs : Math.max(8, Math.round(260 * scale));
   const easing = options.easing || "cubic-bezier(0.2, 0.75, 0.2, 1)";
-  const toRect = element.getBoundingClientRect();
+  const toRect = options.toRect || element.getBoundingClientRect();
   const dx = fromRect.left - toRect.left;
   const dy = fromRect.top - toRect.top;
   const sx = fromRect.width > 0 ? fromRect.width / Math.max(toRect.width, 1) : 1;
@@ -1743,15 +1759,21 @@ function playPendingAnimations() {
     return;
   }
 
-  plan.moveAnimations.forEach((item) => {
-    const cardEl = boardEl.querySelector(`.card[data-card-id="${item.cardId}"]`);
-    if (!cardEl) {
-      return;
-    }
+  // Read all destination geometry up front, before any style writes, so the
+  // loop doesn't force a synchronous layout on every iteration (each write
+  // below would otherwise invalidate the next iteration's read).
+  const moveTargets = plan.moveAnimations
+    .map((item) => {
+      const cardEl = boardEl.querySelector(`.card[data-card-id="${item.cardId}"]`);
+      return cardEl ? { item, cardEl, toRect: cardEl.getBoundingClientRect() } : null;
+    })
+    .filter(Boolean);
+  moveTargets.forEach(({ item, cardEl, toRect }) => {
     animateElementFromRect(cardEl, item.fromRect, {
       delayMs: item.delayMs,
       durationMs: item.durationMs,
-      className: item.className
+      className: item.className,
+      toRect
     });
   });
 
@@ -1779,9 +1801,16 @@ function playPendingAnimations() {
     }
     historyTransitionTimeout = window.setTimeout(() => {
       try { unfreezeRunSlots(); } catch (e) { void e; }
+      const wasSuppressingSizing = document.body && document.body.classList.contains('history-transition');
       try { document.body.classList.remove('history-transition'); } catch (e) { void e; }
       historyTransitionTimeout = null;
-      try { optimizeCardSizing(); render(); } catch (e) { void e; }
+      // optimizeCardSizing() no-ops while 'history-transition' is set, so a
+      // resize pass here is only needed when that marker actually suppressed
+      // one (undo/redo) — a plain move never sets it, and render() already
+      // ran with up-to-date sizing at the start of this animation.
+      if (wasSuppressingSizing) {
+        try { optimizeCardSizing(); render(); } catch (e) { void e; }
+      }
     }, maxTail + buffer);
   }
 
