@@ -25,6 +25,7 @@ function persist(): Promise<void> {
 async function refill(mode: number): Promise<void> {
   if (refilling[mode]) return;
   refilling[mode] = true;
+  let added = false;
   try {
     while ((pools[mode] || []).length < POOL_SIZE) {
       const seed = randomSeed();
@@ -32,7 +33,7 @@ async function refill(mode: number): Promise<void> {
         const analysis = await winnabilityService.analyze(mode, seed);
         pools[mode] = pools[mode] || [];
         pools[mode]!.push({ seed, analysis });
-        await persist();
+        added = true;
       } catch (err) {
         console.warn(`[seed-pool] analyze failed for mode ${mode}:`, err);
         break;
@@ -40,6 +41,7 @@ async function refill(mode: number): Promise<void> {
     }
   } finally {
     refilling[mode] = false;
+    if (added) await persist();
   }
 }
 
