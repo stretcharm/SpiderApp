@@ -1,5 +1,6 @@
 import {
   classifyPointerAction,
+  classifyGestureDirection,
   resolveCycledMove,
   resolveCycledHint,
   keyboardActionFromEvent
@@ -60,6 +61,13 @@ describe("interaction helpers", () => {
     expect(first.move.targetColumn).toBe(1);
     expect(first.cycle.totalOptions).toBe(2);
     expect(second.move.targetColumn).toBe(7);
+  });
+
+  it("classifies gesture vector as vertical or horizontal dominant", () => {
+    expect(classifyGestureDirection({ dx: 2, dy: 10 })).toBe("vertical");
+    expect(classifyGestureDirection({ dx: 10, dy: 2 })).toBe("horizontal");
+    expect(classifyGestureDirection({ dx: 5, dy: 5 })).toBe("vertical");
+    expect(classifyGestureDirection({ dx: -2, dy: -10 })).toBe("vertical");
   });
 
   it("maps keyboard shortcuts to canonical actions", () => {
