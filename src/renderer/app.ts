@@ -301,9 +301,10 @@ function getCardFrontUrl(card) {
 
   switch (CARD_ASSET_SET) {
     case 'hayeah':
+    case 'hayeah-hq':
     case 'mattcain': {
       const r       = rankToFileName(rank);
-      const subdir  = CARD_ASSET_SET === 'hayeah' ? 'svg-cards' : 'imgs';
+      const subdir  = CARD_ASSET_SET === 'mattcain' ? 'imgs' : 'svg-cards';
       return `${ASSET_BASE}/${CARD_ASSET_SET}/${subdir}/${r}_of_${suit}.svg`;
     }
     case 'external-vectorcards': {
