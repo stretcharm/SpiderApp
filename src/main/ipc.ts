@@ -14,7 +14,6 @@ type StorePaths = {
 };
 
 export function registerIpcHandlers({ storePaths }: { storePaths: StorePaths }) {
-  void seedPool.init(storePaths.seedPool);
   ipcMain.handle(IPC_CHANNELS.SAVE_GAME, async (_event, payload: any) => {
     try {
       await atomicWriteJson(storePaths.game, payload);
@@ -149,6 +148,14 @@ export function registerIpcHandlers({ storePaths }: { storePaths: StorePaths }) 
   });
 }
 
+// Kicks off seed-pool warm-up (background beam-search fills). Callers should
+// invoke this after the window has finished loading, not during startup,
+// so the ~800ms-per-seed analyses don't compete with first paint.
+export function startSeedPoolWarmup(storePaths: StorePaths) {
+  void seedPool.init(storePaths.seedPool);
+}
+
 export default {
-  registerIpcHandlers
+  registerIpcHandlers,
+  startSeedPoolWarmup
 };

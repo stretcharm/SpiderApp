@@ -1,6 +1,7 @@
 const https = require('https');
 const fs = require('fs');
 const path = require('path');
+const { assertCardFileSize } = require('./lib/assert-card-size');
 
 const outDir = path.join(__dirname, '..', 'assets', 'cards', 'external-vectorcards', 'svg');
 fs.mkdirSync(outDir, { recursive: true });
@@ -25,6 +26,11 @@ function fetchFile(filename) {
       res.pipe(fileStream);
       fileStream.on('finish', () => {
         fileStream.close();
+        try {
+          assertCardFileSize(outPath);
+        } catch (err) {
+          return reject(err);
+        }
         console.log('Saved', filename);
         resolve();
       });

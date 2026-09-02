@@ -3,7 +3,7 @@ const fs = require("node:fs");
 const { setTimeout, clearTimeout } = require("node:timers");
 const { app, BrowserWindow, screen, ipcMain } = require("electron");
 const { IPC_CHANNELS } = require('../shared/ipc-contracts');
-const { registerIpcHandlers } = require("./ipc");
+const { registerIpcHandlers, startSeedPoolWarmup } = require("./ipc");
 const { makeStorePaths, readJsonOrDefault, atomicWriteJson } = require("./persistence");
 const { normalizePreferences, createDefaultPreferences } = require("../shared/preferences-schema");
 
@@ -63,7 +63,7 @@ function scheduleWindowStateSave() {
   } catch (_e) { void _e; }
 }
 
-function createWindow(startFullScreen = false, lastWindowState = null) {
+function createWindow(startFullScreen = false, lastWindowState = null, storePaths = null) {
   if (mainWindow) {
     try { mainWindow.show(); } catch (_e) { void _e; }
     return;
@@ -154,6 +154,12 @@ function createWindow(startFullScreen = false, lastWindowState = null) {
           try { mainWindow.webContents.openDevTools({ mode: 'detach' }); } catch (_e) { void _e; }
           debugLog('DevTools opened automatically for debugging.');
         }
+      } catch (_e) { void _e; }
+      // Kick off the seed-pool warm-up (background beam-search fills) only
+      // once the renderer has finished loading, so it doesn't compete with
+      // window creation and first paint.
+      try {
+        if (storePaths) startSeedPoolWarmup(storePaths);
       } catch (_e) { void _e; }
     });
 
@@ -319,7 +325,7 @@ app.whenReady().then(async () => {
     }
   } catch (_e) { void _e; }
   const startFull = Boolean((lastWindowState && lastWindowState.isFullScreen) || (prefs && prefs.ui && prefs.ui.startFullScreen));
-  createWindow(startFull, lastWindowState);
+  createWindow(startFull, lastWindowState, storePaths);
 
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) {
