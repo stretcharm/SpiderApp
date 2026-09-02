@@ -3512,13 +3512,22 @@ function optimizeCardSizing() {
   }
 
   const visibleUp = Math.max(minVisibleUp, maxAllowedVisibleUp);
-  const overlapUp = Math.round(cardHeight - visibleUp);
-  document.documentElement.style.setProperty('--card-overlap-up', `${Math.max(0, overlapUp)}px`);
+  const overlapUp = Math.max(0, Math.round(cardHeight - visibleUp));
+  document.documentElement.style.setProperty('--card-overlap-up', `${overlapUp}px`);
 
   // Face-down cards: fixed small strip (enough to count, not more).
   const maxAllowedOverlapDown = Math.max(0, Math.round(cardHeight - 6));
   const overlapDown = Math.min(Math.round(cardHeight - VISIBLE_DOWN_PX), maxAllowedOverlapDown);
   document.documentElement.style.setProperty('--card-overlap-down', `${overlapDown}px`);
+
+  // These vars change here whenever the sizing signature changes (e.g. a
+  // column crosses a stack-depth bucket during play), independently of
+  // invalidateSizingConstantsCache(). Keep the cached copy in sync so
+  // getVisibleCardOffsets()/applyHoverTransforms() don't read a stale value.
+  if (cachedFisheyeConstants) {
+    cachedFisheyeConstants.overlapUp = overlapUp;
+    cachedFisheyeConstants.overlapDown = overlapDown;
+  }
 }
 
 let resizeTimeout = null;
