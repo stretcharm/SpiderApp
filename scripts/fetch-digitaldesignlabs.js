@@ -1,6 +1,7 @@
 const https = require('https');
 const fs = require('fs');
 const path = require('path');
+const { assertCardFileSize } = require('./lib/assert-card-size');
 
 // digitaldesignlabs uses suit subdirectories, e.g. unminified/spades/1s.svg
 const suits = [
@@ -29,7 +30,16 @@ function fetchFile(remotePath, localPath) {
         return reject(new Error(`Failed ${url}: ${res.statusCode}`));
       }
       res.pipe(fileStream);
-      fileStream.on('finish', () => { fileStream.close(); console.log('Saved', remotePath); resolve(); });
+      fileStream.on('finish', () => {
+        fileStream.close();
+        try {
+          assertCardFileSize(localPath);
+        } catch (err) {
+          return reject(err);
+        }
+        console.log('Saved', remotePath);
+        resolve();
+      });
     }).on('error', (err) => { fs.rmSync(localPath, { force: true }); reject(err); });
   });
 }

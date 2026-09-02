@@ -1,6 +1,7 @@
 const https = require('https');
 const fs = require('fs');
 const path = require('path');
+const { assertCardFileSize } = require('./lib/assert-card-size');
 
 const outDir = path.join(__dirname, '..', 'assets', 'cards', 'mattcain', 'imgs');
 fs.mkdirSync(outDir, { recursive: true });
@@ -23,7 +24,16 @@ function fetchFile(filename) {
         return reject(new Error(`Failed ${url}: ${res.statusCode}`));
       }
       res.pipe(fileStream);
-      fileStream.on('finish', () => { fileStream.close(); console.log('Saved', filename); resolve(); });
+      fileStream.on('finish', () => {
+        fileStream.close();
+        try {
+          assertCardFileSize(outPath);
+        } catch (err) {
+          return reject(err);
+        }
+        console.log('Saved', filename);
+        resolve();
+      });
     }).on('error', (err) => { fs.rmSync(outPath, { force: true }); reject(err); });
   });
 }
