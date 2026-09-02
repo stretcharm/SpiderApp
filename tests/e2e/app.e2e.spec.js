@@ -162,6 +162,56 @@ test.describe("Electron UI parity e2e", () => {
     await waitForMovesToIncrease(windowPage, before.moves);
   });
 
+  // The drag path resolves the hovered column from column rects cached at
+  // drag start (rather than elementFromPoint per pointermove) and moves the
+  // ghost with a transform (rather than left/top). This drives a real
+  // mid-drag state to pin both.
+  test("mid-drag highlights the hovered column and moves the ghost by transform", async () => {
+    const candidate = await findLegalSingleCardMove(windowPage);
+    expect(candidate).not.toBeNull();
+
+    const source = windowPage.locator(`.card[data-card-id='${candidate.cardId}']`);
+    const targetColumn = windowPage.locator(`.column[data-column='${candidate.targetCol}']`);
+
+    const sourceBox = await source.boundingBox();
+    const targetBox = await targetColumn.boundingBox();
+    expect(sourceBox).not.toBeNull();
+    expect(targetBox).not.toBeNull();
+
+    await windowPage.mouse.move(sourceBox.x + sourceBox.width / 2, sourceBox.y + sourceBox.height / 2);
+    await windowPage.mouse.down();
+    // Two moves: the first crosses the drag threshold, the second lands on the
+    // target so the highlight is recomputed from the cached geometry.
+    await windowPage.mouse.move(sourceBox.x + sourceBox.width / 2 + 40, sourceBox.y + sourceBox.height / 2 + 40);
+    await windowPage.mouse.move(targetBox.x + targetBox.width / 2, targetBox.y + targetBox.height / 2);
+
+    // Exactly one column is highlighted, and it is the one under the pointer.
+    const highlighted = await windowPage.evaluate(() => {
+      const els = Array.from(document.querySelectorAll(".drop-target-valid, .drop-target-invalid"));
+      return els.map((el) => Number(el.dataset.column));
+    });
+    expect(highlighted).toEqual([candidate.targetCol]);
+
+    // The ghost is positioned by transform, not by left/top offsets.
+    const ghost = await windowPage.evaluate(() => {
+      const el = document.querySelector(".drag-ghost");
+      if (!el) return null;
+      return { left: el.style.left, top: el.style.top, transform: el.style.transform };
+    });
+    expect(ghost).not.toBeNull();
+    expect(ghost.left).toBe("");
+    expect(ghost.top).toBe("");
+    expect(ghost.transform).toContain("translate3d");
+
+    const before = await getStatusMetrics(windowPage);
+    await windowPage.mouse.up();
+    await waitForMovesToIncrease(windowPage, before.moves);
+
+    // Highlight classes and the ghost are cleaned up after the drop.
+    await expect(windowPage.locator(".drag-ghost")).toHaveCount(0);
+    await expect(windowPage.locator(".drop-target-valid, .drop-target-invalid")).toHaveCount(0);
+  });
+
   test("keyboard shortcuts trigger new game, undo, redo, and hint selection", async () => {
     const initialCandidate = await findLegalSingleCardMove(windowPage);
     expect(initialCandidate).not.toBeNull();

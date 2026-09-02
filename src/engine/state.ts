@@ -9,7 +9,14 @@ function createEmptyColumns(): Column[] {
 }
 
 export function cloneState(state: GameState): GameState {
-  return structuredClone(state);
+  // commandLog is append-only and its entries are never mutated once logged,
+  // so a shallow array copy is enough. Deep-cloning it made every command
+  // application cost O(commands so far) — at 400 moves the log was 93% of the
+  // state's serialized size and dominated the clone.
+  const { commandLog, ...rest } = state;
+  const next = structuredClone(rest) as GameState;
+  next.commandLog = commandLog.slice();
+  return next;
 }
 
 export function createInitialState({ mode, seed }: { mode: number; seed: string | number }): GameState {

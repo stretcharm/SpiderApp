@@ -8,7 +8,9 @@ const interaction = require('../shared/interaction');
 const preferencesSchema = require('../shared/preferences-schema');
 
 const api = {
-  saveGame: (payload: any) => ipcRenderer.invoke(IPC_CHANNELS.SAVE_GAME, payload),
+  // payload is the already-serialized snapshot JSON (see buildSnapshotJson
+  // in the renderer) so the object graph never crosses the bridge.
+  saveGame: (payload: string) => ipcRenderer.invoke(IPC_CHANNELS.SAVE_GAME, payload),
   loadGame: () => ipcRenderer.invoke(IPC_CHANNELS.LOAD_GAME),
   saveStats: (payload: any) => ipcRenderer.invoke(IPC_CHANNELS.SAVE_STATS, payload),
   loadStats: () => ipcRenderer.invoke(IPC_CHANNELS.LOAD_STATS),
