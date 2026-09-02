@@ -1,9 +1,39 @@
 const https = require('https');
 const fs = require('fs');
 const path = require('path');
+const { optimize } = require('svgo');
+const { assertCardFileSize } = require('./lib/assert-card-size');
 
 const outDir = path.join(__dirname, '..', 'assets', 'cards', 'hayeah', 'svg-cards');
 fs.mkdirSync(outDir, { recursive: true });
+
+// The upstream hayeah SVGs are traced artwork with single <path> elements
+// containing hundreds of thousands of coordinates (see issue #63 - some face
+// cards were over 1MB). Coordinates live in a small viewBox (~165x240 units)
+// and cards render ~90px wide in the app, so rounding to whole units loses no
+// visible detail while cutting file size ~5-6x (king_of_clubs: 1,135,499 ->
+// ~201,900 bytes). Floor of 0 decimal places is used deliberately - fractional
+// precision barely reduces size further since most bytes are coordinate count,
+// not decimal digits.
+const svgoConfig = {
+  multipass: true,
+  plugins: [
+    {
+      name: 'preset-default',
+      params: {
+        overrides: {
+          convertPathData: { floatPrecision: 0, transformPrecision: 0 },
+        },
+      },
+    },
+  ],
+};
+
+function optimizeSvg(filePath) {
+  const original = fs.readFileSync(filePath, 'utf8');
+  const result = optimize(original, { ...svgoConfig, path: filePath });
+  fs.writeFileSync(filePath, result.data);
+}
 
 const suits = ['clubs', 'diamonds', 'hearts', 'spades'];
 const ranks = ['ace','2','3','4','5','6','7','8','9','10','jack','queen','king'];
@@ -26,6 +56,12 @@ function fetchFile(filename) {
       res.pipe(fileStream);
       fileStream.on('finish', () => {
         fileStream.close();
+        try {
+          optimizeSvg(outPath);
+          assertCardFileSize(outPath);
+        } catch (err) {
+          return reject(err);
+        }
         console.log('Saved', filename);
         resolve();
       });
