@@ -956,8 +956,6 @@ select option:disabled {
       rgba(255, 255, 255, 0) calc(var(--board-right-gap-tint-width) + 1px)
     ),
     var(--surface-1);
-  backdrop-filter: blur(8px) saturate(130%);
-  -webkit-backdrop-filter: blur(8px) saturate(130%);
   display: grid;
   grid-template-columns: repeat(var(--board-columns), var(--card-display-width));
   align-items: start;

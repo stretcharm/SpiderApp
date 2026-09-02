@@ -83,6 +83,7 @@ contextBridge.exposeInMainWorld('spiderProgression', {
 
 contextBridge.exposeInMainWorld('spiderInteraction', {
   classifyPointerAction: interaction.classifyPointerAction,
+  classifyGestureDirection: interaction.classifyGestureDirection,
   resolveCycledMove: interaction.resolveCycledMove,
   resolveCycledHint: interaction.resolveCycledHint,
   keyboardActionFromEvent: interaction.keyboardActionFromEvent

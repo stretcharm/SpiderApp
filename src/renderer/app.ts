@@ -452,9 +452,12 @@ function shouldUseDeferredArt(isFaceDown) {
 // Keep a bounded undo history to avoid unbounded memory growth in long
 // play sessions. 500 is a practical default (can be tuned later).
 const MAX_HISTORY_DEPTH = 1000;
-// Maximum number of history entries persisted to disk per save. Matches the
-// in-memory depth so undo/redo history survives app exits in full.
-const MAX_PERSISTED_HISTORY = MAX_HISTORY_DEPTH;
+// Maximum number of history entries persisted to disk per save. Kept well
+// below the in-memory undo depth: each entry is a full GameState snapshot,
+// and history dominates save-file size (98%+ of the file at 200 moves with
+// the old cap). In-memory undo/redo depth during play is unaffected; only
+// how much of that history survives an app restart is reduced.
+const MAX_PERSISTED_HISTORY = 50;
 
 // Keyed card element cache â€” maps cardId -> HTMLElement so DOM nodes are reused
 // across renders instead of being destroyed and recreated every frame.
@@ -484,10 +487,30 @@ let cachedCardWidth = null;
 // Cached left/top/width for the bottom-controls overlay (see
 // positionBottomControls()). Only recomputed alongside the sizing constants.
 let cachedBottomControlsPosition = null;
+// Cached --card-overlap-up/-down and --fisheye-reach/-target-ratio custom
+// properties, read via getVisibleCardOffsets()/applyHoverTransforms(). These
+// are only ever written by optimizeCardSizing(), so they're safe to cache
+// alongside the other sizing constants instead of resolving computed style
+// on every pointerover/tap.
+let cachedFisheyeConstants = null;
 
 function invalidateSizingConstantsCache() {
   cachedSizingConstants = null;
   cachedBottomControlsPosition = null;
+  cachedFisheyeConstants = null;
+}
+
+function getFisheyeConstants() {
+  if (!cachedFisheyeConstants) {
+    const rootStyles = getComputedStyle(document.documentElement);
+    cachedFisheyeConstants = {
+      overlapUp: parseFloat(rootStyles.getPropertyValue("--card-overlap-up")) || 0,
+      overlapDown: parseFloat(rootStyles.getPropertyValue("--card-overlap-down")) || 0,
+      reach: Math.max(1, parseInt(rootStyles.getPropertyValue('--fisheye-reach'), 10) || 3),
+      targetRatio: parseFloat(rootStyles.getPropertyValue('--fisheye-target-ratio')) || 0.4
+    };
+  }
+  return cachedFisheyeConstants;
 }
 
 const STACK_SIZING_STEP = 3;
@@ -998,9 +1021,7 @@ function findAddedCompletedRuns(prevState, nextState) {
 }
 
 function getVisibleCardOffsets() {
-  const rootStyles = getComputedStyle(document.documentElement);
-  const overlapUp = parseFloat(rootStyles.getPropertyValue("--card-overlap-up")) || 0;
-  const overlapDown = parseFloat(rootStyles.getPropertyValue("--card-overlap-down")) || 0;
+  const { overlapUp, overlapDown } = getFisheyeConstants();
   const { cardHeight } = getCardDimensions();
   return {
     up: Math.max(1, cardHeight - overlapUp),
@@ -1041,9 +1062,7 @@ function applyHoverTransforms(cardEl) {
   // few cards away. The focus card stays put while neighbours fan up (above) and
   // down (below), so the spread stays bounded regardless of how deep the column
   // is â€” the key to scanning very long stacks.
-  const rootStyles = getComputedStyle(document.documentElement);
-  const reach = Math.max(1, parseInt(rootStyles.getPropertyValue('--fisheye-reach'), 10) || 3);
-  const targetRatio = parseFloat(rootStyles.getPropertyValue('--fisheye-target-ratio')) || 0.4;
+  const { reach, targetRatio } = getFisheyeConstants();
   const { cardHeight } = getCardDimensions();
   const baseVisible = getVisibleCardOffsets().up; // current strip per face-up card
   // Extra reveal to add to the gap below the most-focused cards.
@@ -1302,7 +1321,7 @@ function animateElementFromRect(element, fromRect, options = {}) {
   const delayMs = options.delayMs || 0;
   const durationMs = (typeof options.durationMs === 'number') ? options.durationMs : Math.max(8, Math.round(260 * scale));
   const easing = options.easing || "cubic-bezier(0.2, 0.75, 0.2, 1)";
-  const toRect = element.getBoundingClientRect();
+  const toRect = options.toRect || element.getBoundingClientRect();
   const dx = fromRect.left - toRect.left;
   const dy = fromRect.top - toRect.top;
   const sx = fromRect.width > 0 ? fromRect.width / Math.max(toRect.width, 1) : 1;
@@ -1744,15 +1763,21 @@ function playPendingAnimations() {
     return;
   }
 
-  plan.moveAnimations.forEach((item) => {
-    const cardEl = boardEl.querySelector(`.card[data-card-id="${item.cardId}"]`);
-    if (!cardEl) {
-      return;
-    }
+  // Read all destination geometry up front, before any style writes, so the
+  // loop doesn't force a synchronous layout on every iteration (each write
+  // below would otherwise invalidate the next iteration's read).
+  const moveTargets = plan.moveAnimations
+    .map((item) => {
+      const cardEl = boardEl.querySelector(`.card[data-card-id="${item.cardId}"]`);
+      return cardEl ? { item, cardEl, toRect: cardEl.getBoundingClientRect() } : null;
+    })
+    .filter(Boolean);
+  moveTargets.forEach(({ item, cardEl, toRect }) => {
     animateElementFromRect(cardEl, item.fromRect, {
       delayMs: item.delayMs,
       durationMs: item.durationMs,
-      className: item.className
+      className: item.className,
+      toRect
     });
   });
 
@@ -1780,9 +1805,16 @@ function playPendingAnimations() {
     }
     historyTransitionTimeout = window.setTimeout(() => {
       try { unfreezeRunSlots(); } catch (e) { void e; }
+      const wasSuppressingSizing = document.body && document.body.classList.contains('history-transition');
       try { document.body.classList.remove('history-transition'); } catch (e) { void e; }
       historyTransitionTimeout = null;
-      try { optimizeCardSizing(); render(); } catch (e) { void e; }
+      // optimizeCardSizing() no-ops while 'history-transition' is set, so a
+      // resize pass here is only needed when that marker actually suppressed
+      // one (undo/redo) — a plain move never sets it, and render() already
+      // ran with up-to-date sizing at the start of this animation.
+      if (wasSuppressingSizing) {
+        try { optimizeCardSizing(); render(); } catch (e) { void e; }
+      }
     }, maxTail + buffer);
   }
 
@@ -2596,7 +2628,13 @@ function validateCard(card) {
   return true;
 }
 
-function validateRestoredState(s) {
+// Structural/shape checks only — no deck-integrity walk (no full card scan,
+// duplicate-id Set, or suit-count accounting). Used for history entries on
+// restore: those snapshots were produced and validated by our own engine
+// when written, so re-running the expensive deck-integrity pass on every
+// one of them (up to MAX_PERSISTED_HISTORY per save) is pure repeated work.
+// The live `state` still gets the full check via validateRestoredState.
+function validateRestoredStateShape(s) {
   if (!s || typeof s !== 'object') return false;
   if (![1, 2, 4].includes(s.mode)) return false;
   if (!VALID_STATUSES.has(s.status)) return false;
@@ -2619,6 +2657,11 @@ function validateRestoredState(s) {
   if (typeof s.completedRuns !== 'number' || s.completedRuns < 0 || s.completedRuns > 8) return false;
   if (typeof s.commandSequence !== 'number') return false;
   if (!Array.isArray(s.commandLog)) return false;
+  return true;
+}
+
+function validateRestoredState(s) {
+  if (!validateRestoredStateShape(s)) return false;
 
   // Semantic invariants: ensure full deck is present, no duplicates, and
   // suit distribution matches the expected multipliers for the mode.
@@ -2673,7 +2716,7 @@ function sanitizeRestoredHistoryEntries(entries, label) {
   const next = [];
   let dropped = 0;
   for (const entry of entries) {
-    if (!validateRestoredState(entry)) {
+    if (!validateRestoredStateShape(entry)) {
       dropped += 1;
       continue;
     }
@@ -3110,7 +3153,9 @@ function onPointerDown(event) {
     moved: false,
     isTouch: event.pointerType === "touch",
     touchPeekTimer: null,
-    touchPeekActive: false
+    touchPeekActive: false,
+    startScrollTop: boardEl.scrollTop,
+    gestureMode: null
   };
 
   if (pointerContext.isTouch) {
@@ -3169,6 +3214,28 @@ function onPointerMove(event) {
     return;
   }
 
+  if (pointerContext.isTouch && pointerContext.gestureMode === null) {
+    const dx = event.clientX - pointerContext.startX;
+    const dy = event.clientY - pointerContext.startY;
+    if (Math.abs(dx) > TOUCH_MOVE_THRESHOLD || Math.abs(dy) > TOUCH_MOVE_THRESHOLD) {
+      const boardOverflows = boardEl.scrollHeight > boardEl.clientHeight;
+      const direction = window.spiderInteraction.classifyGestureDirection({ dx, dy });
+      pointerContext.gestureMode = boardOverflows && direction === "vertical" ? "scroll" : "drag";
+      if (pointerContext.gestureMode === "scroll") {
+        clearTouchPeekTimer(pointerContext);
+        if (pointerContext.touchPeekActive) {
+          clearTouchPeek();
+          pointerContext.touchPeekActive = false;
+        }
+      }
+    }
+  }
+
+  if (pointerContext.gestureMode === "scroll") {
+    boardEl.scrollTop = pointerContext.startScrollTop - (event.clientY - pointerContext.startY);
+    return;
+  }
+
   const wasDragging = pointerContext.moved;
   pointerContext.moved =
     pointerContext.moved ||
@@ -3210,6 +3277,10 @@ function onPointerUp(event) {
   // highlighted rather than on a second, independent hit-test.
   const dropHit = release.moved ? dragColumnAtPoint(event.clientX, event.clientY) : null;
   endDragVisual();
+
+  if (release.gestureMode === "scroll") {
+    return;
+  }
 
   if (release.moved) {
     // On touch devices, small accidental drifts should be treated as taps.
@@ -3504,13 +3575,22 @@ function optimizeCardSizing() {
   }
 
   const visibleUp = Math.max(minVisibleUp, maxAllowedVisibleUp);
-  const overlapUp = Math.round(cardHeight - visibleUp);
-  document.documentElement.style.setProperty('--card-overlap-up', `${Math.max(0, overlapUp)}px`);
+  const overlapUp = Math.max(0, Math.round(cardHeight - visibleUp));
+  document.documentElement.style.setProperty('--card-overlap-up', `${overlapUp}px`);
 
   // Face-down cards: fixed small strip (enough to count, not more).
   const maxAllowedOverlapDown = Math.max(0, Math.round(cardHeight - 6));
   const overlapDown = Math.min(Math.round(cardHeight - VISIBLE_DOWN_PX), maxAllowedOverlapDown);
   document.documentElement.style.setProperty('--card-overlap-down', `${overlapDown}px`);
+
+  // These vars change here whenever the sizing signature changes (e.g. a
+  // column crosses a stack-depth bucket during play), independently of
+  // invalidateSizingConstantsCache(). Keep the cached copy in sync so
+  // getVisibleCardOffsets()/applyHoverTransforms() don't read a stale value.
+  if (cachedFisheyeConstants) {
+    cachedFisheyeConstants.overlapUp = overlapUp;
+    cachedFisheyeConstants.overlapDown = overlapDown;
+  }
 }
 
 let resizeTimeout = null;
