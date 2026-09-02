@@ -1,13 +1,21 @@
-// Tests for the persisted-history bounding helper introduced in fix #31.
+// Tests for the persisted-history bounding helper.
 // boundHistoryForPersistence is a pure function extracted from buildSnapshot();
 // it is duplicated here because app.ts is an IIFE bundle not importable in Node.
 function boundHistoryForPersistence(entries, max) {
   return entries.slice(-max);
 }
 
-// Matches MAX_HISTORY_DEPTH in app.ts: persisted history covers the full
-// in-memory undo/redo depth so history survives app exits.
-const MAX_PERSISTED_HISTORY = 500;
+// Matches MAX_HISTORY_DEPTH in app.ts: the in-memory undo/redo depth kept
+// during play.
+const MAX_HISTORY_DEPTH = 1000;
+
+// Matches MAX_PERSISTED_HISTORY in app.ts (fix #62): deliberately kept well
+// below MAX_HISTORY_DEPTH. Each history entry is a full GameState snapshot
+// (~4KB), and undo/redo history dominates save-file size — persisting the
+// full in-memory depth made the save grow to several MB and re-serialize/
+// rewrite that much on every move. In-memory undo depth during play is
+// unaffected; only how much of that history survives an app restart shrinks.
+const MAX_PERSISTED_HISTORY = 50;
 
 describe("boundHistoryForPersistence", () => {
   it("returns all entries when count is within the limit", () => {
@@ -22,18 +30,21 @@ describe("boundHistoryForPersistence", () => {
     const result = boundHistoryForPersistence(entries, MAX_PERSISTED_HISTORY);
     expect(result).toHaveLength(MAX_PERSISTED_HISTORY);
     // Should keep the most recent (tail) entries
-    expect(result[0]).toEqual({ seq: 200 });
+    expect(result[0]).toEqual({ seq: 650 });
     expect(result[MAX_PERSISTED_HISTORY - 1]).toEqual({ seq: 699 });
   });
 
-  it("does not cap a full play session within MAX_HISTORY_DEPTH (500 moves)", () => {
-    // Regression for the bug where persistence truncated to 50 entries even
-    // though up to 500 moves are kept in memory, silently dropping undo
-    // history older than the last 50 moves across app exits.
-    const entries = Array.from({ length: 500 }, (_, i) => ({ seq: i }));
+  it("caps persisted history well below the in-memory MAX_HISTORY_DEPTH (1000 moves)", () => {
+    // Regression for #62: persisting the full in-memory undo depth made the
+    // save file grow linearly with play length (~800KB at 200 moves, ~3.9MB
+    // at the 1000-move cap), re-serialized and rewritten on every move.
+    // MAX_PERSISTED_HISTORY intentionally stays far below MAX_HISTORY_DEPTH
+    // so the persisted file size stays bounded regardless of session length,
+    // while in-memory undo/redo during play still keeps the full depth.
+    const entries = Array.from({ length: MAX_HISTORY_DEPTH }, (_, i) => ({ seq: i }));
     const result = boundHistoryForPersistence(entries, MAX_PERSISTED_HISTORY);
-    expect(result).toHaveLength(500);
-    expect(result).toEqual(entries);
+    expect(result).toHaveLength(MAX_PERSISTED_HISTORY);
+    expect(result[result.length - 1]).toEqual({ seq: MAX_HISTORY_DEPTH - 1 });
   });
 
   it("handles an empty array", () => {
@@ -70,5 +81,46 @@ describe("boundHistoryForPersistence", () => {
     expect(cappedSizeKB).toBeLessThan(fullSizeKB);
     // And must be at most MAX_PERSISTED_HISTORY/700 of the full (proportional)
     expect(cappedSizeKB).toBeLessThanOrEqual(fullSizeKB * MAX_PERSISTED_HISTORY / 700 + 1);
+  });
+
+  it("keeps a simulated 200-move save under a fixed size budget (#62)", () => {
+    // Mirrors the real-world measurement from issue #62: a save with 200
+    // moves played was 800KB, 98.6% of which was historyPast. Simulate a
+    // full snapshot (state + bounded historyPast/historyFuture) the way
+    // buildSnapshot() does, and assert the persisted JSON stays well under
+    // the old unbounded size.
+    const makeStateLikeEntry = (seq) => ({
+      seq,
+      columns: Array.from({ length: 10 }, (_, col) => ({
+        down: Array.from({ length: 3 }, (_, pos) => ({
+          id: `c${col}-${seq}-d${pos}`,
+          rank: (pos % 13) + 1,
+          suit: ["S", "H", "C", "D"][pos % 4]
+        })),
+        up: Array.from({ length: 3 }, (_, pos) => ({
+          id: `c${col}-${seq}-u${pos}`,
+          rank: (pos % 13) + 1,
+          suit: ["S", "H", "C", "D"][pos % 4]
+        }))
+      })),
+      score: seq,
+      moves: seq,
+      commandLog: [{ sequence: seq, beforeHash: `h${seq}a`, afterHash: `h${seq}b` }]
+    });
+
+    const moveCount = 200;
+    const historyPast = Array.from({ length: moveCount }, (_, i) => makeStateLikeEntry(i));
+    const snapshot = {
+      state: makeStateLikeEntry(moveCount),
+      historyPast: boundHistoryForPersistence(historyPast, MAX_PERSISTED_HISTORY),
+      historyFuture: []
+    };
+
+    const serialized = JSON.stringify(snapshot);
+    const sizeKB = Buffer.byteLength(serialized, "utf-8") / 1024;
+
+    // Fixed budget: comfortably above a 50-entry history of these synthetic
+    // snapshots, but far below what 200 unbounded entries would produce.
+    expect(sizeKB).toBeLessThan(200);
   });
 });

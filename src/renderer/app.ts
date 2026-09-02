@@ -452,9 +452,12 @@ function shouldUseDeferredArt(isFaceDown) {
 // Keep a bounded undo history to avoid unbounded memory growth in long
 // play sessions. 500 is a practical default (can be tuned later).
 const MAX_HISTORY_DEPTH = 1000;
-// Maximum number of history entries persisted to disk per save. Matches the
-// in-memory depth so undo/redo history survives app exits in full.
-const MAX_PERSISTED_HISTORY = MAX_HISTORY_DEPTH;
+// Maximum number of history entries persisted to disk per save. Kept well
+// below the in-memory undo depth: each entry is a full GameState snapshot,
+// and history dominates save-file size (98%+ of the file at 200 moves with
+// the old cap). In-memory undo/redo depth during play is unaffected; only
+// how much of that history survives an app restart is reduced.
+const MAX_PERSISTED_HISTORY = 50;
 
 // Keyed card element cache â€” maps cardId -> HTMLElement so DOM nodes are reused
 // across renders instead of being destroyed and recreated every frame.
@@ -2618,7 +2621,13 @@ function validateCard(card) {
   return true;
 }
 
-function validateRestoredState(s) {
+// Structural/shape checks only — no deck-integrity walk (no full card scan,
+// duplicate-id Set, or suit-count accounting). Used for history entries on
+// restore: those snapshots were produced and validated by our own engine
+// when written, so re-running the expensive deck-integrity pass on every
+// one of them (up to MAX_PERSISTED_HISTORY per save) is pure repeated work.
+// The live `state` still gets the full check via validateRestoredState.
+function validateRestoredStateShape(s) {
   if (!s || typeof s !== 'object') return false;
   if (![1, 2, 4].includes(s.mode)) return false;
   if (!VALID_STATUSES.has(s.status)) return false;
@@ -2641,6 +2650,11 @@ function validateRestoredState(s) {
   if (typeof s.completedRuns !== 'number' || s.completedRuns < 0 || s.completedRuns > 8) return false;
   if (typeof s.commandSequence !== 'number') return false;
   if (!Array.isArray(s.commandLog)) return false;
+  return true;
+}
+
+function validateRestoredState(s) {
+  if (!validateRestoredStateShape(s)) return false;
 
   // Semantic invariants: ensure full deck is present, no duplicates, and
   // suit distribution matches the expected multipliers for the mode.
@@ -2695,7 +2709,7 @@ function sanitizeRestoredHistoryEntries(entries, label) {
   const next = [];
   let dropped = 0;
   for (const entry of entries) {
-    if (!validateRestoredState(entry)) {
+    if (!validateRestoredStateShape(entry)) {
       dropped += 1;
       continue;
     }
