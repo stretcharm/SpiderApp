@@ -10,11 +10,11 @@ export async function ensureDir(dirPath: string): Promise<void> {
   }
 }
 
-export async function atomicWriteJson(filePath: string, data: any): Promise<void> {
+export async function atomicWriteText(filePath: string, text: string): Promise<void> {
   await ensureDir(path.dirname(filePath));
   const tempFile = `${filePath}.tmp`;
   try {
-    await fsPromises.writeFile(tempFile, JSON.stringify(data), 'utf-8');
+    await fsPromises.writeFile(tempFile, text, 'utf-8');
     await fsPromises.rename(tempFile, filePath);
   } catch (err) {
     try {
@@ -24,6 +24,10 @@ export async function atomicWriteJson(filePath: string, data: any): Promise<void
     }
     throw err;
   }
+}
+
+export async function atomicWriteJson(filePath: string, data: any): Promise<void> {
+  await atomicWriteText(filePath, JSON.stringify(data));
 }
 
 export async function readJsonOrDefault<T = any>(filePath: string, defaultValue: T): Promise<T> {
@@ -47,6 +51,7 @@ export function makeStorePaths(baseDir: string) {
 }
 
 export default {
+  atomicWriteText,
   atomicWriteJson,
   readJsonOrDefault,
   makeStorePaths

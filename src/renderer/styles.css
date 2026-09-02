@@ -2121,19 +2121,34 @@ body.history-transition .stat-chips {
   cursor: grab;
 }
 
-body.is-dragging,
-body.is-dragging * {
-  cursor: grabbing !important;
+/* Scoped to the cards rather than `body.is-dragging *`: the universal
+   selector forced a style recalculation across every element in the document
+   (each card plus all of its inline-SVG children) each time the class was
+   toggled, which landed exactly as the drag started. The body cursor is
+   inherited, so only .card needs an explicit override of its `grab`. */
+body.is-dragging {
+  cursor: grabbing;
+}
+
+body.is-dragging .card {
+  cursor: grabbing;
 }
 
 .drag-ghost {
+  --drag-ghost-tilt: 3deg;
   position: fixed;
+  /* Anchored at the origin and moved with transform only (see
+     positionDragGhost) so the ghost stays on the compositor and its
+     drop-shadow is rasterized once instead of every frame. */
+  left: 0;
+  top: 0;
   pointer-events: none;
   z-index: 1000;
   width: var(--card-display-width);
   display: flex;
   flex-direction: column;
-  transform: rotate(3deg);
+  transform: translate3d(0, 0, 0) rotate(var(--drag-ghost-tilt));
+  will-change: transform;
   filter: drop-shadow(0 12px 28px rgba(0, 0, 0, 0.65));
   opacity: 0.93;
 }

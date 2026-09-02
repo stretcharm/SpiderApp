@@ -1,6 +1,6 @@
 import { ipcMain, app } from 'electron';
 import { IPC_CHANNELS, IPC_ASYNC, IPC_INTERNAL } from '../shared/ipc-contracts';
-import { atomicWriteJson, readJsonOrDefault } from './persistence';
+import { atomicWriteJson, atomicWriteText, readJsonOrDefault } from './persistence';
 import { createDefaultPreferences, normalizePreferences } from '../shared/preferences-schema';
 import * as winnabilityService from './winnability-service';
 import * as seedPool from './seed-pool';
@@ -15,9 +15,13 @@ type StorePaths = {
 
 export function registerIpcHandlers({ storePaths }: { storePaths: StorePaths }) {
   void seedPool.init(storePaths.seedPool);
-  ipcMain.handle(IPC_CHANNELS.SAVE_GAME, async (_event, payload: any) => {
+  // The renderer serializes the snapshot itself and sends the JSON text: a
+  // string crosses contextBridge/IPC as a primitive, whereas the object graph
+  // (>1 MB once undo history builds up) was structured-cloned twice on the
+  // renderer's main thread for every move.
+  ipcMain.handle(IPC_CHANNELS.SAVE_GAME, async (_event, payload: string) => {
     try {
-      await atomicWriteJson(storePaths.game, payload);
+      await atomicWriteText(storePaths.game, payload);
       return { ok: true };
     } catch (err: any) {
       console.error('[ipc] SAVE_GAME failed:', err);

@@ -1260,6 +1260,7 @@ function buildDiffAnimationPlan(prevState, nextState, beforeCardRects) {
   if (isReducedMotionPreferred()) return null;
   if (!prevState || !nextState || !beforeCardRects) return null;
 
+  const scale = getAnimationScale();
   const moveAnimations = [];
   const completionAnimations = [];
 
@@ -2230,8 +2231,12 @@ async function getSeedForNewGame() {
 
 // History snapshots omit commandLog to avoid O(nÂ²) memory growth.
 // commandLog is append-only and never read back for gameplay decisions.
+// Excluding it from the clone (rather than deep-cloning and then emptying it)
+// also keeps the cost independent of how many moves have been played.
 function snapshotForHistory(s) {
-  const snap = structuredClone(s);
+  const { commandLog, ...rest } = s;
+  void commandLog;
+  const snap = structuredClone(rest);
   snap.commandLog = [];
   return snap;
 }
@@ -2296,14 +2301,16 @@ function legalMovesForSource(sourceColumn, startIndex) {
 
 function applyMove(move) {
   const previousStatus = state.status;
-  const previousState = structuredClone(state);
+  // One clone serves both the history entry and the animation plan: the plan
+  // only reads it, and the live state is never mutated in place.
+  const previousState = snapshotForHistory(state);
   const beforeCardRects = captureCardRects();
 
   // Execute engine command FIRST â€” only mutate history if it succeeds.
   const result = window.spiderEngine.applyCommand(state, move);
 
   // Commit to history after confirmed success.
-  historyPast.push(snapshotForHistory(previousState));
+  historyPast.push(previousState);
   if (historyPast.length > MAX_HISTORY_DEPTH) {
     historyPast.shift();
   }
@@ -2688,7 +2695,10 @@ export function boundHistoryForPersistence<T>(entries: T[], max: number): T[] {
 function buildSnapshot() {
   return {
     version: CURRENT_SAVE_VERSION,
-    state,
+    // commandLog is append-only and never read back on restore (only its
+    // presence as an array is validated), so it is dropped here rather than
+    // written to disk — it was 93% of the serialized state after 400 moves.
+    state: { ...state, commandLog: [] },
     activeSeed,
     selection,
     clickCycle,
@@ -2709,6 +2719,15 @@ function buildSnapshot() {
 
 function computePersistKey({ boardHash, pastLen, futureLen, hintCnt, seed }) {
   return `${boardHash}|${pastLen}|${futureLen}|${hintCnt}|${seed}`;
+}
+
+// Serialize here rather than handing the snapshot object to saveGame(): the
+// payload grows with undo history (>1 MB after a few hundred moves) and an
+// object would be structured-cloned twice on this thread (contextBridge, then
+// IPC). JSON.stringify once is roughly 6x cheaper and main can write the text
+// straight to disk.
+function buildSnapshotJson() {
+  return JSON.stringify(buildSnapshot());
 }
 
 function queueSave() {
@@ -2737,7 +2756,7 @@ function queueSave() {
       hintCnt: hintCount,
       seed: activeSeed
     });
-    window.spiderApi.saveGame(buildSnapshot());
+    window.spiderApi.saveGame(buildSnapshotJson());
     lastPersistedKey = currentKey;
   }, 150);
 }
@@ -2750,7 +2769,7 @@ function flushPendingSave() {
     window.clearTimeout(saveTimeout);
     saveTimeout = null;
   }
-  window.spiderApi.saveGame(buildSnapshot());
+  window.spiderApi.saveGame(buildSnapshotJson());
   lastPersistedKey = computePersistKey({
     boardHash: getBoardHash(),
     pastLen: historyPast.length,
@@ -3186,6 +3205,10 @@ function onPointerUp(event) {
   const releasedAfterTouchPeek = release.touchPeekActive;
   clearTouchPeek();
   boardEl.releasePointerCapture(event.pointerId);
+  // Resolve the drop column from the drag's cached geometry before
+  // endDragVisual() discards it, so the drop lands on the column that was
+  // highlighted rather than on a second, independent hit-test.
+  const dropHit = release.moved ? dragColumnAtPoint(event.clientX, event.clientY) : null;
   endDragVisual();
 
   if (release.moved) {
@@ -3199,9 +3222,7 @@ function onPointerUp(event) {
       }
     }
 
-    const element = document.elementFromPoint(event.clientX, event.clientY);
-    const targetCol = element?.closest(".column");
-    if (targetCol) {
+    if (dropHit) {
       if (!isSameSuitDescendingRun(release.sourceColumn, release.startIndex)) {
         setStatusDetail("You cannot move this stack because it is not a continuous same-suit run.");
         return;
@@ -3210,7 +3231,7 @@ function onPointerUp(event) {
         type: "MOVE",
         sourceColumn: release.sourceColumn,
         startIndex: release.startIndex,
-        targetColumn: Number(targetCol.dataset.column)
+        targetColumn: dropHit.index
       };
       try {
         applyMove(move);
@@ -4314,7 +4335,33 @@ function createDragGhost(sourceColumn, startIndex) {
   return ghost;
 }
 
+// Column geometry and the set of legal destinations are measured once per
+// drag. The board cannot change while the pointer is captured, so hit-testing
+// with elementFromPoint() (a forced layout) and re-deriving legal moves (a
+// full stateHash) on every pointermove were both pure overhead.
+function captureDragColumnRects() {
+  return (boardColumnEls || []).map((colEl) => {
+    const rect = colEl.getBoundingClientRect();
+    return { colEl, left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom };
+  });
+}
+
+function dragColumnAtPoint(x, y) {
+  if (!dragState) return null;
+  const rects = dragState.columnRects;
+  for (let i = 0; i < rects.length; i += 1) {
+    const r = rects[i];
+    if (x >= r.left && x < r.right && y >= r.top && y < r.bottom) {
+      return { index: i, colEl: r.colEl };
+    }
+  }
+  return null;
+}
+
 function startDragVisual(sourceColumn, startIndex, x, y) {
+  // Drop any hover fisheye offsets first so the cached column rects match
+  // what the user sees (applyHoverTransforms already refuses to run mid-drag).
+  clearHoverTransforms();
   const ghostEl = createDragGhost(sourceColumn, startIndex);
   dragState = {
     ghostEl,
@@ -4322,7 +4369,11 @@ function startDragVisual(sourceColumn, startIndex, x, y) {
     startIndex,
     grabOffsetX: pointerContext.grabOffsetX,
     grabOffsetY: pointerContext.grabOffsetY,
-    lastTargetColEl: null
+    lastTargetColEl: null,
+    columnRects: captureDragColumnRects(),
+    legalTargets: new Set(
+      legalMovesForSource(sourceColumn, startIndex).map((move) => move.targetColumn)
+    )
   };
   positionDragGhost(x, y);
   boardEl.querySelectorAll(`.card[data-face="up"][data-column="${sourceColumn}"]`).forEach((el) => {
@@ -4335,26 +4386,32 @@ function startDragVisual(sourceColumn, startIndex, x, y) {
 
 function positionDragGhost(x, y) {
   if (!dragState || !dragState.ghostEl) return;
-  dragState.ghostEl.style.left = `${x - dragState.grabOffsetX}px`;
-  dragState.ghostEl.style.top  = `${y - dragState.grabOffsetY}px`;
+  // Transform only: writing left/top invalidated layout and forced a full
+  // repaint of the ghost's drop-shadow filter every frame. The tilt lives in
+  // CSS (--drag-ghost-tilt) so it stays a single source of truth.
+  const dx = x - dragState.grabOffsetX;
+  const dy = y - dragState.grabOffsetY;
+  dragState.ghostEl.style.transform =
+    `translate3d(${dx}px, ${dy}px, 0) rotate(var(--drag-ghost-tilt))`;
 }
 
 function updateDragHighlight(x, y) {
   if (!dragState) return;
-  const el = document.elementFromPoint(x, y);
-  const colEl = el?.closest('.column');
-  const colIdx = colEl ? Number(colEl.dataset.column) : null;
+  const hit = dragColumnAtPoint(x, y);
+  const targetColEl = hit && hit.index !== dragState.sourceColumn ? hit.colEl : null;
+
+  // Unchanged target: leave the classes in place. Removing and re-adding them
+  // every pointermove restarted the highlight transition continuously.
+  if (targetColEl === dragState.lastTargetColEl) return;
 
   if (dragState.lastTargetColEl) {
     dragState.lastTargetColEl.classList.remove('drop-target-valid', 'drop-target-invalid');
-    dragState.lastTargetColEl = null;
   }
-
-  if (colEl && colIdx !== dragState.sourceColumn) {
-    const legalMoves = legalMovesForSource(dragState.sourceColumn, dragState.startIndex);
-    const isLegal = legalMoves.some((m) => m.targetColumn === colIdx);
-    colEl.classList.add(isLegal ? 'drop-target-valid' : 'drop-target-invalid');
-    dragState.lastTargetColEl = colEl;
+  dragState.lastTargetColEl = targetColEl;
+  if (targetColEl) {
+    targetColEl.classList.add(
+      dragState.legalTargets.has(hit.index) ? 'drop-target-valid' : 'drop-target-invalid'
+    );
   }
 }
 

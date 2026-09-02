@@ -32,7 +32,7 @@ export type WindowState = {
 
 declare global {
   interface SpiderApi {
-    saveGame(payload: SaveSnapshot): Promise<{ ok: boolean }>;
+    saveGame(payloadJson: string): Promise<{ ok: boolean }>;
     loadGame(): Promise<SaveSnapshot | null>;
     saveStats(payload: any): Promise<{ ok: boolean }>;
     loadStats(): Promise<any | null>;
