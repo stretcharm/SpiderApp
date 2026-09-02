@@ -17,6 +17,16 @@ export function classifyPointerAction({ startX, startY, endX, endY, threshold = 
   return dx > threshold || dy > threshold ? 'drag' : 'click';
 }
 
+export type GestureDirection = 'vertical' | 'horizontal';
+
+/**
+ * Classifies the dominant direction of a touch gesture's initial vector, used
+ * to arbitrate between a vertical board-scroll and a card drag (see issue #74).
+ */
+export function classifyGestureDirection({ dx, dy }: { dx: number; dy: number }): GestureDirection {
+  return Math.abs(dy) >= Math.abs(dx) ? 'vertical' : 'horizontal';
+}
+
 export function resolveCycledMove({ rankedMoves, sourceColumn, startIndex, boardHash, priorCycle }: { rankedMoves: any[]; sourceColumn: number; startIndex: number; boardHash: string; priorCycle?: Cycle | null }): CycledMoveResult {
   const moves = rankedMoves.filter((move) => move.sourceColumn === sourceColumn && move.startIndex === startIndex);
 

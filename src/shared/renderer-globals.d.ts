@@ -70,6 +70,7 @@ declare global {
 
   interface SpiderInteraction {
     classifyPointerAction(...args: any[]): any;
+    classifyGestureDirection(...args: any[]): any;
     resolveCycledMove(...args: any[]): any;
     resolveCycledHint(...args: any[]): any;
     keyboardActionFromEvent(...args: any[]): any;

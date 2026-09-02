@@ -3134,7 +3134,9 @@ function onPointerDown(event) {
     moved: false,
     isTouch: event.pointerType === "touch",
     touchPeekTimer: null,
-    touchPeekActive: false
+    touchPeekActive: false,
+    startScrollTop: boardEl.scrollTop,
+    gestureMode: null
   };
 
   if (pointerContext.isTouch) {
@@ -3193,6 +3195,28 @@ function onPointerMove(event) {
     return;
   }
 
+  if (pointerContext.isTouch && pointerContext.gestureMode === null) {
+    const dx = event.clientX - pointerContext.startX;
+    const dy = event.clientY - pointerContext.startY;
+    if (Math.abs(dx) > TOUCH_MOVE_THRESHOLD || Math.abs(dy) > TOUCH_MOVE_THRESHOLD) {
+      const boardOverflows = boardEl.scrollHeight > boardEl.clientHeight;
+      const direction = window.spiderInteraction.classifyGestureDirection({ dx, dy });
+      pointerContext.gestureMode = boardOverflows && direction === "vertical" ? "scroll" : "drag";
+      if (pointerContext.gestureMode === "scroll") {
+        clearTouchPeekTimer(pointerContext);
+        if (pointerContext.touchPeekActive) {
+          clearTouchPeek();
+          pointerContext.touchPeekActive = false;
+        }
+      }
+    }
+  }
+
+  if (pointerContext.gestureMode === "scroll") {
+    boardEl.scrollTop = pointerContext.startScrollTop - (event.clientY - pointerContext.startY);
+    return;
+  }
+
   const wasDragging = pointerContext.moved;
   pointerContext.moved =
     pointerContext.moved ||
@@ -3230,6 +3254,10 @@ function onPointerUp(event) {
   clearTouchPeek();
   boardEl.releasePointerCapture(event.pointerId);
   endDragVisual();
+
+  if (release.gestureMode === "scroll") {
+    return;
+  }
 
   if (release.moved) {
     // On touch devices, small accidental drifts should be treated as taps.
