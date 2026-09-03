@@ -100,6 +100,18 @@
   /* Panel background (opaque) used for menus/dialog panels */
   --panel-bg: #0f1a28; /* default dark panel color */
   --complete-columns: 8;
+  /* Side Rails layout mode: width of each side gutter. Kept tight so the
+     board keeps as much width as possible for the card columns. */
+  --rail-width: clamp(112px, 11vw, 156px);
+  /* Completed-run slots sit two-per-row in the right rail: half the rail
+     width, but capped so all four rows still fit the rail's spare height on
+     short windows (~610px of the viewport goes to the status chips, the
+     control panel and padding) instead of needing to be scrolled. */
+  --rail-slot-width: clamp(
+    30px,
+    calc((100vh - 610px) / 4 * 180 / 250),
+    calc((var(--rail-width) - 24px) / 2)
+  );
 }
 
 /* Emerald Felt — the original classic look, refreshed. */
@@ -1471,6 +1483,170 @@ body.celebrate::before {
 
   .board {
     padding: 10px;
+  }
+}
+
+
+/* ────────────────────────────────────────────────────────────
+   Layout mode: Side Rails — moves the header, deal deck and
+   completed-run slots into side gutters so the board can use
+   the full window height for long card columns, and moves the
+   bottom-controls icons into the gutters so they never overlay
+   a card column. Falls back to the Classic top-bar layout below
+   900px, where there isn't enough spare width for gutters.
+   ──────────────────────────────────────────────────────────── */
+@media (min-width: 900px) {
+  :root[data-layout-mode="side-rails"] .table-shell {
+    display: grid;
+    grid-template-columns: var(--rail-width) 1fr var(--rail-width);
+    /* minmax(0, 1fr): a bare 1fr row has an implicit auto (min-content)
+       floor, so a full 8-slot completed-run column would otherwise force
+       this row taller than the leftover space and push the bottom-controls
+       row past the bottom edge of the (overflow: hidden) table-shell. */
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      "rail-left-top    board rail-right-top"
+      "rail-left-mid    board rail-right-mid"
+      "rail-left-bottom board rail-right-bottom";
+  }
+
+  /* .top-lane / .bottom-controls become pass-through boxes so their
+     children can be placed directly into the grid areas above. */
+  :root[data-layout-mode="side-rails"] .top-lane,
+  :root[data-layout-mode="side-rails"] .bottom-controls {
+    display: contents;
+  }
+
+  :root[data-layout-mode="side-rails"] .stock-pile {
+    grid-area: rail-left-top;
+    align-self: start;
+    justify-self: center;
+  }
+
+  :root[data-layout-mode="side-rails"] .lane-status {
+    grid-area: rail-right-top;
+    align-self: start;
+    /* Classic reserves 200px for the chips row; the rail is narrower. */
+    min-width: 0;
+    width: 100%;
+  }
+
+  /* The game title is redundant while playing and wraps badly in a rail, so
+     drop the wordmark and keep only the suit badge (which lives inside the
+     <h1>, hence font-size: 0 on the heading rather than display: none). */
+  :root[data-layout-mode="side-rails"] .lane-status .brand-mark {
+    display: none;
+  }
+
+  :root[data-layout-mode="side-rails"] .lane-status h1 {
+    font-size: 0;
+  }
+
+  :root[data-layout-mode="side-rails"] .lane-status .suit-badge {
+    margin-left: 0;
+  }
+
+  :root[data-layout-mode="side-rails"] .stat-chips {
+    /* Chips stack vertically in the rail, so the two-row clamp used by the
+       horizontal top lane would hide most of them. */
+    max-height: none;
+    overflow: visible;
+  }
+
+  :root[data-layout-mode="side-rails"] .complete-run-slots {
+    grid-area: rail-right-mid;
+    /* A single column of 8 card-shaped slots is far taller than the rail,
+       so lay them out 2 × 4. */
+    display: grid;
+    grid-template-columns: repeat(2, auto);
+    justify-content: center;
+    align-content: start;
+    align-self: stretch;
+    width: 100%;
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  /* Thin scrollbar for the rare short window where 4 rows don't fit. */
+  :root[data-layout-mode="side-rails"] .complete-run-slots::-webkit-scrollbar {
+    width: 6px;
+  }
+  :root[data-layout-mode="side-rails"] .complete-run-slots::-webkit-scrollbar-thumb {
+    background: var(--surface-border-strong);
+    border-radius: 3px;
+  }
+  :root[data-layout-mode="side-rails"] .complete-run-slots::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  :root[data-layout-mode="side-rails"] .run-slot {
+    /* Explicit width AND height (2 per rail row, card ratio 180:250) rather
+       than width + aspect-ratio: an aspect-ratio-only box contributes no
+       definite height to grid row sizing, so the rows came out ~60% of the
+       slot height and the slots overlapped each other. */
+    width: var(--rail-slot-width);
+    height: calc(var(--rail-slot-width) * 250 / 180);
+  }
+
+  :root[data-layout-mode="side-rails"] .board {
+    grid-area: board;
+    /* The rails already frame the board, so the "out of bounds" tint bands
+       just read as wasted gutters here. */
+    --board-left-gap-tint-width: 0px;
+    --board-right-gap-tint-width: 0px;
+  }
+
+  /* Rails are wide enough for comfortably sized icons; the top-lane presets
+     are tuned for a dense horizontal bar. */
+  :root[data-layout-mode="side-rails"] {
+    --btn-icon-size: 20px;
+    --btn-icon-padding: 10px;
+  }
+
+  :root[data-layout-mode="side-rails"][data-icon-size="small"] {
+    --btn-icon-size: 16px;
+    --btn-icon-padding: 8px;
+  }
+
+  :root[data-layout-mode="side-rails"][data-icon-size="large"] {
+    --btn-icon-size: 26px;
+    --btn-icon-padding: 12px;
+  }
+
+  :root[data-layout-mode="side-rails"] .controls.bottom-left {
+    grid-area: rail-left-bottom;
+  }
+
+  :root[data-layout-mode="side-rails"] .controls.bottom-right {
+    grid-area: rail-right-bottom;
+  }
+
+  :root[data-layout-mode="side-rails"] .bottom-controls .controls,
+  :root[data-layout-mode="side-rails"] .bottom-controls .action-group {
+    display: flex;
+    flex-direction: column;
+    align-self: end;
+    width: 100%;
+    box-sizing: border-box;
+  }
+
+  :root[data-layout-mode="side-rails"] .bottom-controls .controls button.icon-only {
+    padding: var(--btn-icon-padding);
+    width: 100%;
+    justify-content: center;
+  }
+
+  :root[data-layout-mode="side-rails"] .bottom-controls .primary-actions {
+    margin-right: 0;
+    margin-bottom: 8px;
+    border-right: none;
+    border-bottom: 1px solid var(--surface-border);
+    padding-right: 5px;
+    padding-bottom: 8px;
+  }
+
+  :root[data-layout-mode="side-rails"] .bottom-controls .common-actions {
+    padding-left: 0;
   }
 }
 

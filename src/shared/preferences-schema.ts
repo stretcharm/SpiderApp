@@ -6,6 +6,7 @@ export const ALLOWED = {
   focusColor: ["yellow", "green", "cyan", "red"],
   focusThickness: ["thin", "normal", "thick"],
   cardOverlapMode: ["compact", "normal", "expanded"],
+  layoutMode: ["classic", "side-rails"],
   hintAutoDelay: [0, 5000, 10000, 20000, 30000],
   victoryAnimationType: [
     'return',
@@ -28,7 +29,8 @@ export function createDefaultPreferences() {
       iconSize: "normal",
       cardSize: "medium",
       showIconText: true,
-      fullWidthMode: false
+      fullWidthMode: false,
+      layoutMode: "classic"
     },
     animation: {
       speed: "normal",
@@ -78,7 +80,8 @@ export function normalizePreferences(input: any) {
       startFullScreen: pickBool(inUi.startFullScreen, defaults.ui.startFullScreen),
       iconSize: pickEnum(inUi.iconSize, ALLOWED.iconSize, defaults.ui.iconSize),
       cardSize: pickEnum(inUi.cardSize, ALLOWED.cardSize, defaults.ui.cardSize),
-      showIconText: pickBool(inUi.showIconText, defaults.ui.showIconText)
+      showIconText: pickBool(inUi.showIconText, defaults.ui.showIconText),
+      layoutMode: pickEnum(inUi.layoutMode, ALLOWED.layoutMode, defaults.ui.layoutMode)
     },
     animation: {
       speed: pickEnum(inAn.speed, ALLOWED.animationSpeed, defaults.animation.speed),

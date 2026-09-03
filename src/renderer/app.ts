@@ -206,6 +206,8 @@ function applyUserPreferences() {
     body.classList.remove("fullwidth-mode");
   }
 
+  root.dataset.layoutMode = userPreferences.ui.layoutMode || 'classic';
+
   if (userPreferences.accessibility.showKeyboardShortcuts) {
     body.dataset.showShortcuts = "1";
   } else {
@@ -546,6 +548,10 @@ let hoverState = { cardId: null, columnEl: null, index: null, affectedEls: [] };
 let hintPreview = null;
 let historyPast = [];
 let historyFuture = [];
+// Snapshot captured just before an unrecoverable loss (no undo history left)
+// is recorded to statistics, so the player can opt to restart the same seed
+// for free instead of keeping the loss on their record.
+let lastLossRevertState = null;
 let hintCount = 0;
 let elapsedBaseMs = 0;
 let elapsedStartedAtMs = Date.now();
@@ -2125,15 +2131,16 @@ function renderStatisticsDialog() {
   statsDialogRenderKey = cacheKey;
 }
 
-async function startNewGame(seedInput) {
+async function startNewGame(seedInput, options?: { skipAbandonLossRecord?: boolean }) {
   // seedInput may be a plain seed string, a {seed, analysis} pool entry, or a
   // Promise of either (callers can pass getSeedForNewGame() directly).
   const resolvedInput = await seedInput;
   const seed = (resolvedInput && typeof resolvedInput === 'object') ? resolvedInput.seed : resolvedInput;
   let presetAnalysis = (resolvedInput && typeof resolvedInput === 'object') ? (resolvedInput.analysis || null) : null;
 
-  // If a game is currently in progress (not yet finished), count it as a loss.
-  if (state && state.status === 'in_progress' && !completionRecorded) {
+  // If a game is currently in progress (not yet finished), count it as a loss
+  // — unless the caller explicitly opted out (the "restart for free" flow).
+  if (!(options && options.skipAbandonLossRecord) && state && state.status === 'in_progress' && !completionRecorded) {
     if (window.spiderProgression && window.spiderProgression.recordGameResult) {
       progressionState = window.spiderProgression.recordGameResult(progressionState, {
         mode: state.mode,
@@ -2193,6 +2200,7 @@ async function startNewGame(seedInput) {
   clearTransientUiState();
   historyPast = [];
   historyFuture = [];
+  lastLossRevertState = null;
   hintCount = 0;
   elapsedBaseMs = 0;
   elapsedStartedAtMs = Date.now();
@@ -2392,10 +2400,87 @@ function handleDealStock() {
   }
 }
 
+// Restarts the current seed without counting it against the loss record.
+// If a loss was already recorded this game (lastLossRevertState, set when
+// the engine detected no legal moves left), that stats update is reverted
+// first; otherwise the game is simply still in progress and the normal
+// "abandoning counts as a loss" recording is skipped for this restart.
+function restartSeedWithoutLoss() {
+  const seedToRestart = activeSeed;
+  if (lastLossRevertState) {
+    progressionState = lastLossRevertState.progression;
+    if (!lastLossRevertState.wasRecordedSeed && lastLossRevertState.seed) {
+      recordedSeeds.delete(lastLossRevertState.seed);
+    }
+    lastLossRevertState = null;
+    persistProgression();
+    renderStatisticsDialog();
+  }
+  confirmAndStartNewGame(seedToRestart, { skipAbandonLossRecord: true });
+}
+
+function showRestartWithoutLossDialog() {
+  let dlg = document.getElementById('restartWithoutLossDialog') as any;
+  if (!dlg) {
+    dlg = document.createElement('dialog');
+    dlg.id = 'restartWithoutLossDialog';
+    dlg.className = 'settings-dialog';
+    dlg.innerHTML = `
+      <form method="dialog" class="settings-panel">
+        <div class="settings-header">
+          <h2>Out of undos</h2>
+          <div class="settings-header-actions">
+            <button type="submit" value="cancel" class="settings-close" aria-label="Close">✕</button>
+          </div>
+        </div>
+        <div class="settings-columns">
+          <div class="settings-col-left">
+            <p>You're out of undo history for this deal. You can restart this same seed without it counting against your loss record, or keep playing forward (leaving it unfinished will count as a loss).</p>
+          </div>
+        </div>
+        <menu class="dialog-actions">
+          <button type="submit" value="restart" class="primary">Restart Seed (Free)</button>
+          <button type="submit" value="cancel">Keep Playing</button>
+        </menu>
+      </form>
+    `;
+    document.body.appendChild(dlg);
+  }
+
+  dlg.addEventListener('close', function onclose() {
+    dlg.removeEventListener('close', onclose);
+    if (dlg.returnValue === 'restart') {
+      restartSeedWithoutLoss();
+    } else {
+      setStatusDetail("No undo history.");
+    }
+  }, { once: true });
+
+  try {
+    if (!dlg.open) dlg.showModal();
+  } catch (err) {
+    // Fallback if <dialog> is unavailable.
+    if (window.confirm('No undo history left. Restart this seed without counting it as a loss?')) {
+      restartSeedWithoutLoss();
+    } else {
+      setStatusDetail("No undo history.");
+    }
+  }
+}
+
 function undoMove() {
   debugLog('[debug] undoMove start: historyPast=', historyPast.length, 'historyFuture=', historyFuture.length);
   if (historyPast.length === 0) {
-    setStatusDetail("No undo history.");
+    // Offer the free-restart option whenever there's actually something to
+    // walk away from: moves played this game, redo history from earlier
+    // undos, or a loss already recorded (see lastLossRevertState). A truly
+    // untouched fresh deal just gets the plain message.
+    const hasSomethingToRestartFrom = (state && state.moves > 0) || historyFuture.length > 0 || !!lastLossRevertState;
+    if (hasSomethingToRestartFrom) {
+      showRestartWithoutLossDialog();
+    } else {
+      setStatusDetail("No undo history.");
+    }
     return;
   }
   // Capture geometry of current DOM so we can animate from these rects
@@ -2561,6 +2646,13 @@ function handleCompletion(previousStatus) {
     setStatusDetail("Game won. This result was already recorded earlier and won't be added again.");
     return;
   }
+
+  // Keep a way to revert this loss's stats: if the player later undoes all
+  // the way back to an empty history and is still stuck, they never had a
+  // real chance to avoid this result, so let them restart the seed for free.
+  lastLossRevertState = (state.status === "lost")
+    ? { progression: structuredClone(progressionState), seed: activeSeed, wasRecordedSeed: recordedSeeds.has(activeSeed) }
+    : null;
 
   progressionState = window.spiderProgression.recordGameResult(progressionState, {
     mode: state.mode,
@@ -3444,6 +3536,12 @@ function optimizeCardSizing() {
   } else if (cardSizePref === 'small') {
     sizeFactor = 0.72;
   }
+  // Side Rails already spends ~2 rails of width on the gutters, so use
+  // (nearly) the whole column for the card instead of leaving the classic
+  // in-column breathing room, which showed up as tinted board gutters.
+  if ((document.documentElement.dataset.layoutMode || 'classic') === 'side-rails') {
+    sizeFactor = Math.min(1, sizeFactor + 0.12);
+  }
   let cardWidth = Math.max(minCard, Math.round(colWidth * sizeFactor));
   // Reused by getCardDimensions()/getVisibleCardOffsets() later in the same
   // render pass (and until sizing changes again) to avoid re-reading
@@ -3610,6 +3708,16 @@ function handleWindowResize() {
 
 function positionBottomControls() {
   if (!bottomControlsEl || !boardEl) return;
+  // In Side Rails mode the controls are laid out declaratively by the CSS
+  // grid (see styles.css) as part of the rails, not floated over the board,
+  // so skip the overlay math entirely and clear any stale left/top/width
+  // left over from a previous Classic-mode measurement.
+  if ((document.documentElement.dataset.layoutMode || 'classic') === 'side-rails') {
+    bottomControlsEl.style.removeProperty('left');
+    bottomControlsEl.style.removeProperty('top');
+    bottomControlsEl.style.removeProperty('width');
+    return;
+  }
   // Board/overlay geometry only changes on resize or a density change (both
   // invalidate this cache via invalidateSizingConstantsCache()), so avoid
   // re-measuring with three getBoundingClientRect() calls on every render.
@@ -4107,8 +4215,9 @@ function isGameActive() {
   return state && state.status === "in_progress" && state.moves > 0;
 }
 
-function confirmAndStartNewGame(seed) {
+function confirmAndStartNewGame(seed, options?: { skipAbandonLossRecord?: boolean }) {
   if (
+    !(options && options.skipAbandonLossRecord) &&
     userPreferences &&
     userPreferences.accessibility.confirmNewGame &&
     isGameActive()
@@ -4121,7 +4230,7 @@ function confirmAndStartNewGame(seed) {
   // Start new game and surface any errors to the user rather than failing silently.
   try {
     // startNewGame is async; handle rejections explicitly.
-    const p = startNewGame(seed);
+    const p = startNewGame(seed, options);
     if (p && typeof p.catch === 'function') {
       p.catch((err) => {
         console.error('Failed to start new game:', err);
@@ -4549,6 +4658,7 @@ function wireSettings() {
   const settingsIconSizeEl = document.getElementById('settingsIconSize');
   const settingsCardSizeEl = document.getElementById('settingsCardSize');
   const settingsShowIconTextEl = document.getElementById('settingsShowIconText');
+  const settingsLayoutModeEl = document.getElementById('settingsLayoutMode');
 
   // Customization preference inputs
   const settingsUIDensityEl         = document.getElementById('settingsUIDensity');
@@ -4583,6 +4693,7 @@ function wireSettings() {
     if (settingsCardSizeEl)         settingsCardSizeEl.value = (userPreferences.ui && userPreferences.ui.cardSize) || 'medium';
     if (settingsShowIconTextEl)     settingsShowIconTextEl.checked = Boolean(userPreferences.ui.showIconText);
     if (settingsStackingEl)         settingsStackingEl.value = (userPreferences.board && userPreferences.board.cardOverlapMode) || stackingMode || 'compact';
+    if (settingsLayoutModeEl)       settingsLayoutModeEl.value = userPreferences.ui.layoutMode || 'classic';
   }
 
   settingsButtonEl.addEventListener('click', async () => {
@@ -4723,6 +4834,19 @@ function wireSettings() {
       // rendered height; invalidate the cached geometry so the next render
       // re-measures it.
       invalidateSizingConstantsCache();
+    });
+  }
+  if (settingsLayoutModeEl) {
+    settingsLayoutModeEl.addEventListener('change', () => {
+      setPreferencePath('ui.layoutMode', settingsLayoutModeEl.value);
+      // Switching layout changes the board's available width/height (rails
+      // vs. top bar + floating overlay), so re-measure and reposition.
+      invalidateSizingConstantsCache();
+      window.requestAnimationFrame(() => {
+        optimizeCardSizing();
+        positionBottomControls();
+        render();
+      });
     });
   }
   if (settingsVictoryAnimationEl) {
