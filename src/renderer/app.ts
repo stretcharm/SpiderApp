@@ -564,10 +564,19 @@ let progressionState = {
     2: { completedGames: 0, wins: 0, losses: 0, totalPoints: 0, totalMoves: 0, totalElapsedMs: 0, currentWinStreak: 0, currentLossStreak: 0, bestWinStreak: 0, bestLossStreak: 0, highScores: { bestPoints: [], fastestTime: [], leastMoves: [] } },
     4: { completedGames: 0, wins: 0, losses: 0, totalPoints: 0, totalMoves: 0, totalElapsedMs: 0, currentWinStreak: 0, currentLossStreak: 0, bestWinStreak: 0, bestLossStreak: 0, highScores: { bestPoints: [], fastestTime: [], leastMoves: [] } }
   },
+  lastGame: null,
   achievements: {
     wins10: false,
     wins100: false,
-    elite95After20: false
+    elite95After20: false,
+    winStreak5: false,
+    winStreak10: false,
+    speedster: false,
+    efficient: false,
+    allRounder: false,
+    dedicated: false,
+    noHintHero: false,
+    comeback: false
   }
 };
 // Track seeds for which we've already recorded progression to avoid double-counting
@@ -1932,8 +1941,9 @@ function formatDateTime(timestamp) {
   return new Date(timestamp).toLocaleString();
 }
 
-function formatScoreList(entries, formatter, options = {}) {
+function formatScoreList(entries, formatter, options: any = {}) {
   const showMode = options.showMode === true;
+  const tooltip = typeof options.tooltip === "function" ? options.tooltip : null;
   if (!entries.length) {
     return '<li><span class="stats-empty">No completed games yet.</span></li>';
   }
@@ -1946,7 +1956,9 @@ function formatScoreList(entries, formatter, options = {}) {
         : "";
       const seedPart = entry.seed ? ` | Seed ${escapeHtml(entry.seed)}` : "";
       const timePart = entry.timestamp ? ` | ${escapeHtml(formatDateTime(entry.timestamp))}` : "";
-      return `<li>${escapeHtml(formatter(entry))}${modePart}${seedPart}${timePart}</li>`;
+      const tooltipText = tooltip ? tooltip(entry) : "";
+      const titleAttr = tooltipText ? ` title="${escapeHtml(tooltipText)}"` : "";
+      return `<li${titleAttr}>${escapeHtml(formatter(entry))}${modePart}${seedPart}${timePart}</li>`;
     })
     .join("");
 }
@@ -1963,10 +1975,19 @@ function buildOverallStats() {
     overall.totalPoints += modeStats.totalPoints;
     overall.totalMoves += modeStats.totalMoves;
     overall.totalElapsedMs += modeStats.totalElapsedMs;
-    overall.currentWinStreak = Math.max(overall.currentWinStreak, modeStats.currentWinStreak || 0);
-    overall.currentLossStreak = Math.max(overall.currentLossStreak, modeStats.currentLossStreak || 0);
     overall.bestWinStreak = Math.max(overall.bestWinStreak, modeStats.bestWinStreak || 0);
     overall.bestLossStreak = Math.max(overall.bestLossStreak, modeStats.bestLossStreak || 0);
+  }
+
+  // The current win/loss streak is mode-specific by definition (winning at
+  // 1-suit doesn't affect a 4-suit loss streak), so "Overall" can't take the
+  // max of both without showing a nonzero win AND loss streak at once. Show
+  // whichever mode was actually played most recently instead.
+  const lastGame = progressionState.lastGame;
+  if (lastGame && byMode.some((entry) => entry.mode === lastGame.mode)) {
+    const lastModeStats = byMode.find((entry) => entry.mode === lastGame.mode).stats;
+    overall.currentWinStreak = lastModeStats.currentWinStreak || 0;
+    overall.currentLossStreak = lastModeStats.currentLossStreak || 0;
   }
 
   const mergeAndRank = (key, comparator) => {
@@ -2021,6 +2042,12 @@ function renderStatisticsDialog() {
       const modeWinRate = modeStats.completedGames === 0
         ? "-"
         : formatPercent(modeStats.wins / modeStats.completedGames);
+      const streakText = modeStats.currentWinStreak > 0
+        ? `${modeStats.currentWinStreak}W`
+        : (modeStats.currentLossStreak > 0 ? `${modeStats.currentLossStreak}L` : "-");
+      const streakClass = modeStats.currentWinStreak > 0
+        ? " stats-streak-win"
+        : (modeStats.currentLossStreak > 0 ? " stats-streak-loss" : "");
       return `
         <tr>
           <td>${escapeHtml(formatModeLabel(mode))}</td>
@@ -2028,6 +2055,7 @@ function renderStatisticsDialog() {
           <td>${modeStats.wins}</td>
           <td>${modeStats.losses}</td>
           <td>${escapeHtml(modeWinRate)}</td>
+          <td class="${streakClass.trim()}">${escapeHtml(streakText)}</td>
         </tr>
       `;
     })
@@ -2044,13 +2072,40 @@ function renderStatisticsDialog() {
   const achievements = [
     { unlocked: progressionState.achievements.wins10, label: "Win 10 total games" },
     { unlocked: progressionState.achievements.wins100, label: "Win 100 total games" },
-    { unlocked: progressionState.achievements.elite95After20, label: "Stay above 95% wins after 20 games" }
+    { unlocked: progressionState.achievements.elite95After20, label: "Stay above 95% wins after 20 games" },
+    { unlocked: progressionState.achievements.winStreak5, label: "Win 5 games in a row" },
+    { unlocked: progressionState.achievements.winStreak10, label: "Win 10 games in a row" },
+    { unlocked: progressionState.achievements.speedster, label: "Win a game in under 3 minutes" },
+    { unlocked: progressionState.achievements.efficient, label: "Win a game in 60 moves or fewer" },
+    { unlocked: progressionState.achievements.allRounder, label: "Win at least one game in every mode (1, 2 and 4 suits)" },
+    { unlocked: progressionState.achievements.dedicated, label: "Complete 50 games" },
+    { unlocked: progressionState.achievements.noHintHero, label: "Win a game without using a hint" },
+    { unlocked: progressionState.achievements.comeback, label: "Win a game right after losing 3 in a row" }
   ];
+
+  const lastGame = progressionState.lastGame;
+  const lastGameSection = isOverallTab && lastGame
+    ? `
+    <section class="stats-section">
+      <h3>Last Game</h3>
+      <div class="stats-last-game ${lastGame.won ? "is-win" : "is-loss"}">
+        <span class="stats-last-game-badge">${lastGame.won ? "WIN" : "LOSS"}</span>
+        <span>${escapeHtml(formatModeLabel(lastGame.mode))}</span>
+        <span>${lastGame.points} points</span>
+        <span>${lastGame.moves} moves</span>
+        <span>${escapeHtml(formatElapsed(lastGame.elapsedMs))}</span>
+        ${lastGame.timestamp ? `<span>${escapeHtml(formatDateTime(lastGame.timestamp))}</span>` : ""}
+      </div>
+    </section>
+  `
+    : "";
 
   statsDialogBodyEl.innerHTML = `
     <section class="stats-tabs" role="tablist" aria-label="Statistics tabs">
       ${tabButtons}
     </section>
+
+    ${lastGameSection}
 
     <section class="stats-section">
       <div class="stats-grid">
@@ -2092,7 +2147,12 @@ function renderStatisticsDialog() {
       <div class="score-lists">
         <section class="score-list">
           <h4>Best Points</h4>
-          <ol>${formatScoreList(currentStats.highScores.bestPoints, (entry) => `${entry.points} points`, { showMode: isOverallTab })}</ol>
+          <ol>${formatScoreList(currentStats.highScores.bestPoints, (entry) => `${entry.points} points`, {
+            showMode: isOverallTab,
+            tooltip: (entry) => (Number.isFinite(entry.elapsedMs) && Number.isFinite(entry.moves))
+              ? `Time: ${formatElapsed(entry.elapsedMs)} · Moves: ${entry.moves}`
+              : ""
+          })}</ol>
         </section>
         <section class="score-list">
           <h4>Fastest Wins</h4>
@@ -2115,6 +2175,7 @@ function renderStatisticsDialog() {
             <th>Wins</th>
             <th>Losses</th>
             <th>Win Rate</th>
+            <th>Streak</th>
           </tr>
         </thead>
         <tbody>${modeRows}</tbody>
@@ -2124,7 +2185,7 @@ function renderStatisticsDialog() {
     <section class="stats-section">
       <h3>Achievements</h3>
       <ul class="achievements-list">
-        ${achievements.map((achievement) => `<li>${achievement.unlocked ? "Unlocked" : "Locked"}: ${escapeHtml(achievement.label)}</li>`).join("")}
+        ${achievements.map((achievement) => `<li class="${achievement.unlocked ? "is-unlocked" : ""}">${achievement.unlocked ? "Unlocked" : "Locked"}: ${escapeHtml(achievement.label)}</li>`).join("")}
       </ul>
     </section>
   `;
@@ -2612,10 +2673,10 @@ function persistProgression() {
   statsDialogRenderKey = "";
   try {
     if (typeof window.spiderApi.saveProgression === 'function') {
-      window.spiderApi.saveProgression({ stats: progressionState.byMode, achievements: progressionState.achievements });
+      window.spiderApi.saveProgression({ stats: progressionState.byMode, lastGame: progressionState.lastGame, achievements: progressionState.achievements });
     } else {
       // Fallback for builds where the combined channel is not yet available
-      if (typeof window.spiderApi.saveStats === 'function') window.spiderApi.saveStats(progressionState.byMode);
+      if (typeof window.spiderApi.saveStats === 'function') window.spiderApi.saveStats({ byMode: progressionState.byMode, lastGame: progressionState.lastGame });
       if (typeof window.spiderApi.saveAchievements === 'function') window.spiderApi.saveAchievements(progressionState.achievements);
     }
   } catch (err) {
@@ -2683,7 +2744,9 @@ function handleCompletion(previousStatus) {
       options: { runCardCount: COMPLETION_RUN_CARD_COUNT }
     };
     debugLog('[debug] handleCompletion set pendingVictoryInfo', { len: (state.completedRunCards||[]).length, sample: (state.completedRunCards||[]).slice(0,4) });
-    setStatusDetail("Game won. Your result has been added to the statistics.");
+    const winStreak = (progressionState.byMode[state.mode] || {}).currentWinStreak || 0;
+    const streakNote = winStreak > 1 ? ` Win streak: ${winStreak}.` : "";
+    setStatusDetail(`You won! Score ${state.score} · ${state.moves} moves · ${formatElapsed(elapsedMs())}.${streakNote}`);
     victoryAnimationRequested = true;
     try {
       if (window.spiderApi && window.spiderApi.setWindowState) {
@@ -2698,7 +2761,9 @@ function handleCompletion(previousStatus) {
       debugWarn('[debug] handleCompletion: setWindowState threw', e);
     }
   } else if (state.status === "lost") {
-    setStatusDetail("No more legal moves. This result has been added to the statistics.");
+    const lossStreak = (progressionState.byMode[state.mode] || {}).currentLossStreak || 0;
+    const streakNote = lossStreak > 1 ? ` Loss streak: ${lossStreak}.` : "";
+    setStatusDetail(`No more legal moves. Score ${state.score} · ${state.moves} moves · ${formatElapsed(elapsedMs())}.${streakNote}`);
   }
 }
 
@@ -2943,7 +3008,12 @@ async function restoreFromPersistence() {
     progressionState = window.spiderProgression.createDefaultProgression();
   }
   if (savedStats) {
-    progressionState.byMode = savedStats;
+    // Older saves stored the byMode map directly; newer saves wrap it as
+    // { byMode, lastGame }. Support both.
+    progressionState.byMode = savedStats.byMode || savedStats;
+    if (savedStats.lastGame) {
+      progressionState.lastGame = savedStats.lastGame;
+    }
   }
   if (savedAchievements) {
     progressionState.achievements = savedAchievements;

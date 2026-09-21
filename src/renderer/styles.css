@@ -2222,6 +2222,34 @@ dialog[open] > form {
 
 .achievements-list li { margin-bottom: 6px; }
 .achievements-list li:last-child { margin-bottom: 0; }
+.achievements-list li.is-unlocked { color: var(--ink); font-weight: 600; }
+
+.stats-last-game {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid var(--surface-border);
+  border-radius: 14px;
+  background: var(--surface-1);
+  padding: 12px 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.stats-last-game-badge {
+  border-radius: 999px;
+  padding: 2px 10px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #fff;
+}
+
+.stats-last-game.is-win .stats-last-game-badge { background: #2e9e5b; }
+.stats-last-game.is-loss .stats-last-game-badge { background: #c0392b; }
+
+.stats-streak-win { color: #2e9e5b; font-weight: 700; }
+.stats-streak-loss { color: #c0392b; font-weight: 700; }
 
 .stats-menu {
   display: flex;

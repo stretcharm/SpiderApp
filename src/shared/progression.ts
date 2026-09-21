@@ -46,10 +46,19 @@ export function createDefaultProgression() {
       2: createDefaultModeStats(),
       4: createDefaultModeStats()
     },
+    lastGame: null,
     achievements: {
       wins10: false,
       wins100: false,
-      elite95After20: false
+      elite95After20: false,
+      winStreak5: false,
+      winStreak10: false,
+      speedster: false,
+      efficient: false,
+      allRounder: false,
+      dedicated: false,
+      noHintHero: false,
+      comeback: false
     }
   } as const;
 }
@@ -75,7 +84,7 @@ function computeGlobalWinStats(byMode: Record<number, ModeStats>) {
   return totals;
 }
 
-export function recordGameResult(progression: any, result: { mode: number; won: boolean; points: number; moves: number; elapsedMs: number; seed?: string; timestamp?: number }) {
+export function recordGameResult(progression: any, result: { mode: number; won: boolean; points: number; moves: number; elapsedMs: number; seed?: string; timestamp?: number; hintsUsed?: number }) {
   const next = structuredClone(progression || createDefaultProgression());
   const modeStats = next.byMode[result.mode] || createDefaultModeStats();
 
@@ -90,6 +99,10 @@ export function recordGameResult(progression: any, result: { mode: number; won: 
   if (typeof modeStats.currentLossStreak !== 'number') modeStats.currentLossStreak = 0;
   if (typeof modeStats.bestWinStreak !== 'number') modeStats.bestWinStreak = 0;
   if (typeof modeStats.bestLossStreak !== 'number') modeStats.bestLossStreak = 0;
+
+  // Captured before the streak counters below are updated, so a win can tell
+  // whether it snapped a loss streak of 3+ (for the "comeback" achievement).
+  const priorLossStreak = modeStats.currentLossStreak;
 
   if (result.won) {
     modeStats.currentWinStreak += 1;
@@ -106,26 +119,46 @@ export function recordGameResult(progression: any, result: { mode: number; won: 
   }
 
   if (result.won) {
+    // Every entry carries the full tuple (points/moves/elapsedMs) regardless of
+    // which list it's ranked in, so the UI can show e.g. time+moves alongside
+    // a best-points entry without a separate lookup.
+    const scoreEntry = {
+      points: result.points,
+      moves: result.moves,
+      elapsedMs: result.elapsedMs,
+      seed: result.seed,
+      timestamp: result.timestamp
+    };
+
     modeStats.highScores.bestPoints = insertScore(
       modeStats.highScores.bestPoints,
-      { points: result.points, seed: result.seed, timestamp: result.timestamp },
+      scoreEntry,
       (a, b) => b.points - a.points
     );
 
     modeStats.highScores.fastestTime = insertScore(
       modeStats.highScores.fastestTime,
-      { elapsedMs: result.elapsedMs, seed: result.seed, timestamp: result.timestamp },
+      scoreEntry,
       (a, b) => a.elapsedMs - b.elapsedMs
     );
 
     modeStats.highScores.leastMoves = insertScore(
       modeStats.highScores.leastMoves,
-      { moves: result.moves, seed: result.seed, timestamp: result.timestamp },
+      scoreEntry,
       (a, b) => a.moves - b.moves
     );
   }
 
   next.byMode[result.mode] = modeStats;
+  next.lastGame = {
+    mode: result.mode,
+    won: result.won,
+    points: result.points,
+    moves: result.moves,
+    elapsedMs: result.elapsedMs,
+    seed: result.seed,
+    timestamp: result.timestamp
+  };
 
   const globalStats = computeGlobalWinStats(next.byMode);
   next.achievements.wins10 = globalStats.wins >= 10;
@@ -134,6 +167,34 @@ export function recordGameResult(progression: any, result: { mode: number; won: 
   if (globalStats.completed >= 20) {
     const winRate = globalStats.wins / globalStats.completed;
     next.achievements.elite95After20 = winRate > 0.95;
+  }
+
+  const bestWinStreakAny = MODES.reduce((best, mode) => Math.max(best, (next.byMode[mode] as ModeStats).bestWinStreak || 0), 0);
+  next.achievements.winStreak5 = bestWinStreakAny >= 5;
+  next.achievements.winStreak10 = bestWinStreakAny >= 10;
+
+  const bestFastestMs = MODES.reduce((best, mode) => {
+    const list = (next.byMode[mode] as ModeStats).highScores.fastestTime;
+    return list.length ? Math.min(best, list[0]!.elapsedMs) : best;
+  }, Infinity);
+  next.achievements.speedster = bestFastestMs <= 3 * 60 * 1000;
+
+  const bestLeastMoves = MODES.reduce((best, mode) => {
+    const list = (next.byMode[mode] as ModeStats).highScores.leastMoves;
+    return list.length ? Math.min(best, list[0]!.moves) : best;
+  }, Infinity);
+  next.achievements.efficient = bestLeastMoves <= 60;
+
+  next.achievements.allRounder = MODES.every((mode) => (next.byMode[mode] as ModeStats).wins >= 1);
+  next.achievements.dedicated = globalStats.completed >= 50;
+
+  // These two depend on a single game's circumstances rather than a running
+  // aggregate, so once true they stay true instead of being recomputed.
+  if (result.won && (result.hintsUsed || 0) === 0) {
+    next.achievements.noHintHero = true;
+  }
+  if (result.won && priorLossStreak >= 3) {
+    next.achievements.comeback = true;
   }
 
   return next;
