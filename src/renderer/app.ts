@@ -2140,7 +2140,7 @@ async function startNewGame(seedInput, options?: { skipAbandonLossRecord?: boole
 
   // If a game is currently in progress (not yet finished), count it as a loss
   // — unless the caller explicitly opted out (the "restart for free" flow).
-  if (!(options && options.skipAbandonLossRecord) && state && state.status === 'in_progress' && !completionRecorded) {
+  if (!(options && options.skipAbandonLossRecord) && state && state.status === 'in_progress' && state.moves > 0 && !completionRecorded) {
     if (window.spiderProgression && window.spiderProgression.recordGameResult) {
       progressionState = window.spiderProgression.recordGameResult(progressionState, {
         mode: state.mode,
@@ -4225,7 +4225,7 @@ function confirmAndStartNewGame(seed, options?: { skipAbandonLossRecord?: boolea
     const ok = window.confirm(
       "Start a new game? Your current game will be recorded as a loss."
     );
-    if (!ok) return;
+    if (!ok) return false;
   }
   // Start new game and surface any errors to the user rather than failing silently.
   try {
@@ -4241,6 +4241,7 @@ function confirmAndStartNewGame(seed, options?: { skipAbandonLossRecord?: boolea
     console.error('Failed to start new game (sync):', err);
     try { window.alert('Failed to start new game: ' + (err && err.message ? err.message : String(err))); } catch (e) { void e; }
   }
+  return true;
 }
 
 async function maybePromptNewGameAfterRestore() {
@@ -4731,19 +4732,26 @@ function wireSettings() {
   settingsFrontSetEl.addEventListener('change', () => {
     CARD_ASSET_SET = settingsFrontSetEl.value === 'builtin' ? null : settingsFrontSetEl.value;
     invalidateCardCache();
-    queueSave();
+    // Card set isn't part of the save dedup key, so queueSave() alone can
+    // silently skip writing this change if the board state hasn't also
+    // changed. Force an immediate, unconditional save instead.
+    flushPendingSave();
     render();
   });
 
   settingsBackSetEl.addEventListener('change', () => {
     CARD_BACK_SET = settingsBackSetEl.value || 'builtin';
     invalidateCardCache();
-    queueSave();
+    flushPendingSave();
     render();
   });
 
   modeSelectEl.addEventListener('change', () => {
-    startNewGame(getSeedForNewGame());
+    const proceeded = confirmAndStartNewGame(getSeedForNewGame());
+    if (proceeded === false && state) {
+      // User cancelled the confirmation; revert the select to reflect the active game.
+      modeSelectEl.value = String(state.mode);
+    }
   });
   if (settingsStackingEl) {
     settingsStackingEl.addEventListener('change', () => {
