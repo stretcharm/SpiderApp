@@ -4473,6 +4473,14 @@ function wireControls() {
     updateFullscreenButtonState();
   }
   stockPileEl.addEventListener("click", handleDealStock);
+  // The app version is fixed for the process lifetime, so fetch it once for both dialogs
+  window.spiderApi?.getAppVersion().then((v) => {
+    for (const id of ['helpVersion', 'settingsVersion']) {
+      const el = document.getElementById(id);
+      if (el) el.textContent = `Version: ${v ?? 'unknown'}`;
+    }
+  });
+  let helpAnalysisInFlight = false;
   helpButtonEl.addEventListener("click", () => {
     (async () => {
       const helpSeedEl = document.getElementById('helpSeed');
@@ -4482,11 +4490,23 @@ function wireControls() {
         helpSeedEl.textContent = activeSeed ? `Seed: ${activeSeed}` : 'Seed: (not set)';
       }
 
-      if (helpDifficultyEl) {
-        if (currentWinnabilityAnalysis) {
-          helpDifficultyEl.textContent = formatDifficultyLabel(currentWinnabilityAnalysis);
+      if (helpStatusEl) {
+        helpStatusEl.textContent = statusDetailEl ? statusDetailEl.textContent : '';
+      }
+      const helpSeedInputEl = document.getElementById('helpSeedInput');
+      if (helpSeedInputEl) helpSeedInputEl.value = activeSeed || '';
+
+      if (helpDifficultyEl && currentWinnabilityAnalysis) {
+        helpDifficultyEl.textContent = formatDifficultyLabel(currentWinnabilityAnalysis);
+      }
+      helpDialogEl.showModal();
+
+      if (helpDifficultyEl && !currentWinnabilityAnalysis) {
+        if (helpAnalysisInFlight) {
+          helpDifficultyEl.textContent = 'Difficulty: analyzing...';
         } else if (window.spiderEngine && window.spiderEngine.analyzeWinnabilityAsync && activeSeed) {
           helpDifficultyEl.textContent = 'Difficulty: analyzing...';
+          helpAnalysisInFlight = true;
           try {
             const analysis = await window.spiderEngine.analyzeWinnabilityAsync(Number(modeSelectEl.value), activeSeed);
             if (analysis) {
@@ -4498,18 +4518,13 @@ function wireControls() {
           } catch (err) {
             console.warn('help analyze failed', err);
             helpDifficultyEl.textContent = 'Difficulty: unknown';
+          } finally {
+            helpAnalysisInFlight = false;
           }
         } else {
           helpDifficultyEl.textContent = 'Difficulty: unknown';
         }
       }
-
-      if (helpStatusEl) {
-        helpStatusEl.textContent = statusDetailEl ? statusDetailEl.textContent : '';
-      }
-      const helpSeedInputEl = document.getElementById('helpSeedInput');
-      if (helpSeedInputEl) helpSeedInputEl.value = activeSeed || '';
-      helpDialogEl.showModal();
     })();
   });
 
@@ -4767,7 +4782,7 @@ function wireSettings() {
     if (settingsLayoutModeEl)       settingsLayoutModeEl.value = userPreferences.ui.layoutMode || 'classic';
   }
 
-  settingsButtonEl.addEventListener('click', async () => {
+  settingsButtonEl.addEventListener('click', () => {
     // Sync current values into the dialog before opening
     settingsFrontSetEl.value = CARD_ASSET_SET || 'builtin';
     settingsBackSetEl.value  = CARD_BACK_SET  || 'builtin';
@@ -4776,17 +4791,6 @@ function wireSettings() {
     if (settingsWinnableEl) settingsWinnableEl.checked = winnableGuaranteeMode;
     // Sync the newly added preference inputs as well
     syncPreferenceInputs();
-    // Try to fetch the app version from the main process and display it
-    try {
-      const verEl = document.getElementById('settingsVersion');
-      if (verEl && window.spiderApi && window.spiderApi.getAppVersion) {
-        const v = await window.spiderApi.getAppVersion();
-        verEl.textContent = v ? `Version: ${v}` : 'Version: unknown';
-      }
-    } catch {
-      const verEl = document.getElementById('settingsVersion');
-      if (verEl) verEl.textContent = 'Version: unknown';
-    }
     // Enhance selects with themed dropdowns for better readability
     try { enhanceSettingsSelects(); } catch (e) { void e; }
     settingsDialogEl.showModal();
