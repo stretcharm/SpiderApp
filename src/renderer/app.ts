@@ -586,6 +586,10 @@ let recordedSeeds = new Set();
 // Bumped on every recordedSeeds add/delete/clear so the save dedup key changes too.
 let recordedSeedsRevision = 0;
 let completionRecorded = false;
+// Guards against overlapping startNewGame() calls (e.g. double-pressing "New
+// Game") and blocks board input while a new game is being prepared, since
+// that preparation can await a seed search that takes a while.
+let newGameInFlight = false;
 let _moveCacheBoardHash: string | null = null;
 let _moveCacheRankedMoves: any[] | null = null;
 let _moveCacheRankedHints: any[] | null = null;
@@ -2197,30 +2201,25 @@ function renderStatisticsDialog() {
 }
 
 async function startNewGame(seedInput, options?: { skipAbandonLossRecord?: boolean }) {
+  // Ignore re-entrant calls (e.g. double-pressing "New Game") while a new
+  // game is already being prepared; the awaits below can take a while.
+  if (newGameInFlight) {
+    return;
+  }
+  newGameInFlight = true;
+  try {
+    await startNewGameNow(seedInput, options);
+  } finally {
+    newGameInFlight = false;
+  }
+}
+
+async function startNewGameNow(seedInput, options?: { skipAbandonLossRecord?: boolean }) {
   // seedInput may be a plain seed string, a {seed, analysis} pool entry, or a
   // Promise of either (callers can pass getSeedForNewGame() directly).
   const resolvedInput = await seedInput;
   const seed = (resolvedInput && typeof resolvedInput === 'object') ? resolvedInput.seed : resolvedInput;
   let presetAnalysis = (resolvedInput && typeof resolvedInput === 'object') ? (resolvedInput.analysis || null) : null;
-
-  // If a game is currently in progress (not yet finished), count it as a loss
-  // — unless the caller explicitly opted out (the "restart for free" flow).
-  if (!(options && options.skipAbandonLossRecord) && state && state.status === 'in_progress' && state.moves > 0 && !completionRecorded) {
-    if (window.spiderProgression && window.spiderProgression.recordGameResult) {
-      progressionState = window.spiderProgression.recordGameResult(progressionState, {
-        mode: state.mode,
-        won: false,
-        points: state.score,
-        moves: state.moves,
-        elapsedMs: elapsedMs(),
-        seed: activeSeed,
-        hintsUsed: hintCount,
-        timestamp: Date.now()
-      });
-      persistProgression();
-    }
-    completionRecorded = true;
-  }
 
   const mode = Number(modeSelectEl.value);
 
@@ -2256,6 +2255,29 @@ async function startNewGame(seedInput, options?: { skipAbandonLossRecord?: boole
         winnabilityResult = window.spiderEngine.analyzeWinnability(mode, resolvedSeed);
       }
     }
+  }
+
+  // All awaits above are done. Now, synchronously (no await before the new
+  // state is swapped in below): if the game that was in progress before we
+  // started preparing this one is still in progress — i.e. it wasn't won or
+  // lost while we were waiting on the seed search/analysis above — count
+  // abandoning it as a loss, unless the caller explicitly opted out (the
+  // "restart for free" flow).
+  if (!(options && options.skipAbandonLossRecord) && state && state.status === 'in_progress' && state.moves > 0 && !completionRecorded) {
+    if (window.spiderProgression && window.spiderProgression.recordGameResult) {
+      progressionState = window.spiderProgression.recordGameResult(progressionState, {
+        mode: state.mode,
+        won: false,
+        points: state.score,
+        moves: state.moves,
+        elapsedMs: elapsedMs(),
+        seed: activeSeed,
+        hintsUsed: hintCount,
+        timestamp: Date.now()
+      });
+      persistProgression();
+    }
+    completionRecorded = true;
   }
 
   activeSeed = resolvedSeed;
@@ -2406,6 +2428,9 @@ function legalMovesForSource(sourceColumn, startIndex) {
 }
 
 function applyMove(move) {
+  if (newGameInFlight) {
+    return;
+  }
   const previousStatus = state.status;
   // One clone serves both the history entry and the animation plan: the plan
   // only reads it, and the live state is never mutated in place.
@@ -2535,6 +2560,9 @@ function showRestartWithoutLossDialog() {
 }
 
 function undoMove() {
+  if (newGameInFlight) {
+    return;
+  }
   debugLog('[debug] undoMove start: historyPast=', historyPast.length, 'historyFuture=', historyFuture.length);
   if (historyPast.length === 0) {
     // Offer the free-restart option whenever there's actually something to
@@ -2590,6 +2618,9 @@ function undoMove() {
 }
 
 function redoMove() {
+  if (newGameInFlight) {
+    return;
+  }
   debugLog('[debug] redoMove start: historyPast=', historyPast.length, 'historyFuture=', historyFuture.length);
   if (historyFuture.length === 0) {
     setStatusDetail("No redo history.");
@@ -2632,6 +2663,9 @@ function redoMove() {
 }
 
 function showHint() {
+  if (newGameInFlight) {
+    return;
+  }
   ensureMoveCache();
   const rankedMoves = _moveCacheRankedHints;
   const boardHash = _moveCacheBoardHash;
@@ -4291,6 +4325,9 @@ function isGameActive() {
 }
 
 function confirmAndStartNewGame(seed, options?: { skipAbandonLossRecord?: boolean }) {
+  if (newGameInFlight) {
+    return false;
+  }
   if (
     !(options && options.skipAbandonLossRecord) &&
     userPreferences &&
