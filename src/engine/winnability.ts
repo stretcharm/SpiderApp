@@ -6,12 +6,19 @@ import { getRankedMoves } from "./hint";
 
 // Beam search parameters. We do NOT try to solve the deal — solving needs
 // millions of nodes (the deal is NP-hard and our engine clones full state per
-// move, so we manage only a few thousand nodes/sec). Instead we run a shallow,
-// bounded beam and read difficulty off how much board-clearing *progress* it
-// can make. See analyzeWinnability for the rationale.
+// move, so throughput is limited). Instead we run a shallow, bounded beam and
+// read difficulty off how much board-clearing *progress* it can make. See
+// analyzeWinnability for the rationale.
 const BEAM_WIDTH = 40;
 const BEAM_MAX_DEPTH = 80;
-const TIME_BUDGET_MS = 800;
+// Deterministic search budget, expressed as a node (frontier-state) expansion
+// count rather than wall-clock time, so a given seed rates identically
+// regardless of machine speed or load (see CLAUDE.md: "Avoid hidden
+// nondeterminism in engine code"). Measured throughput on a reference machine
+// is roughly 350-550 expanded nodes per 800ms depending on mode, once the beam
+// fills to BEAM_WIDTH; 350 approximates the previous 800ms wall-clock budget
+// for the slower (mode 2) case.
+const MAX_EXPANDED_NODES = 350;
 
 // Difficulty mapping (calibrated against known human-rated seeds). `peak` is
 // the best board-heuristic score the beam reaches; higher = more progress =
@@ -106,15 +113,17 @@ function runBeam(mode: number, seed: string): AnalysisMetrics {
   let frontier: GameState[] = [root];
   let peak = boardHealth(root);
   let depthToFirstEmptyColumn = hasEmptyColumn(root) ? 0 : -1;
-  const deadline = Date.now() + TIME_BUDGET_MS;
+  let expandedNodes = 0;
 
   for (let depth = 0; depth < BEAM_MAX_DEPTH; depth += 1) {
-    if (Date.now() > deadline) break;
+    if (expandedNodes >= MAX_EXPANDED_NODES) break;
 
     const seenThisLayer = new Set<string>();
     const next: GameState[] = [];
 
     for (const state of frontier) {
+      if (expandedNodes >= MAX_EXPANDED_NODES) break;
+      expandedNodes += 1;
       for (const child of successors(state)) {
         if (child.status === "won") {
           return { solved: true, peak: Math.max(peak, boardHealth(child)), depthToFirstEmptyColumn };
