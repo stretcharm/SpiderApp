@@ -1,4 +1,6 @@
 ﻿// @ts-nocheck
+import { computePersistKey } from '../shared/persist-key';
+
 const boardEl = document.getElementById("board") as any;
 const statusEl = document.getElementById("status") as any;
 const statusDetailEl = document.getElementById("statusDetail") as any;
@@ -581,6 +583,8 @@ let progressionState = {
 };
 // Track seeds for which we've already recorded progression to avoid double-counting
 let recordedSeeds = new Set();
+// Bumped on every recordedSeeds add/delete/clear so the save dedup key changes too.
+let recordedSeedsRevision = 0;
 let completionRecorded = false;
 let _moveCacheBoardHash: string | null = null;
 let _moveCacheRankedMoves: any[] | null = null;
@@ -2472,6 +2476,7 @@ function restartSeedWithoutLoss() {
     progressionState = lastLossRevertState.progression;
     if (!lastLossRevertState.wasRecordedSeed && lastLossRevertState.seed) {
       recordedSeeds.delete(lastLossRevertState.seed);
+      recordedSeedsRevision++;
     }
     lastLossRevertState = null;
     persistProgression();
@@ -2729,7 +2734,10 @@ function handleCompletion(previousStatus) {
   persistProgression();
   // Mark this seed as recorded so subsequent re-wins (after undo) are ignored
   try {
-    if (activeSeed) recordedSeeds.add(activeSeed);
+    if (activeSeed) {
+      recordedSeeds.add(activeSeed);
+      recordedSeedsRevision++;
+    }
     // Persist the game snapshot so recordedSeeds is stored on disk
     queueSave();
   } catch (e) { void e; }
@@ -2918,8 +2926,22 @@ function buildSnapshot() {
   };
 }
 
-function computePersistKey({ boardHash, pastLen, futureLen, hintCnt, seed }) {
-  return `${boardHash}|${pastLen}|${futureLen}|${hintCnt}|${seed}`;
+// Gathers every field the save dedup key must cover, matching buildSnapshot().
+function buildPersistKeyArgs() {
+  return {
+    boardHash: getBoardHash(),
+    pastLen: historyPast.length,
+    futureLen: historyFuture.length,
+    hintCnt: hintCount,
+    seed: activeSeed,
+    theme: themeSelectEl.value,
+    cardFrontSet: CARD_ASSET_SET || 'builtin',
+    cardBackSet: CARD_BACK_SET || 'builtin',
+    stackingMode,
+    maxFaceUpCards,
+    winnableGuaranteeMode,
+    recordedSeedsRevision
+  };
 }
 
 // Serialize here rather than handing the snapshot object to saveGame(): the
@@ -2935,13 +2957,7 @@ function queueSave() {
   if (!window.spiderApi) {
     return;
   }
-  const key = computePersistKey({
-    boardHash: getBoardHash(),
-    pastLen: historyPast.length,
-    futureLen: historyFuture.length,
-    hintCnt: hintCount,
-    seed: activeSeed
-  });
+  const key = computePersistKey(buildPersistKeyArgs());
   if (key === lastPersistedKey) {
     return;
   }
@@ -2950,13 +2966,7 @@ function queueSave() {
   }
   saveTimeout = window.setTimeout(() => {
     saveTimeout = null;
-    const currentKey = computePersistKey({
-      boardHash: getBoardHash(),
-      pastLen: historyPast.length,
-      futureLen: historyFuture.length,
-      hintCnt: hintCount,
-      seed: activeSeed
-    });
+    const currentKey = computePersistKey(buildPersistKeyArgs());
     window.spiderApi.saveGame(buildSnapshotJson());
     lastPersistedKey = currentKey;
   }, 150);
@@ -2971,13 +2981,7 @@ function flushPendingSave() {
     saveTimeout = null;
   }
   window.spiderApi.saveGame(buildSnapshotJson());
-  lastPersistedKey = computePersistKey({
-    boardHash: getBoardHash(),
-    pastLen: historyPast.length,
-    futureLen: historyFuture.length,
-    hintCnt: hintCount,
-    seed: activeSeed
-  });
+  lastPersistedKey = computePersistKey(buildPersistKeyArgs());
 }
 
 // Expose lightweight debug getters to the DevTools global so we can
@@ -4457,6 +4461,7 @@ function wireControls() {
         }
         // Clear recorded seed tracking
         recordedSeeds.clear();
+        recordedSeedsRevision++;
         persistProgression();
         queueSave();
         renderStatisticsDialog();
@@ -4806,17 +4811,14 @@ function wireSettings() {
   settingsFrontSetEl.addEventListener('change', () => {
     CARD_ASSET_SET = settingsFrontSetEl.value === 'builtin' ? null : settingsFrontSetEl.value;
     invalidateCardCache();
-    // Card set isn't part of the save dedup key, so queueSave() alone can
-    // silently skip writing this change if the board state hasn't also
-    // changed. Force an immediate, unconditional save instead.
-    flushPendingSave();
+    queueSave();
     render();
   });
 
   settingsBackSetEl.addEventListener('change', () => {
     CARD_BACK_SET = settingsBackSetEl.value || 'builtin';
     invalidateCardCache();
-    flushPendingSave();
+    queueSave();
     render();
   });
 
