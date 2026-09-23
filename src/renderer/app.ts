@@ -3516,7 +3516,8 @@ function bindKeyboard() {
       key: event.key,
       ctrlKey: event.ctrlKey,
       metaKey: event.metaKey,
-      shiftKey: event.shiftKey
+      shiftKey: event.shiftKey,
+      altKey: event.altKey
     });
 
     if (action) {

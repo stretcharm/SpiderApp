@@ -75,7 +75,7 @@ export function resolveCycledHint({ rankedMoves, boardHash, priorCycle }: { rank
   };
 }
 
-export function keyboardActionFromEvent({ key, ctrlKey, metaKey, shiftKey }: { key: any; ctrlKey?: boolean; metaKey?: boolean; shiftKey?: boolean }): KeyboardAction | null {
+export function keyboardActionFromEvent({ key, ctrlKey, metaKey, shiftKey, altKey }: { key: any; ctrlKey?: boolean; metaKey?: boolean; shiftKey?: boolean; altKey?: boolean }): KeyboardAction | null {
   const normalized = String(key || '').toLowerCase();
   if ((ctrlKey || metaKey) && normalized === 'z') {
     return 'undo';
@@ -88,6 +88,9 @@ export function keyboardActionFromEvent({ key, ctrlKey, metaKey, shiftKey }: { k
   }
   if (normalized === 'arrowright') {
     return 'redo';
+  }
+  if (ctrlKey || metaKey || altKey) {
+    return null;
   }
   if (normalized === 'n') return 'new_game';
   if (normalized === 'r') return 'restart_seed';
