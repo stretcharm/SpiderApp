@@ -166,7 +166,7 @@ export function recordGameResult(progression: any, result: { mode: number; won: 
 
   if (globalStats.completed >= 20) {
     const winRate = globalStats.wins / globalStats.completed;
-    next.achievements.elite95After20 = winRate > 0.95;
+    next.achievements.elite95After20 = next.achievements.elite95After20 || winRate > 0.95;
   }
 
   const bestWinStreakAny = MODES.reduce((best, mode) => Math.max(best, (next.byMode[mode] as ModeStats).bestWinStreak || 0), 0);

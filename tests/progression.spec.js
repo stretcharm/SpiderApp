@@ -108,4 +108,51 @@ describe("progression", () => {
 			expect.objectContaining({ seed: "real-win", elapsedMs: 200000 })
 		]);
 	});
+
+	it("elite95After20 achievement does not regress once unlocked", () => {
+		// Regression: elite95After20 was reassigned every game after 20 were complete,
+		// revoking the achievement if win rate fell below 95%.
+		// It should remain unlocked once achieved, following the pattern of other
+		// single-event achievements like noHintHero and comeback.
+		let progression = createDefaultProgression();
+
+		// 20 wins to achieve 100% win rate and unlock elite95After20
+		for (let i = 0; i < 20; i += 1) {
+			progression = recordGameResult(progression, {
+				mode: 1,
+				won: true,
+				points: 500 + i,
+				moves: 100,
+				elapsedMs: 100000,
+				seed: `win-${i}`,
+				timestamp: i
+			});
+		}
+
+		expect(progression.achievements.elite95After20).toBe(true);
+
+		// 2 losses drop win rate to 18/22 = 81.8%, below 95%
+		progression = recordGameResult(progression, {
+			mode: 1,
+			won: false,
+			points: 100,
+			moves: 200,
+			elapsedMs: 150000,
+			seed: "loss-1",
+			timestamp: 20
+		});
+
+		progression = recordGameResult(progression, {
+			mode: 1,
+			won: false,
+			points: 100,
+			moves: 200,
+			elapsedMs: 150000,
+			seed: "loss-2",
+			timestamp: 21
+		});
+
+		// Achievement should still be true, not revoked
+		expect(progression.achievements.elite95After20).toBe(true);
+	});
 });
