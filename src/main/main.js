@@ -6,6 +6,7 @@ const { IPC_CHANNELS } = require('../shared/ipc-contracts');
 const { registerIpcHandlers, startSeedPoolWarmup } = require("./ipc");
 const { makeStorePaths, readJsonOrDefault, atomicWriteJson } = require("./persistence");
 const { normalizePreferences, createDefaultPreferences } = require("../shared/preferences-schema");
+const { resolveWindowBounds } = require("./window-bounds");
 
 const DEBUG_LOGS = process.env.SPIDER_DEBUG === '1';
 
@@ -97,8 +98,20 @@ function createWindow(startFullScreen = false, lastWindowState = null, storePath
         winHeight = b.height;
       }
       if (b && typeof b.x === 'number' && typeof b.y === 'number') {
-        winX = b.x;
-        winY = b.y;
+        // The monitor these bounds were saved on may no longer be
+        // connected; validate against the current display layout before
+        // trusting the restored position.
+        const displays = screen.getAllDisplays();
+        const primaryWorkArea = screen.getPrimaryDisplay().workArea;
+        const resolved = resolveWindowBounds(
+          { x: b.x, y: b.y, width: winWidth, height: winHeight },
+          displays,
+          primaryWorkArea
+        );
+        winWidth = resolved.width;
+        winHeight = resolved.height;
+        winX = resolved.x;
+        winY = resolved.y;
       }
     }
   } catch (_e) { void _e; }
