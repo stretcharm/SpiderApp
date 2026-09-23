@@ -119,7 +119,7 @@ function runBeam(mode: number, seed: string): AnalysisMetrics {
     if (expandedNodes >= MAX_EXPANDED_NODES) break;
 
     const seenThisLayer = new Set<string>();
-    const next: GameState[] = [];
+    const next: { state: GameState; health: number; sig: string }[] = [];
 
     for (const state of frontier) {
       if (expandedNodes >= MAX_EXPANDED_NODES) break;
@@ -128,30 +128,29 @@ function runBeam(mode: number, seed: string): AnalysisMetrics {
         if (child.status === "won") {
           return { solved: true, peak: Math.max(peak, boardHealth(child)), depthToFirstEmptyColumn };
         }
-        const signature = boardSignature(child);
-        if (seenThisLayer.has(signature)) continue;
-        seenThisLayer.add(signature);
-        next.push(child);
+        const sig = boardSignature(child);
+        if (seenThisLayer.has(sig)) continue;
+        seenThisLayer.add(sig);
+        next.push({ state: child, health: boardHealth(child), sig });
       }
     }
 
     if (next.length === 0) break;
 
     for (const child of next) {
-      const health = boardHealth(child);
-      if (health > peak) peak = health;
-      if (depthToFirstEmptyColumn === -1 && hasEmptyColumn(child)) {
+      if (child.health > peak) peak = child.health;
+      if (depthToFirstEmptyColumn === -1 && hasEmptyColumn(child.state)) {
         depthToFirstEmptyColumn = depth + 1;
       }
     }
 
     // Deterministic ordering: by health, then by signature as a stable tiebreak.
     next.sort((a, b) => {
-      const diff = boardHealth(b) - boardHealth(a);
+      const diff = b.health - a.health;
       if (diff !== 0) return diff;
-      return boardSignature(a) < boardSignature(b) ? -1 : 1;
+      return a.sig < b.sig ? -1 : 1;
     });
-    frontier = next.slice(0, BEAM_WIDTH);
+    frontier = next.slice(0, BEAM_WIDTH).map((child) => child.state);
   }
 
   return { solved: false, peak, depthToFirstEmptyColumn };
