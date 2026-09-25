@@ -4,6 +4,7 @@ const statusEl = document.getElementById("status") as any;
 const statusDetailEl = document.getElementById("statusDetail") as any;
 const stockPileEl = document.getElementById("stockPile") as any;
 const stockStackEl = document.getElementById("stockStack") as any;
+const stockCountEl = document.getElementById("stockCount");
 const completeRunSlotsEl = document.getElementById("completeRunSlots") as any;
 const helpDialogEl = document.getElementById("helpDialog") as any;
 const statsDialogEl = document.getElementById("statsDialog") as any;
@@ -535,6 +536,9 @@ const SUIT_INDEX_VISIBLE_RATIO = 0.13;
 // Face-down cards always show a fixed-pixel strip regardless of stack depth.
 // Increased to improve readability/counting of hidden cards at stack tops.
 const VISIBLE_DOWN_PX = 18;
+// Side Rails gives the columns the full window height, so face-up stacks fan
+// out to fill it, up to this visible fraction of each card.
+const SIDE_RAILS_MAX_VISIBLE_RATIO = 0.30;
 
 let state = null;
 let activeSeed = "";
@@ -3606,11 +3610,13 @@ function optimizeCardSizing() {
   } else if (cardSizePref === 'small') {
     sizeFactor = 0.72;
   }
-  // Side Rails already spends ~2 rails of width on the gutters, so use
-  // (nearly) the whole column for the card instead of leaving the classic
-  // in-column breathing room, which showed up as tinted board gutters.
-  if ((document.documentElement.dataset.layoutMode || 'classic') === 'side-rails') {
-    sizeFactor = Math.min(1, sizeFactor + 0.12);
+  // Side Rails already spends ~2 rails of width on the gutters, and has the
+  // full window height for the columns, so use (nearly) the whole column for
+  // the card instead of leaving the classic in-column breathing room, which
+  // showed up as tinted board gutters.
+  const sideRails = isSideRailsActive();
+  if (sideRails) {
+    sizeFactor = Math.min(1, sizeFactor + 0.18);
   }
   let cardWidth = Math.max(minCard, Math.round(colWidth * sizeFactor));
   // Reused by getCardDimensions()/getVisibleCardOffsets() later in the same
@@ -3634,13 +3640,22 @@ function optimizeCardSizing() {
   }));
   const bucketedTotal = Math.max(1, Math.ceil(maxTotalCards / STACK_SIZING_STEP) * STACK_SIZING_STEP);
 
+  // Computed up front (rather than after the signature check) because in
+  // Side Rails the fan fills the board height, so the overlap depends on
+  // every column's (bucketed) depth, not just the deepest one, and has to be
+  // part of the signature. Classic keeps its original deepest-column bucket.
+  const overlapUp = availableHeight > cardHeight
+    ? computeOverlapUp(cardHeight, availableHeight, densityPref, sideRails)
+    : null;
+
   const sizingSignature = [
     Math.round(cardWidth),
     Math.round(availableHeight),
     bucketedTotal,
     stackingMode,
     maxFaceUpCards,
-    densityPref
+    densityPref,
+    sideRails ? overlapUp : ''
   ].join('|');
   if (sizingSignature === lastSizingSignature) return;
   lastSizingSignature = sizingSignature;
@@ -3686,6 +3701,36 @@ function optimizeCardSizing() {
   }
   if (availableHeight <= cardHeight) return;
 
+  document.documentElement.style.setProperty('--card-overlap-up', `${overlapUp}px`);
+
+  // Face-down cards: fixed small strip (enough to count, not more).
+  const maxAllowedOverlapDown = Math.max(0, Math.round(cardHeight - 6));
+  const overlapDown = Math.min(Math.round(cardHeight - VISIBLE_DOWN_PX), maxAllowedOverlapDown);
+  document.documentElement.style.setProperty('--card-overlap-down', `${overlapDown}px`);
+
+  // These vars change here whenever the sizing signature changes (e.g. a
+  // column crosses a stack-depth bucket during play), independently of
+  // invalidateSizingConstantsCache(). Keep the cached copy in sync so
+  // getVisibleCardOffsets()/applyHoverTransforms() don't read a stale value.
+  if (cachedFisheyeConstants) {
+    cachedFisheyeConstants.overlapUp = overlapUp;
+    cachedFisheyeConstants.overlapDown = overlapDown;
+  }
+}
+
+// Mirrors the styles.css media query: Side Rails falls back to the Classic
+// layout below 900px even when it's the selected layout mode.
+function isSideRailsActive() {
+  return (document.documentElement.dataset.layoutMode || 'classic') === 'side-rails'
+    && window.matchMedia('(min-width: 900px)').matches;
+}
+
+// Overlap (px) between consecutive face-up cards: the preset visible strip,
+// shrunk until the most constraining column fits the board height. In Side
+// Rails the strip also grows up to SIDE_RAILS_MAX_VISIBLE_RATIO to fill the
+// full-height board, with each column's depth rounded up to the next
+// STACK_SIZING_STEP so a few more cards fit before the fan re-tightens.
+function computeOverlapUp(cardHeight, availableHeight, densityPref, sideRails) {
   // Default visible strip for face-up cards. Allow user preference to bias
   // the default visible ratio via stackingMode / preferences (compact|normal|expanded).
   let defaultRatio = COMPACT_VISIBLE_RATIO;
@@ -3711,7 +3756,10 @@ function optimizeCardSizing() {
     densityScale = largeDensityScale;
   }
 
-  const defaultVisibleUp = cardHeight * defaultRatio * densityScale;
+  let defaultVisibleUp = cardHeight * defaultRatio * densityScale;
+  if (sideRails) {
+    defaultVisibleUp = Math.max(defaultVisibleUp, cardHeight * SIDE_RAILS_MAX_VISIBLE_RATIO);
+  }
   const minVisiblePx = Math.max(10, Math.round(ABSOLUTE_MIN_VISIBLE_PX * densityScale));
   // Hard legibility floor (not scaled by density) keeps the rank+suit index
   // visible even in the most compressed columns.
@@ -3728,6 +3776,9 @@ function optimizeCardSizing() {
       upCount = Math.min(upCount, maxFaceUpCards);
     }
     if (upCount <= 1) continue; // single or empty up-stack: not a constraint
+    if (sideRails) {
+      upCount = Math.ceil(upCount / STACK_SIZING_STEP) * STACK_SIZING_STEP;
+    }
 
     // Space available for the (upCount âˆ’ 1) inter-card gaps in this column.
     const fixedHeight = downCount * VISIBLE_DOWN_PX + cardHeight;
@@ -3744,22 +3795,7 @@ function optimizeCardSizing() {
   }
 
   const visibleUp = Math.max(minVisibleUp, maxAllowedVisibleUp);
-  const overlapUp = Math.max(0, Math.round(cardHeight - visibleUp));
-  document.documentElement.style.setProperty('--card-overlap-up', `${overlapUp}px`);
-
-  // Face-down cards: fixed small strip (enough to count, not more).
-  const maxAllowedOverlapDown = Math.max(0, Math.round(cardHeight - 6));
-  const overlapDown = Math.min(Math.round(cardHeight - VISIBLE_DOWN_PX), maxAllowedOverlapDown);
-  document.documentElement.style.setProperty('--card-overlap-down', `${overlapDown}px`);
-
-  // These vars change here whenever the sizing signature changes (e.g. a
-  // column crosses a stack-depth bucket during play), independently of
-  // invalidateSizingConstantsCache(). Keep the cached copy in sync so
-  // getVisibleCardOffsets()/applyHoverTransforms() don't read a stale value.
-  if (cachedFisheyeConstants) {
-    cachedFisheyeConstants.overlapUp = overlapUp;
-    cachedFisheyeConstants.overlapDown = overlapDown;
-  }
+  return Math.max(0, Math.round(cardHeight - visibleUp));
 }
 
 let resizeTimeout = null;
@@ -4155,13 +4191,22 @@ function renderTopLane() {
   const dealCount = state.stockDeals.length;
   const stackVisible = Math.min(dealCount, 5);
   const { cardWidth } = getCardDimensions();
-  const horizOffset = Math.round(cardWidth * 0.08);
+  const stackOffset = Math.round(cardWidth * 0.08);
+  // The left rail is only a little wider than the stock card, so a
+  // horizontal fan would spill into the board; fan downwards instead.
+  const vertical = isSideRailsActive();
+  stockStackEl.style.height = vertical
+    ? `calc(var(--stock-card-width) * 250 / 180 + ${Math.max(0, stackVisible - 1) * stackOffset}px)`
+    : '';
+  if (stockCountEl) {
+    stockCountEl.textContent = dealCount === 1 ? '1 deal left' : `${dealCount} deals left`;
+  }
   const stockChildren = [];
   for (let i = 0; i < stackVisible; i += 1) {
     const back = document.createElement("div");
     back.className = "card-back-mini";
-    back.style.left = `${i * horizOffset}px`;
-    back.style.top = `0px`;
+    back.style.left = vertical ? `0px` : `${i * stackOffset}px`;
+    back.style.top = vertical ? `${i * stackOffset}px` : `0px`;
     const dummyBack = { id: `stock-back-${i}` };
     if (shouldUseDeferredArt(true)) {
       back.classList.add('pending-art');

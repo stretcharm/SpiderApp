@@ -889,6 +889,13 @@ select option:disabled {
   color: var(--ink-muted);
 }
 
+/* Deals-left count: only shown in the Side Rails layout (see below). */
+.stock-count {
+  display: none;
+  font-size: 0.7rem;
+  color: var(--ink-faint);
+}
+
 /* ── Completed-run slot row ──────────────────────────── */
 
 .complete-run-slots {
@@ -1521,6 +1528,27 @@ body.celebrate::before {
     grid-area: rail-left-top;
     align-self: start;
     justify-self: center;
+  }
+
+  /* renderTopLane() fans the stock backs downwards here and makes the stack
+     taller by the fan height, so size each back from its width rather than
+     the stack height. */
+  :root[data-layout-mode="side-rails"] .stock-stack .card-back-mini {
+    height: auto;
+    aspect-ratio: var(--card-aspect-ratio);
+  }
+
+  /* Once every deal is used the stack is empty; keep a card-shaped outline
+     so the rail doesn't look like it lost the stock. */
+  :root[data-layout-mode="side-rails"] .stock-stack:empty {
+    box-sizing: border-box;
+    border-radius: 10px;
+    border: 1.5px dashed var(--surface-border-strong);
+    background: rgba(255, 255, 255, 0.02);
+  }
+
+  :root[data-layout-mode="side-rails"] .stock-count {
+    display: block;
   }
 
   :root[data-layout-mode="side-rails"] .lane-status {
