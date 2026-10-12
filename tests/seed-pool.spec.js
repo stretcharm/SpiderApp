@@ -20,11 +20,10 @@ async function initWith(mode, entries) {
 }
 
 describe('seed pool takeSeed', () => {
-  it('returns null and keeps the pool intact when winnable is required but none pooled', async () => {
+  it('returns null and evicts the oldest entry when winnable is required but none pooled', async () => {
     await initWith(4, [entry('a', 'uncertain'), entry('b', 'uncertain')]);
     expect(seedPool.takeSeed(4, true)).toBeNull();
-    // Nothing was consumed: a non-winnable request still gets the first entry, then the second.
-    expect(seedPool.takeSeed(4, false).seed).toBe('a');
+    // The oldest entry was evicted so a refill can analyze a fresh seed.
     expect(seedPool.takeSeed(4, false).seed).toBe('b');
   });
 

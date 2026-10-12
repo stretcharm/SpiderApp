@@ -73,8 +73,10 @@ export function takeSeed(mode: number, preferWinnable?: boolean): PoolEntry | nu
   if (preferWinnable) {
     const found = pool.findIndex((e) => e.analysis && e.analysis.status === 'likely_winnable');
     if (found < 0) {
-      // No winnable entry pooled: return null (consuming nothing) so the
-      // renderer falls back to its live winnable-seed search.
+      // No winnable entry pooled: return null so the renderer falls back to
+      // its live winnable-seed search. Evict the oldest entry so refill (a
+      // no-op on a full pool) analyzes a fresh seed that may be winnable.
+      pool.shift();
       void refill(mode);
       return null;
     }

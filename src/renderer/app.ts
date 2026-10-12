@@ -1,6 +1,6 @@
 ﻿// @ts-nocheck
 import { computePersistKey } from '../shared/persist-key';
-import { shouldRecordAbandonLoss } from '../shared/abandon-loss';
+import { shouldRecordAbandonLoss, dealFlagsAfterRestart } from '../shared/abandon-loss';
 
 const boardEl = document.getElementById("board") as any;
 const statusEl = document.getElementById("status") as any;
@@ -78,6 +78,17 @@ async function maybePromptNewGameAfterWinNoSave(defaultMode) {
   // Show the same new-game prompt used after a restored win, but when
   // the last completed game marker exists without a valid saved snapshot.
   // This lets users pick number of suits before starting a new deal.
+  await showNewGamePrompt(
+    'Your last session finished with a completed game. Choose the number of suits for the next deal and start when ready.',
+    String(defaultMode || modeSelectEl.value || 1),
+    'after restored marker'
+  );
+}
+
+// Shows the new-game prompt dialog (pick suits, then start) shared by the
+// restored-win and win-marker-without-save flows, creating it on first use.
+// No-op if already open.
+async function showNewGamePrompt(message, defaultMode, errorContext) {
   let dlg = document.getElementById('newGamePromptDialog');
   if (!dlg) {
     dlg = document.createElement('dialog');
@@ -93,7 +104,7 @@ async function maybePromptNewGameAfterWinNoSave(defaultMode) {
         </div>
         <div class="settings-columns">
           <div class="settings-col-left">
-            <p>Your last session finished with a completed game. Choose the number of suits for the next deal and start when ready.</p>
+            <p class="new-game-prompt-message"></p>
             <label class="settings-row">
               Number of Suits
               <select id="newGameModeSelect">
@@ -113,41 +124,40 @@ async function maybePromptNewGameAfterWinNoSave(defaultMode) {
     document.body.appendChild(dlg);
   }
 
-  const modeSelect = dlg.querySelector('#newGameModeSelect');
-  if (modeSelect) modeSelect.value = String(defaultMode || modeSelectEl.value || 1);
-  try { enhanceSelects(dlg); } catch (e) { void e; }
-
   if (dlg.open) return;
+  const messageEl = dlg.querySelector('.new-game-prompt-message');
+  if (messageEl) messageEl.textContent = message;
+  const modeSelect = dlg.querySelector('#newGameModeSelect');
+  if (modeSelect) modeSelect.value = defaultMode;
+  try { enhanceSelects(dlg); } catch (e) { void e; }
   // Reset so Escape/backdrop close doesn't reuse a previous 'start' choice.
   dlg.returnValue = '';
+
+  const startNew = async (context) => {
+    try {
+      await startNewGame(getSeedForNewGame());
+    } catch (err) {
+      console.error(`Failed to start new game ${context}:`, err);
+      try { window.alert('Failed to start new game: ' + (err && err.message ? err.message : String(err))); } catch (e) { void e; }
+    }
+  };
 
   try {
     dlg.showModal();
     dlg.addEventListener('close', async function onclose() {
       try { dlg.removeEventListener('close', onclose); } catch (e) { void e; }
-      const rv = dlg.returnValue;
-      if (rv === 'start') {
-        const chosenMode = Number((modeSelect && modeSelect.value) || modeSelectEl.value || defaultMode || 1);
+      if (dlg.returnValue === 'start') {
+        const chosenMode = Number((modeSelect && modeSelect.value) || defaultMode);
         if (modeSelectEl) modeSelectEl.value = String(chosenMode);
-        try {
-          await startNewGame(getSeedForNewGame());
-        } catch (err) {
-          console.error('Failed to start new game after restored marker:', err);
-          try { window.alert('Failed to start new game: ' + (err && err.message ? err.message : String(err))); } catch (e) { void e; }
-        }
+        await startNew(errorContext);
       } else {
         setStatusDetail('Last game was already completed. Start a new game when you are ready.');
       }
     }, { once: true });
   } catch (err) {
-    const shouldStartNew = window.confirm('You completed your last game. Start a new game now?');
-    if (shouldStartNew) {
-      try {
-        await startNewGame(getSeedForNewGame());
-      } catch (err2) {
-        console.error('Failed to start new game after restored marker (fallback):', err2);
-        try { window.alert('Failed to start new game: ' + (err2 && err2.message ? err2.message : String(err2))); } catch (e) { void e; }
-      }
+    // Fallback to native confirm if <dialog> is unavailable
+    if (window.confirm('You completed your last game. Start a new game now?')) {
+      await startNew(`${errorContext} (fallback)`);
     } else {
       setStatusDetail('Last game was already completed. Start a new game when you are ready.');
     }
@@ -598,6 +608,9 @@ let completionRecorded = false;
 // completionRecorded it is not recomputed on undo/redo, so undoing out of a
 // dead end and hitting another one can't record a second loss for one deal.
 let lossRecordedForDeal = false;
+// True when the current deal was played (moves made) before a restart, so
+// abandoning it after the restart still counts as a loss.
+let dealPlayedBeforeRestart = false;
 // Guards against overlapping startNewGame() calls (e.g. double-pressing "New
 // Game") and blocks board input while a new game is being prepared, since
 // that preparation can await a seed search that takes a while.
@@ -2235,15 +2248,17 @@ async function startNewGameNow(seedInput, options?: { isRestart?: boolean }) {
   let presetAnalysis = (resolvedInput && typeof resolvedInput === 'object') ? (resolvedInput.analysis || null) : null;
 
   const mode = Number(modeSelectEl.value);
+  const isRestart = !!(options && options.isRestart);
 
   // Winnable analysis: use the seed pool's precomputed result when supplied,
   // otherwise fall back to an on-demand analysis (or a live search in
   // guarantee mode) so the seed still ends up with a difficulty estimate.
+  // A restart replays the given seed, so it never runs the guarantee search.
   let resolvedSeed = seed;
   let winnabilityResult = presetAnalysis;
 
   if (!winnabilityResult) {
-    if (winnableGuaranteeMode) {
+    if (winnableGuaranteeMode && !isRestart) {
       // Need a seed the rollout-based estimate doesn't reject.
       if (window.spiderEngine && window.spiderEngine.findWinnableSeedAsync) {
         const found = await window.spiderEngine.findWinnableSeedAsync(mode, 25);
@@ -2274,15 +2289,10 @@ async function startNewGameNow(seedInput, options?: { isRestart?: boolean }) {
   // state is swapped in below): if the game that was in progress before we
   // started preparing this one is still in progress — i.e. it wasn't won or
   // lost while we were waiting on the seed search/analysis above — count
-  // abandoning it as a loss. Restarting the current seed never does.
-  if (state && shouldRecordAbandonLoss({
-    isRestart: !!(options && options.isRestart),
-    status: state.status,
-    moves: state.moves,
-    completionRecorded,
-    lossRecordedForDeal,
-    alreadyWon: recordedSeeds.has(`${state.mode}:${activeSeed}`)
-  })) {
+  // abandoning it as a loss. Restarting the same deal never does; a "restart"
+  // that ends up on a different deal (e.g. the suit count changed) is a new game.
+  const sameDeal = isRestart && !!state && resolvedSeed === activeSeed && mode === state.mode;
+  if (state && willAbandonRecordLoss(sameDeal)) {
     if (window.spiderProgression && window.spiderProgression.recordGameResult) {
       progressionState = window.spiderProgression.recordGameResult(progressionState, {
         mode: state.mode,
@@ -2299,6 +2309,18 @@ async function startNewGameNow(seedInput, options?: { isRestart?: boolean }) {
     completionRecorded = true;
   }
 
+  // A restart replays the same deal: keep its "played" and "loss recorded"
+  // marks so New Game after a restart still counts the abandon, at most once.
+  // The loss-revert snapshot is not carried: the free restart is only for
+  // undoing out of the dead end itself, not for a replay from the start.
+  const carried = dealFlagsAfterRestart({
+    sameDeal,
+    status: state && state.status,
+    moves: state ? state.moves : 0,
+    playedBeforeRestart: dealPlayedBeforeRestart,
+    lossRecordedForDeal
+  });
+
   activeSeed = resolvedSeed;
   // Remember the analysis for the currently active seed so UI (help) can display it.
   currentWinnabilityAnalysis = winnabilityResult || null;
@@ -2313,7 +2335,8 @@ async function startNewGameNow(seedInput, options?: { isRestart?: boolean }) {
   timerPaused = false;
   lastRenderedElapsedSecond = -1;
   completionRecorded = false;
-  lossRecordedForDeal = false;
+  lossRecordedForDeal = carried.lossRecordedForDeal;
+  dealPlayedBeforeRestart = carried.playedBeforeRestart;
   // Clear any previous victory flyers so a fresh board is shown for the new game.
   removeAllVictoryFlyers();
   pendingVictoryReturnAnimation = null;
@@ -2515,10 +2538,15 @@ function handleDealStock() {
 // Restarting never records an abandon loss itself; skipConfirm suppresses the
 // prompt since the player already chose this in the "Out of undos" dialog.
 function restartSeedWithoutLoss() {
+  // Don't revert the loss unless the restart can actually start.
+  if (newGameInFlight) return;
   const seedToRestart = activeSeed;
   if (lastLossRevertState) {
     progressionState = lastLossRevertState.progression;
     lastLossRevertState = null;
+    // The loss is gone, so the restarted deal starts with a clean slate.
+    lossRecordedForDeal = false;
+    dealPlayedBeforeRestart = false;
     persistProgression();
     renderStatisticsDialog();
   }
@@ -2585,9 +2613,10 @@ function undoMove() {
   debugLog('[debug] undoMove start: historyPast=', historyPast.length, 'historyFuture=', historyFuture.length);
   if (historyPast.length === 0) {
     // Offer the free restart only after a genuine engine-detected dead end
-    // whose loss can still be reverted (lastLossRevertState). History that
-    // merely ran out (depth caps, restored saves) gets the plain message.
-    if (lastLossRevertState) {
+    // whose loss can still be reverted (lastLossRevertState), once the player
+    // has undone back out of it (redo history exists). History that merely
+    // ran out (depth caps) or a fresh restart gets the plain message.
+    if (lastLossRevertState && historyFuture.length > 0) {
       showRestartWithoutLossDialog();
     } else {
       setStatusDetail("No undo history.");
@@ -2771,6 +2800,12 @@ function handleCompletion(previousStatus) {
     completionRecorded = true;
     setStatusDetail(`No more legal moves. Score ${state.score} · ${state.moves} moves · ${formatElapsed(elapsedMs())}.`);
     return;
+  }
+
+  // A win after undoing out of this deal's dead end overturns that loss:
+  // revert it so the deal counts once, as a win.
+  if (state.status === 'won' && lastLossRevertState) {
+    progressionState = lastLossRevertState.progression;
   }
 
   // Keep a way to revert this loss's stats: if the player later undoes all
@@ -2986,7 +3021,10 @@ function buildSnapshot() {
     maxFaceUpCards,
     winnableGuaranteeMode
     ,
-    recordedSeeds: Array.from(recordedSeeds)
+    recordedSeeds: Array.from(recordedSeeds),
+    lossRecordedForDeal,
+    dealPlayedBeforeRestart,
+    lastLossRevertState
   };
 }
 
@@ -3004,7 +3042,8 @@ function buildPersistKeyArgs() {
     stackingMode,
     maxFaceUpCards,
     winnableGuaranteeMode,
-    recordedSeedsRevision
+    recordedSeedsRevision,
+    lossTracking: `${lossRecordedForDeal}|${dealPlayedBeforeRestart}|${!!lastLossRevertState}`
   };
 }
 
@@ -3121,12 +3160,16 @@ async function restoreFromPersistence() {
   timerPaused = false;
   lastRenderedElapsedSecond = -1;
   completionRecorded = state.status !== "in_progress";
-  // The loss-revert snapshot is not persisted, so a restored game can't offer
-  // the free restart; also drop any snapshot left from the previous session.
-  lastLossRevertState = null;
-  // Any lost position in the restored (bounded) history means this deal
-  // already recorded its loss.
-  lossRecordedForDeal = [state, ...historyPast, ...historyFuture].some((s) => s && s.status === 'lost');
+  // Per-deal loss tracking. Saves from before these fields existed fall back
+  // to: no revert snapshot, and a loss recorded if any lost position remains
+  // in the restored (bounded) history.
+  lastLossRevertState = (savedGame.lastLossRevertState && savedGame.lastLossRevertState.progression)
+    ? savedGame.lastLossRevertState
+    : null;
+  lossRecordedForDeal = typeof savedGame.lossRecordedForDeal === 'boolean'
+    ? savedGame.lossRecordedForDeal
+    : [state, ...historyPast, ...historyFuture].some((s) => s && s.status === 'lost');
+  dealPlayedBeforeRestart = savedGame.dealPlayedBeforeRestart === true;
   // Restore recordedSeeds so we don't double-count wins on undo/replay
   // Version < 3 used bare seed strings; version >= 3 uses "${mode}:${seed}" keys.
   // Drop legacy entries on restore (they lack mode information).
@@ -4408,6 +4451,20 @@ async function toggleFullscreen() {
   }
 }
 
+// Whether leaving the current deal now (new game, or restart if isRestart)
+// would record an abandon loss.
+function willAbandonRecordLoss(isRestart) {
+  return shouldRecordAbandonLoss({
+    isRestart,
+    status: state.status,
+    moves: state.moves,
+    playedBeforeRestart: dealPlayedBeforeRestart,
+    completionRecorded,
+    lossRecordedForDeal,
+    alreadyWon: recordedSeeds.has(`${state.mode}:${activeSeed}`)
+  });
+}
+
 function isGameActive() {
   return state && state.status === "in_progress" && state.moves > 0;
 }
@@ -4416,21 +4473,14 @@ function confirmAndStartNewGame(seed, options?: { isRestart?: boolean; skipConfi
   if (newGameInFlight) {
     return false;
   }
+  const isRestart = !!(options && options.isRestart);
+  const willRecordLoss = !!state && willAbandonRecordLoss(isRestart);
   if (
     !(options && options.skipConfirm) &&
     userPreferences &&
     userPreferences.accessibility.confirmNewGame &&
-    isGameActive()
+    (isGameActive() || willRecordLoss)
   ) {
-    const isRestart = !!(options && options.isRestart);
-    const willRecordLoss = shouldRecordAbandonLoss({
-      isRestart,
-      status: state.status,
-      moves: state.moves,
-      completionRecorded,
-      lossRecordedForDeal,
-      alreadyWon: recordedSeeds.has(`${state.mode}:${activeSeed}`)
-    });
     const ok = window.confirm(
       isRestart
         ? "Restart this deal? Your current progress will be lost."
@@ -4466,85 +4516,11 @@ async function maybePromptNewGameAfterRestore() {
 
   // Use an in-app dialog so users can pick the number of suits before
   // starting a new game and so starting is robust (with error handling).
-  let dlg = document.getElementById('newGamePromptDialog');
-  if (!dlg) {
-    dlg = document.createElement('dialog');
-    dlg.id = 'newGamePromptDialog';
-    dlg.className = 'settings-dialog';
-    dlg.innerHTML = `
-      <form method="dialog" class="settings-panel new-game-prompt">
-        <div class="settings-header">
-          <h2>Start a new game?</h2>
-          <div class="settings-header-actions">
-            <button type="submit" value="cancel" class="settings-close" aria-label="Close">✕</button>
-          </div>
-        </div>
-        <div class="settings-columns">
-          <div class="settings-col-left">
-            <p>You completed your last game. Choose the number of suits for the next deal and start when ready.</p>
-            <label class="settings-row">
-              Number of Suits
-              <select id="newGameModeSelect">
-                <option value="1">1 Suit (Easy)</option>
-                <option value="2">2 Suits (Medium)</option>
-                <option value="4">4 Suits (Hard)</option>
-              </select>
-            </label>
-          </div>
-        </div>
-        <menu class="dialog-actions">
-          <button id="newGameStartBtn" type="submit" value="start" class="primary">Start</button>
-          <button type="submit" value="cancel">Cancel</button>
-        </menu>
-      </form>
-    `;
-    document.body.appendChild(dlg);
-  }
-
-  const modeSelect = dlg.querySelector('#newGameModeSelect');
-  if (modeSelect) modeSelect.value = String(modeSelectEl.value || state.mode || 1);
-  try { enhanceSelects(dlg); } catch (e) { void e; }
-
-  if (dlg.open) return;
-  // Reset so Escape/backdrop close doesn't reuse a previous 'start' choice.
-  dlg.returnValue = '';
-
-  try {
-    debugLog('[debug] maybePromptNewGameAfterRestore: calling dlg.showModal()');
-    dlg.showModal();
-    debugLog('[debug] maybePromptNewGameAfterRestore: dlg.showModal() returned');
-    dlg.addEventListener('close', async function onclose() {
-      try { dlg.removeEventListener('close', onclose); } catch (e) { void e; }
-      const rv = dlg.returnValue;
-      if (rv === 'start') {
-        const chosenMode = Number((modeSelect && modeSelect.value) || modeSelectEl.value || state.mode || 1);
-        if (modeSelectEl) modeSelectEl.value = String(chosenMode);
-        try {
-          await startNewGame(getSeedForNewGame());
-        } catch (err) {
-          console.error('Failed to start new game after restore:', err);
-          try { window.alert('Failed to start new game: ' + (err && err.message ? err.message : String(err))); } catch (e) { void e; }
-        }
-      } else {
-        setStatusDetail('Last game was already completed. Start a new game when you are ready.');
-      }
-    }, { once: true });
-  } catch (err) {
-    debugLog('[debug] maybePromptNewGameAfterRestore: dlg.showModal() threw', err);
-    // Fallback to native confirm if <dialog> is unavailable
-    const shouldStartNew = window.confirm('You completed your last game. Start a new game now?');
-    if (shouldStartNew) {
-      try {
-        await startNewGame(getSeedForNewGame());
-        debugLog('[debug] maybePromptNewGameAfterRestore: fallback confirm -> started new game');
-      } catch (err2) {
-        console.error('Failed to start new game after restore (fallback):', err2);
-        try { window.alert('Failed to start new game: ' + (err2 && err2.message ? err2.message : String(err2))); } catch (e) { void e; }
-      }
-    } else {
-      setStatusDetail('Last game was already completed. Start a new game when you are ready.');
-    }
-  }
+  await showNewGamePrompt(
+    'You completed your last game. Choose the number of suits for the next deal and start when ready.',
+    String(modeSelectEl.value || state.mode || 1),
+    'after restore'
+  );
 }
 
 function wireControls() {
@@ -4599,7 +4575,9 @@ function wireControls() {
             achievements: { wins10: false, wins100: false, elite95After20: false }
           };
         }
-        // Clear recorded seed tracking
+        // Clear recorded seed tracking; a loss-revert snapshot would restore
+        // the pre-reset stats.
+        lastLossRevertState = null;
         recordedSeeds.clear();
         recordedSeedsRevision++;
         persistProgression();
@@ -5120,7 +5098,20 @@ function enhanceSelects(rootEl) {
   if (!rootEl) return;
   const selects = Array.from(rootEl.querySelectorAll('select'));
   selects.forEach((sel) => {
-    if (sel.dataset.themed === '1') return;
+    if (sel.dataset.themed === '1') {
+      // Already enhanced: resync the label/selection in case the value was
+      // set programmatically since.
+      const themedWrapper = sel.nextElementSibling;
+      if (themedWrapper && themedWrapper.classList.contains('themed-select-wrapper')) {
+        const themedButton = themedWrapper.querySelector('.themed-select-button');
+        if (themedButton) themedButton.textContent = sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].text : '';
+        themedWrapper.querySelectorAll('.themed-select-option').forEach((it) => {
+          if (it.dataset.value === sel.value) it.setAttribute('aria-selected', 'true');
+          else it.removeAttribute('aria-selected');
+        });
+      }
+      return;
+    }
     // Hide native select visually but keep it in DOM for value/ids
     sel.style.position = 'absolute';
     sel.style.left = '-9999px';
