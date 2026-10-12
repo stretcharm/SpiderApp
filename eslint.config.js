@@ -45,7 +45,10 @@ module.exports = [
         it: "readonly",
         expect: "readonly",
         setTimeout: "readonly",
-        Buffer: "readonly"
+        Buffer: "readonly",
+        vi: "readonly",
+        beforeEach: "readonly",
+        afterEach: "readonly"
       }
     }
   }

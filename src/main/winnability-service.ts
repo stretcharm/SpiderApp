@@ -37,6 +37,13 @@ let nextId = 1;
 const pending = new Map<number, PendingEntry>();
 const analyzeCache = createLruCache<string, any>(50);
 
+// Outer wall-clock safety net only (see src/engine/winnability.ts, which now
+// uses a deterministic node-count budget internally). This just guards against
+// a pathologically slow/starved machine hanging a caller forever; if it fires,
+// we report "uncertain" instead of waiting on (or returning) a partial rating.
+const ANALYZE_SAFETY_TIMEOUT_MS = 5000;
+const UNCERTAIN_RESULT = { status: 'uncertain', runsCompleted: 0, difficulty: 'challenging', score: 50, winRate: 0 };
+
 function getWorker(): Worker {
   if (worker) return worker;
 
@@ -92,10 +99,19 @@ export function analyze(mode: number, seed: string): Promise<any> {
   const cached = analyzeCache.get(cacheKey);
   if (cached !== undefined) return Promise.resolve(cached);
 
-  return sendRequest('analyze', mode, seed).then((result) => {
+  const request = sendRequest('analyze', mode, seed).then((result) => {
     analyzeCache.set(cacheKey, result);
     return result;
   });
+  // Swallow a late rejection/resolution after the safety timeout already won
+  // the race below, so it doesn't surface as an unhandled rejection.
+  request.catch(() => {});
+
+  const timeout = new Promise<any>((resolve) => {
+    setTimeout(() => resolve(UNCERTAIN_RESULT), ANALYZE_SAFETY_TIMEOUT_MS);
+  });
+
+  return Promise.race([request, timeout]);
 }
 
 export function find(mode: number, maxAttempts?: number): Promise<any> {

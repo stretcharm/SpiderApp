@@ -266,7 +266,7 @@ const ASSET_BASE = '../../assets/cards';
 
 // Save format version. Bump this whenever the snapshot schema changes in a
 // backwards-incompatible way, and add a migration branch in restoreFromPersistence.
-const CURRENT_SAVE_VERSION = 2;
+const CURRENT_SAVE_VERSION = 3;
 
 const PIP_POSITIONS = {
   1: [[90, 126]],
@@ -2500,7 +2500,7 @@ function restartSeedWithoutLoss() {
   if (lastLossRevertState) {
     progressionState = lastLossRevertState.progression;
     if (!lastLossRevertState.wasRecordedSeed && lastLossRevertState.seed) {
-      recordedSeeds.delete(lastLossRevertState.seed);
+      recordedSeeds.delete(`${lastLossRevertState.mode}:${lastLossRevertState.seed}`);
       recordedSeedsRevision++;
     }
     lastLossRevertState = null;
@@ -2739,8 +2739,8 @@ function handleCompletion(previousStatus) {
     return;
   }
 
-  // If we've already recorded a win for this seed, skip recording again
-  if (state.status === 'won' && activeSeed && recordedSeeds.has(activeSeed)) {
+  // If we've already recorded a win for this seed in this mode, skip recording again
+  if (state.status === 'won' && activeSeed && recordedSeeds.has(`${state.mode}:${activeSeed}`)) {
     completionRecorded = true;
     renderStatisticsDialog();
     setStatusDetail("Game won. This result was already recorded earlier and won't be added again.");
@@ -2751,7 +2751,7 @@ function handleCompletion(previousStatus) {
   // the way back to an empty history and is still stuck, they never had a
   // real chance to avoid this result, so let them restart the seed for free.
   lastLossRevertState = (state.status === "lost")
-    ? { progression: structuredClone(progressionState), seed: activeSeed, wasRecordedSeed: recordedSeeds.has(activeSeed) }
+    ? { progression: structuredClone(progressionState), seed: activeSeed, mode: state.mode, wasRecordedSeed: recordedSeeds.has(`${state.mode}:${activeSeed}`) }
     : null;
 
   progressionState = window.spiderProgression.recordGameResult(progressionState, {
@@ -2766,10 +2766,10 @@ function handleCompletion(previousStatus) {
   });
   completionRecorded = true;
   persistProgression();
-  // Mark this seed as recorded so subsequent re-wins (after undo) are ignored
+  // Mark this seed as recorded in this mode so subsequent re-wins (after undo) are ignored
   try {
     if (activeSeed) {
-      recordedSeeds.add(activeSeed);
+      recordedSeeds.add(`${state.mode}:${activeSeed}`);
       recordedSeedsRevision++;
     }
     // Persist the game snapshot so recordedSeeds is stored on disk
@@ -3063,9 +3063,9 @@ async function restoreFromPersistence() {
     return false;
   }
 
-  // Version guard — accept v1 (larger history arrays, compatible) and current v2.
+  // Version guard — accept v1 (larger history arrays, compatible), v2, and current v3.
   // Unknown/future versions are not safe to restore.
-  const SUPPORTED_SAVE_VERSIONS = [1, 2];
+  const SUPPORTED_SAVE_VERSIONS = [1, 2, 3];
   if (!SUPPORTED_SAVE_VERSIONS.includes(savedGame.version)) {
     console.warn(`[persistence] Unsupported save version ${savedGame.version}. Starting new game.`);
     return false;
@@ -3092,8 +3092,14 @@ async function restoreFromPersistence() {
   lastRenderedElapsedSecond = -1;
   completionRecorded = state.status !== "in_progress";
   // Restore recordedSeeds so we don't double-count wins on undo/replay
+  // Version < 3 used bare seed strings; version >= 3 uses "${mode}:${seed}" keys.
+  // Drop legacy entries on restore (they lack mode information).
   try {
-    recordedSeeds = new Set(Array.isArray(savedGame.recordedSeeds) ? savedGame.recordedSeeds : []);
+    if (savedGame.version >= 3 && Array.isArray(savedGame.recordedSeeds)) {
+      recordedSeeds = new Set(savedGame.recordedSeeds);
+    } else {
+      recordedSeeds = new Set();
+    }
   } catch {
     recordedSeeds = new Set();
   }
