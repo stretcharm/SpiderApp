@@ -1,5 +1,6 @@
 ﻿// @ts-nocheck
 import { computePersistKey } from '../shared/persist-key';
+import { shouldRecordAbandonLoss } from '../shared/abandon-loss';
 
 const boardEl = document.getElementById("board") as any;
 const statusEl = document.getElementById("status") as any;
@@ -588,11 +589,15 @@ let progressionState = {
     comeback: false
   }
 };
-// Track seeds for which we've already recorded progression to avoid double-counting
+// Track seeds ("${mode}:${seed}") already recorded as wins to avoid double-counting re-wins
 let recordedSeeds = new Set();
 // Bumped on every recordedSeeds add/delete/clear so the save dedup key changes too.
 let recordedSeedsRevision = 0;
 let completionRecorded = false;
+// True once a loss has been recorded for the current deal. Unlike
+// completionRecorded it is not recomputed on undo/redo, so undoing out of a
+// dead end and hitting another one can't record a second loss for one deal.
+let lossRecordedForDeal = false;
 // Guards against overlapping startNewGame() calls (e.g. double-pressing "New
 // Game") and blocks board input while a new game is being prepared, since
 // that preparation can await a seed search that takes a while.
@@ -2208,7 +2213,7 @@ function renderStatisticsDialog() {
   statsDialogRenderKey = cacheKey;
 }
 
-async function startNewGame(seedInput, options?: { skipAbandonLossRecord?: boolean }) {
+async function startNewGame(seedInput, options?: { isRestart?: boolean }) {
   // Ignore re-entrant calls (e.g. double-pressing "New Game") while a new
   // game is already being prepared; the awaits below can take a while.
   if (newGameInFlight) {
@@ -2222,7 +2227,7 @@ async function startNewGame(seedInput, options?: { skipAbandonLossRecord?: boole
   }
 }
 
-async function startNewGameNow(seedInput, options?: { skipAbandonLossRecord?: boolean }) {
+async function startNewGameNow(seedInput, options?: { isRestart?: boolean }) {
   // seedInput may be a plain seed string, a {seed, analysis} pool entry, or a
   // Promise of either (callers can pass getSeedForNewGame() directly).
   const resolvedInput = await seedInput;
@@ -2269,9 +2274,15 @@ async function startNewGameNow(seedInput, options?: { skipAbandonLossRecord?: bo
   // state is swapped in below): if the game that was in progress before we
   // started preparing this one is still in progress — i.e. it wasn't won or
   // lost while we were waiting on the seed search/analysis above — count
-  // abandoning it as a loss, unless the caller explicitly opted out (the
-  // "restart for free" flow).
-  if (!(options && options.skipAbandonLossRecord) && state && state.status === 'in_progress' && state.moves > 0 && !completionRecorded) {
+  // abandoning it as a loss. Restarting the current seed never does.
+  if (state && shouldRecordAbandonLoss({
+    isRestart: !!(options && options.isRestart),
+    status: state.status,
+    moves: state.moves,
+    completionRecorded,
+    lossRecordedForDeal,
+    alreadyWon: recordedSeeds.has(`${state.mode}:${activeSeed}`)
+  })) {
     if (window.spiderProgression && window.spiderProgression.recordGameResult) {
       progressionState = window.spiderProgression.recordGameResult(progressionState, {
         mode: state.mode,
@@ -2302,6 +2313,7 @@ async function startNewGameNow(seedInput, options?: { skipAbandonLossRecord?: bo
   timerPaused = false;
   lastRenderedElapsedSecond = -1;
   completionRecorded = false;
+  lossRecordedForDeal = false;
   // Clear any previous victory flyers so a fresh board is shown for the new game.
   removeAllVictoryFlyers();
   pendingVictoryReturnAnimation = null;
@@ -2498,24 +2510,19 @@ function handleDealStock() {
   }
 }
 
-// Restarts the current seed without counting it against the loss record.
-// If a loss was already recorded this game (lastLossRevertState, set when
-// the engine detected no legal moves left), that stats update is reverted
-// first; otherwise the game is simply still in progress and the normal
-// "abandoning counts as a loss" recording is skipped for this restart.
+// Restarts the current seed and reverts the loss recorded for this deal
+// (lastLossRevertState, set when the engine detected no legal moves left).
+// Restarting never records an abandon loss itself; skipConfirm suppresses the
+// prompt since the player already chose this in the "Out of undos" dialog.
 function restartSeedWithoutLoss() {
   const seedToRestart = activeSeed;
   if (lastLossRevertState) {
     progressionState = lastLossRevertState.progression;
-    if (!lastLossRevertState.wasRecordedSeed && lastLossRevertState.seed) {
-      recordedSeeds.delete(`${lastLossRevertState.mode}:${lastLossRevertState.seed}`);
-      recordedSeedsRevision++;
-    }
     lastLossRevertState = null;
     persistProgression();
     renderStatisticsDialog();
   }
-  confirmAndStartNewGame(seedToRestart, { skipAbandonLossRecord: true });
+  confirmAndStartNewGame(seedToRestart, { isRestart: true, skipConfirm: true });
 }
 
 function showRestartWithoutLossDialog() {
@@ -2534,7 +2541,7 @@ function showRestartWithoutLossDialog() {
         </div>
         <div class="settings-columns">
           <div class="settings-col-left">
-            <p>You're out of undo history for this deal. You can restart this same seed without it counting against your loss record, or keep playing forward (leaving it unfinished will count as a loss).</p>
+            <p>You're out of undo history for this deal, which already reached a dead end. You can restart this same seed and have that loss removed from your record, or keep playing (the loss stays recorded).</p>
           </div>
         </div>
         <menu class="dialog-actions">
@@ -2563,7 +2570,7 @@ function showRestartWithoutLossDialog() {
     }, { once: true });
   } catch (err) {
     // Fallback if <dialog> is unavailable.
-    if (window.confirm('No undo history left. Restart this seed without counting it as a loss?')) {
+    if (window.confirm('No undo history left. Restart this seed and remove the recorded loss?')) {
       restartSeedWithoutLoss();
     } else {
       setStatusDetail("No undo history.");
@@ -2577,12 +2584,10 @@ function undoMove() {
   }
   debugLog('[debug] undoMove start: historyPast=', historyPast.length, 'historyFuture=', historyFuture.length);
   if (historyPast.length === 0) {
-    // Offer the free-restart option whenever there's actually something to
-    // walk away from: moves played this game, redo history from earlier
-    // undos, or a loss already recorded (see lastLossRevertState). A truly
-    // untouched fresh deal just gets the plain message.
-    const hasSomethingToRestartFrom = (state && state.moves > 0) || historyFuture.length > 0 || !!lastLossRevertState;
-    if (hasSomethingToRestartFrom) {
+    // Offer the free restart only after a genuine engine-detected dead end
+    // whose loss can still be reverted (lastLossRevertState). History that
+    // merely ran out (depth caps, restored saves) gets the plain message.
+    if (lastLossRevertState) {
       showRestartWithoutLossDialog();
     } else {
       setStatusDetail("No undo history.");
@@ -2759,11 +2764,20 @@ function handleCompletion(previousStatus) {
     return;
   }
 
+  // One deal records at most one loss, even if the player undoes out of a
+  // dead end and reaches another. Keeps lastLossRevertState pointing at the
+  // first (only) recorded loss.
+  if (state.status === 'lost' && lossRecordedForDeal) {
+    completionRecorded = true;
+    setStatusDetail(`No more legal moves. Score ${state.score} · ${state.moves} moves · ${formatElapsed(elapsedMs())}.`);
+    return;
+  }
+
   // Keep a way to revert this loss's stats: if the player later undoes all
   // the way back to an empty history and is still stuck, they never had a
   // real chance to avoid this result, so let them restart the seed for free.
   lastLossRevertState = (state.status === "lost")
-    ? { progression: structuredClone(progressionState), seed: activeSeed, mode: state.mode, wasRecordedSeed: recordedSeeds.has(`${state.mode}:${activeSeed}`) }
+    ? { progression: structuredClone(progressionState) }
     : null;
 
   progressionState = window.spiderProgression.recordGameResult(progressionState, {
@@ -2777,10 +2791,14 @@ function handleCompletion(previousStatus) {
     timestamp: Date.now()
   });
   completionRecorded = true;
+  if (state.status === 'lost') {
+    lossRecordedForDeal = true;
+  }
   persistProgression();
-  // Mark this seed as recorded in this mode so subsequent re-wins (after undo) are ignored
+  // Mark this seed as won in this mode so subsequent re-wins (after undo) are
+  // ignored. Losses are not tracked here so they can't block a later win.
   try {
-    if (activeSeed) {
+    if (activeSeed && state.status === 'won') {
       recordedSeeds.add(`${state.mode}:${activeSeed}`);
       recordedSeedsRevision++;
     }
@@ -3103,6 +3121,12 @@ async function restoreFromPersistence() {
   timerPaused = false;
   lastRenderedElapsedSecond = -1;
   completionRecorded = state.status !== "in_progress";
+  // The loss-revert snapshot is not persisted, so a restored game can't offer
+  // the free restart; also drop any snapshot left from the previous session.
+  lastLossRevertState = null;
+  // Any lost position in the restored (bounded) history means this deal
+  // already recorded its loss.
+  lossRecordedForDeal = [state, ...historyPast, ...historyFuture].some((s) => s && s.status === 'lost');
   // Restore recordedSeeds so we don't double-count wins on undo/replay
   // Version < 3 used bare seed strings; version >= 3 uses "${mode}:${seed}" keys.
   // Drop legacy entries on restore (they lack mode information).
@@ -3588,7 +3612,7 @@ function bindKeyboard() {
     } else if (action === "new_game") {
       confirmAndStartNewGame(getSeedForNewGame());
     } else if (action === "restart_seed") {
-      confirmAndStartNewGame(activeSeed);
+      confirmAndStartNewGame(activeSeed, { isRestart: true });
     } else if (action === "deal_stock") {
       handleDealStock();
     } else if (action === "hint") {
@@ -4388,18 +4412,31 @@ function isGameActive() {
   return state && state.status === "in_progress" && state.moves > 0;
 }
 
-function confirmAndStartNewGame(seed, options?: { skipAbandonLossRecord?: boolean }) {
+function confirmAndStartNewGame(seed, options?: { isRestart?: boolean; skipConfirm?: boolean }) {
   if (newGameInFlight) {
     return false;
   }
   if (
-    !(options && options.skipAbandonLossRecord) &&
+    !(options && options.skipConfirm) &&
     userPreferences &&
     userPreferences.accessibility.confirmNewGame &&
     isGameActive()
   ) {
+    const isRestart = !!(options && options.isRestart);
+    const willRecordLoss = shouldRecordAbandonLoss({
+      isRestart,
+      status: state.status,
+      moves: state.moves,
+      completionRecorded,
+      lossRecordedForDeal,
+      alreadyWon: recordedSeeds.has(`${state.mode}:${activeSeed}`)
+    });
     const ok = window.confirm(
-      "Start a new game? Your current game will be recorded as a loss."
+      isRestart
+        ? "Restart this deal? Your current progress will be lost."
+        : willRecordLoss
+          ? "Start a new game? Your current game will be recorded as a loss."
+          : "Start a new game? Your current progress will be lost."
     );
     if (!ok) return false;
   }
@@ -4512,7 +4549,7 @@ async function maybePromptNewGameAfterRestore() {
 
 function wireControls() {
   newGameButtonEl.addEventListener("click", () => confirmAndStartNewGame(getSeedForNewGame()));
-  restartButtonEl.addEventListener("click", () => confirmAndStartNewGame(activeSeed));
+  restartButtonEl.addEventListener("click", () => confirmAndStartNewGame(activeSeed, { isRestart: true }));
   dealButtonEl.addEventListener("click", handleDealStock);
   undoButtonEl.addEventListener("click", undoMove);
   redoButtonEl.addEventListener("click", redoMove);
