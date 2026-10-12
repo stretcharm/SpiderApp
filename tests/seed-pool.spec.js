@@ -20,11 +20,18 @@ async function initWith(mode, entries) {
 }
 
 describe('seed pool takeSeed', () => {
-  it('returns null and evicts the oldest entry when winnable is required but none pooled', async () => {
-    await initWith(4, [entry('a', 'uncertain'), entry('b', 'uncertain')]);
+  it('returns null and evicts the oldest entry from a full pool when winnable is required but none pooled', async () => {
+    const full = Array.from({ length: 10 }, (_, i) => entry(`s${i}`, 'uncertain'));
+    await initWith(4, full);
     expect(seedPool.takeSeed(4, true)).toBeNull();
     // The oldest entry was evicted so a refill can analyze a fresh seed.
-    expect(seedPool.takeSeed(4, false).seed).toBe('b');
+    expect(seedPool.takeSeed(4, false).seed).toBe('s1');
+  });
+
+  it('does not evict from a partial pool when winnable is required but none pooled', async () => {
+    await initWith(1, [entry('a', 'uncertain'), entry('b', 'uncertain')]);
+    expect(seedPool.takeSeed(1, true)).toBeNull();
+    expect(seedPool.takeSeed(1, false).seed).toBe('a');
   });
 
   it('returns the winnable entry when one exists', async () => {

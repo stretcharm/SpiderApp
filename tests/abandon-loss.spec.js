@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { shouldRecordAbandonLoss, dealFlagsAfterRestart } from "../src/shared/abandon-loss";
+import { shouldRecordAbandonLoss, dealFlagsAfterRestart, restoreDealLossTracking } from "../src/shared/abandon-loss";
 
 function baseArgs() {
   return {
@@ -75,5 +75,35 @@ describe("dealFlagsAfterRestart", () => {
   it("starts clean when the restart lands on a different deal", () => {
     expect(dealFlagsAfterRestart({ ...args, sameDeal: false, moves: 12, playedBeforeRestart: true, lossRecordedForDeal: true }))
       .toEqual({ playedBeforeRestart: false, lossRecordedForDeal: false });
+  });
+});
+
+describe("restoreDealLossTracking", () => {
+  const progression = { byMode: { 1: {} }, achievements: {} };
+
+  it("restores the saved flags and a valid revert snapshot", () => {
+    const saved = { lossRecordedForDeal: true, dealPlayedBeforeRestart: true, lastLossRevertState: { progression } };
+    expect(restoreDealLossTracking(saved, false)).toEqual({
+      lastLossRevertState: { progression },
+      lossRecordedForDeal: true,
+      dealPlayedBeforeRestart: true
+    });
+  });
+
+  it("prefers the saved loss flag over the history fallback", () => {
+    expect(restoreDealLossTracking({ lossRecordedForDeal: false }, true).lossRecordedForDeal).toBe(false);
+  });
+
+  it("falls back to the history for saves without the fields", () => {
+    expect(restoreDealLossTracking({}, true)).toEqual({
+      lastLossRevertState: null,
+      lossRecordedForDeal: true,
+      dealPlayedBeforeRestart: false
+    });
+  });
+
+  it("rejects a malformed revert snapshot", () => {
+    expect(restoreDealLossTracking({ lastLossRevertState: { progression: {} } }, false).lastLossRevertState).toBeNull();
+    expect(restoreDealLossTracking({ lastLossRevertState: { progression: { byMode: null, achievements: {} } } }, false).lastLossRevertState).toBeNull();
   });
 });

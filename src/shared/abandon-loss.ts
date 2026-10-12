@@ -55,3 +55,27 @@ export function dealFlagsAfterRestart({
     lossRecordedForDeal: sameDeal && lossRecordedForDeal
   };
 }
+
+/**
+ * Reads the per-deal loss tracking back from a saved game. The revert snapshot
+ * is only accepted if its progression looks like one (it replaces the player's
+ * stats when used). Saves without the loss flag fall back to historyHasLoss
+ * (a lost position in the restored history).
+ */
+export function restoreDealLossTracking(
+  savedGame: any,
+  historyHasLoss: boolean
+): { lastLossRevertState: any; lossRecordedForDeal: boolean; dealPlayedBeforeRestart: boolean } {
+  const snapshot = savedGame && savedGame.lastLossRevertState;
+  const progression = snapshot && snapshot.progression;
+  const validSnapshot = !!progression
+    && typeof progression.byMode === 'object' && progression.byMode !== null
+    && typeof progression.achievements === 'object' && progression.achievements !== null;
+  return {
+    lastLossRevertState: validSnapshot ? snapshot : null,
+    lossRecordedForDeal: savedGame && typeof savedGame.lossRecordedForDeal === 'boolean'
+      ? savedGame.lossRecordedForDeal
+      : historyHasLoss,
+    dealPlayedBeforeRestart: !!savedGame && savedGame.dealPlayedBeforeRestart === true
+  };
+}

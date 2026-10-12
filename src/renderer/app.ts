@@ -1,6 +1,6 @@
 ﻿// @ts-nocheck
 import { computePersistKey } from '../shared/persist-key';
-import { shouldRecordAbandonLoss, dealFlagsAfterRestart } from '../shared/abandon-loss';
+import { shouldRecordAbandonLoss, dealFlagsAfterRestart, restoreDealLossTracking } from '../shared/abandon-loss';
 
 const boardEl = document.getElementById("board") as any;
 const statusEl = document.getElementById("status") as any;
@@ -2256,6 +2256,9 @@ async function startNewGameNow(seedInput, options?: { isRestart?: boolean }) {
   // A restart replays the given seed, so it never runs the guarantee search.
   let resolvedSeed = seed;
   let winnabilityResult = presetAnalysis;
+  if (!winnabilityResult && isRestart && state && seed === activeSeed && mode === state.mode) {
+    winnabilityResult = currentWinnabilityAnalysis;
+  }
 
   if (!winnabilityResult) {
     if (winnableGuaranteeMode && !isRestart) {
@@ -2289,8 +2292,8 @@ async function startNewGameNow(seedInput, options?: { isRestart?: boolean }) {
   // state is swapped in below): if the game that was in progress before we
   // started preparing this one is still in progress — i.e. it wasn't won or
   // lost while we were waiting on the seed search/analysis above — count
-  // abandoning it as a loss. Restarting the same deal never does; a "restart"
-  // that ends up on a different deal (e.g. the suit count changed) is a new game.
+  // abandoning it as a loss. Restarting the same deal never does; the seed and
+  // mode checks are a safeguard so anything else is treated as a new game.
   const sameDeal = isRestart && !!state && resolvedSeed === activeSeed && mode === state.mode;
   if (state && willAbandonRecordLoss(sameDeal)) {
     if (window.spiderProgression && window.spiderProgression.recordGameResult) {
@@ -2311,7 +2314,8 @@ async function startNewGameNow(seedInput, options?: { isRestart?: boolean }) {
 
   // A restart replays the same deal: keep its "played" and "loss recorded"
   // marks so New Game after a restart still counts the abandon, at most once.
-  // The loss-revert snapshot is not carried: the free restart is only for
+  // The loss-revert snapshot is carried so winning the replay still overturns
+  // the loss, but it no longer offers the free restart: that is only for
   // undoing out of the dead end itself, not for a replay from the start.
   const carried = dealFlagsAfterRestart({
     sameDeal,
@@ -2328,7 +2332,9 @@ async function startNewGameNow(seedInput, options?: { isRestart?: boolean }) {
   clearTransientUiState();
   historyPast = [];
   historyFuture = [];
-  lastLossRevertState = null;
+  lastLossRevertState = (sameDeal && lastLossRevertState)
+    ? { ...lastLossRevertState, allowFreeRestart: false }
+    : null;
   hintCount = 0;
   elapsedBaseMs = 0;
   elapsedStartedAtMs = Date.now();
@@ -2539,7 +2545,10 @@ function handleDealStock() {
 // prompt since the player already chose this in the "Out of undos" dialog.
 function restartSeedWithoutLoss() {
   // Don't revert the loss unless the restart can actually start.
-  if (newGameInFlight) return;
+  if (newGameInFlight) {
+    setStatusDetail("A new game is already starting; the loss was not removed.");
+    return;
+  }
   const seedToRestart = activeSeed;
   if (lastLossRevertState) {
     progressionState = lastLossRevertState.progression;
@@ -2616,7 +2625,7 @@ function undoMove() {
     // whose loss can still be reverted (lastLossRevertState), once the player
     // has undone back out of it (redo history exists). History that merely
     // ran out (depth caps) or a fresh restart gets the plain message.
-    if (lastLossRevertState && historyFuture.length > 0) {
+    if (lastLossRevertState && lastLossRevertState.allowFreeRestart !== false && historyFuture.length > 0) {
       showRestartWithoutLossDialog();
     } else {
       setStatusDetail("No undo history.");
@@ -3160,16 +3169,11 @@ async function restoreFromPersistence() {
   timerPaused = false;
   lastRenderedElapsedSecond = -1;
   completionRecorded = state.status !== "in_progress";
-  // Per-deal loss tracking. Saves from before these fields existed fall back
-  // to: no revert snapshot, and a loss recorded if any lost position remains
-  // in the restored (bounded) history.
-  lastLossRevertState = (savedGame.lastLossRevertState && savedGame.lastLossRevertState.progression)
-    ? savedGame.lastLossRevertState
-    : null;
-  lossRecordedForDeal = typeof savedGame.lossRecordedForDeal === 'boolean'
-    ? savedGame.lossRecordedForDeal
-    : [state, ...historyPast, ...historyFuture].some((s) => s && s.status === 'lost');
-  dealPlayedBeforeRestart = savedGame.dealPlayedBeforeRestart === true;
+  // Per-deal loss tracking (older saves fall back to the restored history).
+  ({ lastLossRevertState, lossRecordedForDeal, dealPlayedBeforeRestart } = restoreDealLossTracking(
+    savedGame,
+    [state, ...historyPast, ...historyFuture].some((s) => s && s.status === 'lost')
+  ));
   // Restore recordedSeeds so we don't double-count wins on undo/replay
   // Version < 3 used bare seed strings; version >= 3 uses "${mode}:${seed}" keys.
   // Drop legacy entries on restore (they lack mode information).
