@@ -5,7 +5,8 @@
  *
  * recordedSeedsRevision stands in for the recordedSeeds set contents:
  * callers bump it on every add/delete/clear so the key changes whenever the
- * set does.
+ * set does. lossTracking covers the per-deal loss flags, which can change
+ * without the board changing.
  */
 export function computePersistKey({
   boardHash,
@@ -19,7 +20,8 @@ export function computePersistKey({
   stackingMode,
   maxFaceUpCards,
   winnableGuaranteeMode,
-  recordedSeedsRevision
+  recordedSeedsRevision,
+  lossTracking = ''
 }: {
   boardHash: string;
   pastLen: number;
@@ -33,6 +35,7 @@ export function computePersistKey({
   maxFaceUpCards: number;
   winnableGuaranteeMode: boolean;
   recordedSeedsRevision: number;
+  lossTracking?: string;
 }): string {
-  return `${boardHash}|${pastLen}|${futureLen}|${hintCnt}|${seed}|${theme}|${cardFrontSet}|${cardBackSet}|${stackingMode}|${maxFaceUpCards}|${winnableGuaranteeMode}|${recordedSeedsRevision}`;
+  return `${boardHash}|${pastLen}|${futureLen}|${hintCnt}|${seed}|${theme}|${cardFrontSet}|${cardBackSet}|${stackingMode}|${maxFaceUpCards}|${winnableGuaranteeMode}|${recordedSeedsRevision}|${lossTracking}`;
 }

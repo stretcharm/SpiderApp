@@ -1,5 +1,6 @@
 ﻿// @ts-nocheck
 import { computePersistKey } from '../shared/persist-key';
+import { shouldRecordAbandonLoss, dealFlagsAfterRestart, restoreDealLossTracking } from '../shared/abandon-loss';
 
 const boardEl = document.getElementById("board") as any;
 const statusEl = document.getElementById("status") as any;
@@ -77,6 +78,17 @@ async function maybePromptNewGameAfterWinNoSave(defaultMode) {
   // Show the same new-game prompt used after a restored win, but when
   // the last completed game marker exists without a valid saved snapshot.
   // This lets users pick number of suits before starting a new deal.
+  await showNewGamePrompt(
+    'Your last session finished with a completed game. Choose the number of suits for the next deal and start when ready.',
+    String(defaultMode || modeSelectEl.value || 1),
+    'after restored marker'
+  );
+}
+
+// Shows the new-game prompt dialog (pick suits, then start) shared by the
+// restored-win and win-marker-without-save flows, creating it on first use.
+// No-op if already open.
+async function showNewGamePrompt(message, defaultMode, errorContext) {
   let dlg = document.getElementById('newGamePromptDialog');
   if (!dlg) {
     dlg = document.createElement('dialog');
@@ -92,7 +104,7 @@ async function maybePromptNewGameAfterWinNoSave(defaultMode) {
         </div>
         <div class="settings-columns">
           <div class="settings-col-left">
-            <p>Your last session finished with a completed game. Choose the number of suits for the next deal and start when ready.</p>
+            <p class="new-game-prompt-message"></p>
             <label class="settings-row">
               Number of Suits
               <select id="newGameModeSelect">
@@ -112,38 +124,40 @@ async function maybePromptNewGameAfterWinNoSave(defaultMode) {
     document.body.appendChild(dlg);
   }
 
+  if (dlg.open) return;
+  const messageEl = dlg.querySelector('.new-game-prompt-message');
+  if (messageEl) messageEl.textContent = message;
   const modeSelect = dlg.querySelector('#newGameModeSelect');
-  if (modeSelect) modeSelect.value = String(defaultMode || modeSelectEl.value || 1);
+  if (modeSelect) modeSelect.value = defaultMode;
   try { enhanceSelects(dlg); } catch (e) { void e; }
+  // Reset so Escape/backdrop close doesn't reuse a previous 'start' choice.
+  dlg.returnValue = '';
 
-  dlg.addEventListener('close', async function onclose() {
-    try { dlg.removeEventListener('close', onclose); } catch (e) { void e; }
-    const rv = dlg.returnValue;
-    if (rv === 'start') {
-      const chosenMode = Number((modeSelect && modeSelect.value) || modeSelectEl.value || defaultMode || 1);
-      if (modeSelectEl) modeSelectEl.value = String(chosenMode);
-      try {
-        await startNewGame(getSeedForNewGame());
-      } catch (err) {
-        console.error('Failed to start new game after restored marker:', err);
-        try { window.alert('Failed to start new game: ' + (err && err.message ? err.message : String(err))); } catch (e) { void e; }
-      }
-    } else {
-      setStatusDetail('Last game was already completed. Start a new game when you are ready.');
+  const startNew = async (context) => {
+    try {
+      await startNewGame(getSeedForNewGame());
+    } catch (err) {
+      console.error(`Failed to start new game ${context}:`, err);
+      try { window.alert('Failed to start new game: ' + (err && err.message ? err.message : String(err))); } catch (e) { void e; }
     }
-  }, { once: true });
+  };
 
   try {
-    if (!dlg.open) dlg.showModal();
-  } catch (err) {
-    const shouldStartNew = window.confirm('You completed your last game. Start a new game now?');
-    if (shouldStartNew) {
-      try {
-        await startNewGame(getSeedForNewGame());
-      } catch (err2) {
-        console.error('Failed to start new game after restored marker (fallback):', err2);
-        try { window.alert('Failed to start new game: ' + (err2 && err2.message ? err2.message : String(err2))); } catch (e) { void e; }
+    dlg.showModal();
+    dlg.addEventListener('close', async function onclose() {
+      try { dlg.removeEventListener('close', onclose); } catch (e) { void e; }
+      if (dlg.returnValue === 'start') {
+        const chosenMode = Number((modeSelect && modeSelect.value) || defaultMode);
+        if (modeSelectEl) modeSelectEl.value = String(chosenMode);
+        await startNew(errorContext);
+      } else {
+        setStatusDetail('Last game was already completed. Start a new game when you are ready.');
       }
+    }, { once: true });
+  } catch (err) {
+    // Fallback to native confirm if <dialog> is unavailable
+    if (window.confirm('You completed your last game. Start a new game now?')) {
+      await startNew(`${errorContext} (fallback)`);
     } else {
       setStatusDetail('Last game was already completed. Start a new game when you are ready.');
     }
@@ -585,11 +599,18 @@ let progressionState = {
     comeback: false
   }
 };
-// Track seeds for which we've already recorded progression to avoid double-counting
+// Track seeds ("${mode}:${seed}") already recorded as wins to avoid double-counting re-wins
 let recordedSeeds = new Set();
 // Bumped on every recordedSeeds add/delete/clear so the save dedup key changes too.
 let recordedSeedsRevision = 0;
 let completionRecorded = false;
+// True once a loss has been recorded for the current deal. Unlike
+// completionRecorded it is not recomputed on undo/redo, so undoing out of a
+// dead end and hitting another one can't record a second loss for one deal.
+let lossRecordedForDeal = false;
+// True when the current deal was played (moves made) before a restart, so
+// abandoning it after the restart still counts as a loss.
+let dealPlayedBeforeRestart = false;
 // Guards against overlapping startNewGame() calls (e.g. double-pressing "New
 // Game") and blocks board input while a new game is being prepared, since
 // that preparation can await a seed search that takes a while.
@@ -2205,7 +2226,7 @@ function renderStatisticsDialog() {
   statsDialogRenderKey = cacheKey;
 }
 
-async function startNewGame(seedInput, options?: { skipAbandonLossRecord?: boolean }) {
+async function startNewGame(seedInput, options?: { isRestart?: boolean }) {
   // Ignore re-entrant calls (e.g. double-pressing "New Game") while a new
   // game is already being prepared; the awaits below can take a while.
   if (newGameInFlight) {
@@ -2219,7 +2240,7 @@ async function startNewGame(seedInput, options?: { skipAbandonLossRecord?: boole
   }
 }
 
-async function startNewGameNow(seedInput, options?: { skipAbandonLossRecord?: boolean }) {
+async function startNewGameNow(seedInput, options?: { isRestart?: boolean }) {
   // seedInput may be a plain seed string, a {seed, analysis} pool entry, or a
   // Promise of either (callers can pass getSeedForNewGame() directly).
   const resolvedInput = await seedInput;
@@ -2227,15 +2248,20 @@ async function startNewGameNow(seedInput, options?: { skipAbandonLossRecord?: bo
   let presetAnalysis = (resolvedInput && typeof resolvedInput === 'object') ? (resolvedInput.analysis || null) : null;
 
   const mode = Number(modeSelectEl.value);
+  const isRestart = !!(options && options.isRestart);
 
   // Winnable analysis: use the seed pool's precomputed result when supplied,
   // otherwise fall back to an on-demand analysis (or a live search in
   // guarantee mode) so the seed still ends up with a difficulty estimate.
+  // A restart replays the given seed, so it never runs the guarantee search.
   let resolvedSeed = seed;
   let winnabilityResult = presetAnalysis;
+  if (!winnabilityResult && isRestart && state && seed === activeSeed && mode === state.mode) {
+    winnabilityResult = currentWinnabilityAnalysis;
+  }
 
   if (!winnabilityResult) {
-    if (winnableGuaranteeMode) {
+    if (winnableGuaranteeMode && !isRestart) {
       // Need a seed the rollout-based estimate doesn't reject.
       if (window.spiderEngine && window.spiderEngine.findWinnableSeedAsync) {
         const found = await window.spiderEngine.findWinnableSeedAsync(mode, 25);
@@ -2266,9 +2292,10 @@ async function startNewGameNow(seedInput, options?: { skipAbandonLossRecord?: bo
   // state is swapped in below): if the game that was in progress before we
   // started preparing this one is still in progress — i.e. it wasn't won or
   // lost while we were waiting on the seed search/analysis above — count
-  // abandoning it as a loss, unless the caller explicitly opted out (the
-  // "restart for free" flow).
-  if (!(options && options.skipAbandonLossRecord) && state && state.status === 'in_progress' && state.moves > 0 && !completionRecorded) {
+  // abandoning it as a loss. Restarting the same deal never does; the seed and
+  // mode checks are a safeguard so anything else is treated as a new game.
+  const sameDeal = isRestart && !!state && resolvedSeed === activeSeed && mode === state.mode;
+  if (state && willAbandonRecordLoss(sameDeal)) {
     if (window.spiderProgression && window.spiderProgression.recordGameResult) {
       progressionState = window.spiderProgression.recordGameResult(progressionState, {
         mode: state.mode,
@@ -2285,6 +2312,19 @@ async function startNewGameNow(seedInput, options?: { skipAbandonLossRecord?: bo
     completionRecorded = true;
   }
 
+  // A restart replays the same deal: keep its "played" and "loss recorded"
+  // marks so New Game after a restart still counts the abandon, at most once.
+  // The loss-revert snapshot is carried so winning the replay still overturns
+  // the loss, but it no longer offers the free restart: that is only for
+  // undoing out of the dead end itself, not for a replay from the start.
+  const carried = dealFlagsAfterRestart({
+    sameDeal,
+    status: state && state.status,
+    moves: state ? state.moves : 0,
+    playedBeforeRestart: dealPlayedBeforeRestart,
+    lossRecordedForDeal
+  });
+
   activeSeed = resolvedSeed;
   // Remember the analysis for the currently active seed so UI (help) can display it.
   currentWinnabilityAnalysis = winnabilityResult || null;
@@ -2292,13 +2332,17 @@ async function startNewGameNow(seedInput, options?: { skipAbandonLossRecord?: bo
   clearTransientUiState();
   historyPast = [];
   historyFuture = [];
-  lastLossRevertState = null;
+  lastLossRevertState = (sameDeal && lastLossRevertState)
+    ? { ...lastLossRevertState, allowFreeRestart: false }
+    : null;
   hintCount = 0;
   elapsedBaseMs = 0;
   elapsedStartedAtMs = Date.now();
   timerPaused = false;
   lastRenderedElapsedSecond = -1;
   completionRecorded = false;
+  lossRecordedForDeal = carried.lossRecordedForDeal;
+  dealPlayedBeforeRestart = carried.playedBeforeRestart;
   // Clear any previous victory flyers so a fresh board is shown for the new game.
   removeAllVictoryFlyers();
   pendingVictoryReturnAnimation = null;
@@ -2495,24 +2539,27 @@ function handleDealStock() {
   }
 }
 
-// Restarts the current seed without counting it against the loss record.
-// If a loss was already recorded this game (lastLossRevertState, set when
-// the engine detected no legal moves left), that stats update is reverted
-// first; otherwise the game is simply still in progress and the normal
-// "abandoning counts as a loss" recording is skipped for this restart.
+// Restarts the current seed and reverts the loss recorded for this deal
+// (lastLossRevertState, set when the engine detected no legal moves left).
+// Restarting never records an abandon loss itself; skipConfirm suppresses the
+// prompt since the player already chose this in the "Out of undos" dialog.
 function restartSeedWithoutLoss() {
+  // Don't revert the loss unless the restart can actually start.
+  if (newGameInFlight) {
+    setStatusDetail("A new game is already starting; the loss was not removed.");
+    return;
+  }
   const seedToRestart = activeSeed;
   if (lastLossRevertState) {
     progressionState = lastLossRevertState.progression;
-    if (!lastLossRevertState.wasRecordedSeed && lastLossRevertState.seed) {
-      recordedSeeds.delete(`${lastLossRevertState.mode}:${lastLossRevertState.seed}`);
-      recordedSeedsRevision++;
-    }
     lastLossRevertState = null;
+    // The loss is gone, so the restarted deal starts with a clean slate.
+    lossRecordedForDeal = false;
+    dealPlayedBeforeRestart = false;
     persistProgression();
     renderStatisticsDialog();
   }
-  confirmAndStartNewGame(seedToRestart, { skipAbandonLossRecord: true });
+  confirmAndStartNewGame(seedToRestart, { isRestart: true, skipConfirm: true });
 }
 
 function showRestartWithoutLossDialog() {
@@ -2531,7 +2578,7 @@ function showRestartWithoutLossDialog() {
         </div>
         <div class="settings-columns">
           <div class="settings-col-left">
-            <p>You're out of undo history for this deal. You can restart this same seed without it counting against your loss record, or keep playing forward (leaving it unfinished will count as a loss).</p>
+            <p>You're out of undo history for this deal, which already reached a dead end. You can restart this same seed and have that loss removed from your record, or keep playing (the loss stays recorded).</p>
           </div>
         </div>
         <menu class="dialog-actions">
@@ -2543,20 +2590,24 @@ function showRestartWithoutLossDialog() {
     document.body.appendChild(dlg);
   }
 
-  dlg.addEventListener('close', function onclose() {
-    dlg.removeEventListener('close', onclose);
-    if (dlg.returnValue === 'restart') {
-      restartSeedWithoutLoss();
-    } else {
-      setStatusDetail("No undo history.");
-    }
-  }, { once: true });
+  if (dlg.open) return;
+
+  // Reset so Escape/backdrop close doesn't reuse a previous 'restart' choice.
+  dlg.returnValue = '';
 
   try {
-    if (!dlg.open) dlg.showModal();
+    dlg.showModal();
+    dlg.addEventListener('close', function onclose() {
+      dlg.removeEventListener('close', onclose);
+      if (dlg.returnValue === 'restart') {
+        restartSeedWithoutLoss();
+      } else {
+        setStatusDetail("No undo history.");
+      }
+    }, { once: true });
   } catch (err) {
     // Fallback if <dialog> is unavailable.
-    if (window.confirm('No undo history left. Restart this seed without counting it as a loss?')) {
+    if (window.confirm('No undo history left. Restart this seed and remove the recorded loss?')) {
       restartSeedWithoutLoss();
     } else {
       setStatusDetail("No undo history.");
@@ -2570,12 +2621,11 @@ function undoMove() {
   }
   debugLog('[debug] undoMove start: historyPast=', historyPast.length, 'historyFuture=', historyFuture.length);
   if (historyPast.length === 0) {
-    // Offer the free-restart option whenever there's actually something to
-    // walk away from: moves played this game, redo history from earlier
-    // undos, or a loss already recorded (see lastLossRevertState). A truly
-    // untouched fresh deal just gets the plain message.
-    const hasSomethingToRestartFrom = (state && state.moves > 0) || historyFuture.length > 0 || !!lastLossRevertState;
-    if (hasSomethingToRestartFrom) {
+    // Offer the free restart only after a genuine engine-detected dead end
+    // whose loss can still be reverted (lastLossRevertState), once the player
+    // has undone back out of it (redo history exists). History that merely
+    // ran out (depth caps) or a fresh restart gets the plain message.
+    if (lastLossRevertState && lastLossRevertState.allowFreeRestart !== false && historyFuture.length > 0) {
       showRestartWithoutLossDialog();
     } else {
       setStatusDetail("No undo history.");
@@ -2752,11 +2802,26 @@ function handleCompletion(previousStatus) {
     return;
   }
 
+  // One deal records at most one loss, even if the player undoes out of a
+  // dead end and reaches another. Keeps lastLossRevertState pointing at the
+  // first (only) recorded loss.
+  if (state.status === 'lost' && lossRecordedForDeal) {
+    completionRecorded = true;
+    setStatusDetail(`No more legal moves. Score ${state.score} · ${state.moves} moves · ${formatElapsed(elapsedMs())}.`);
+    return;
+  }
+
+  // A win after undoing out of this deal's dead end overturns that loss:
+  // revert it so the deal counts once, as a win.
+  if (state.status === 'won' && lastLossRevertState) {
+    progressionState = lastLossRevertState.progression;
+  }
+
   // Keep a way to revert this loss's stats: if the player later undoes all
   // the way back to an empty history and is still stuck, they never had a
   // real chance to avoid this result, so let them restart the seed for free.
   lastLossRevertState = (state.status === "lost")
-    ? { progression: structuredClone(progressionState), seed: activeSeed, mode: state.mode, wasRecordedSeed: recordedSeeds.has(`${state.mode}:${activeSeed}`) }
+    ? { progression: structuredClone(progressionState) }
     : null;
 
   progressionState = window.spiderProgression.recordGameResult(progressionState, {
@@ -2770,10 +2835,14 @@ function handleCompletion(previousStatus) {
     timestamp: Date.now()
   });
   completionRecorded = true;
+  if (state.status === 'lost') {
+    lossRecordedForDeal = true;
+  }
   persistProgression();
-  // Mark this seed as recorded in this mode so subsequent re-wins (after undo) are ignored
+  // Mark this seed as won in this mode so subsequent re-wins (after undo) are
+  // ignored. Losses are not tracked here so they can't block a later win.
   try {
-    if (activeSeed) {
+    if (activeSeed && state.status === 'won') {
       recordedSeeds.add(`${state.mode}:${activeSeed}`);
       recordedSeedsRevision++;
     }
@@ -2961,7 +3030,10 @@ function buildSnapshot() {
     maxFaceUpCards,
     winnableGuaranteeMode
     ,
-    recordedSeeds: Array.from(recordedSeeds)
+    recordedSeeds: Array.from(recordedSeeds),
+    lossRecordedForDeal,
+    dealPlayedBeforeRestart,
+    lastLossRevertState
   };
 }
 
@@ -2979,7 +3051,8 @@ function buildPersistKeyArgs() {
     stackingMode,
     maxFaceUpCards,
     winnableGuaranteeMode,
-    recordedSeedsRevision
+    recordedSeedsRevision,
+    lossTracking: `${lossRecordedForDeal}|${dealPlayedBeforeRestart}|${!!lastLossRevertState}`
   };
 }
 
@@ -3096,6 +3169,11 @@ async function restoreFromPersistence() {
   timerPaused = false;
   lastRenderedElapsedSecond = -1;
   completionRecorded = state.status !== "in_progress";
+  // Per-deal loss tracking (older saves fall back to the restored history).
+  ({ lastLossRevertState, lossRecordedForDeal, dealPlayedBeforeRestart } = restoreDealLossTracking(
+    savedGame,
+    [state, ...historyPast, ...historyFuture].some((s) => s && s.status === 'lost')
+  ));
   // Restore recordedSeeds so we don't double-count wins on undo/replay
   // Version < 3 used bare seed strings; version >= 3 uses "${mode}:${seed}" keys.
   // Drop legacy entries on restore (they lack mode information).
@@ -3557,6 +3635,11 @@ function bindKeyboard() {
       return;
     }
 
+    // Don't dispatch game hotkeys while a modal dialog is open.
+    if (document.querySelector('dialog[open]')) {
+      return;
+    }
+
     const action = window.spiderInteraction.keyboardActionFromEvent({
       key: event.key,
       ctrlKey: event.ctrlKey,
@@ -3576,7 +3659,7 @@ function bindKeyboard() {
     } else if (action === "new_game") {
       confirmAndStartNewGame(getSeedForNewGame());
     } else if (action === "restart_seed") {
-      confirmAndStartNewGame(activeSeed);
+      confirmAndStartNewGame(activeSeed, { isRestart: true });
     } else if (action === "deal_stock") {
       handleDealStock();
     } else if (action === "hint") {
@@ -3860,11 +3943,11 @@ function handleWindowResize() {
 
 function positionBottomControls() {
   if (!bottomControlsEl || !boardEl) return;
-  // In Side Rails mode the controls are laid out declaratively by the CSS
+  // When Side Rails is active (>= 900px) the controls are laid out declaratively by the CSS
   // grid (see styles.css) as part of the rails, not floated over the board,
   // so skip the overlay math entirely and clear any stale left/top/width
   // left over from a previous Classic-mode measurement.
-  if ((document.documentElement.dataset.layoutMode || 'classic') === 'side-rails') {
+  if (isSideRailsActive()) {
     bottomControlsEl.style.removeProperty('left');
     bottomControlsEl.style.removeProperty('top');
     bottomControlsEl.style.removeProperty('width');
@@ -4372,22 +4455,42 @@ async function toggleFullscreen() {
   }
 }
 
+// Whether leaving the current deal now (new game, or restart if isRestart)
+// would record an abandon loss.
+function willAbandonRecordLoss(isRestart) {
+  return shouldRecordAbandonLoss({
+    isRestart,
+    status: state.status,
+    moves: state.moves,
+    playedBeforeRestart: dealPlayedBeforeRestart,
+    completionRecorded,
+    lossRecordedForDeal,
+    alreadyWon: recordedSeeds.has(`${state.mode}:${activeSeed}`)
+  });
+}
+
 function isGameActive() {
   return state && state.status === "in_progress" && state.moves > 0;
 }
 
-function confirmAndStartNewGame(seed, options?: { skipAbandonLossRecord?: boolean }) {
+function confirmAndStartNewGame(seed, options?: { isRestart?: boolean; skipConfirm?: boolean }) {
   if (newGameInFlight) {
     return false;
   }
+  const isRestart = !!(options && options.isRestart);
+  const willRecordLoss = !!state && willAbandonRecordLoss(isRestart);
   if (
-    !(options && options.skipAbandonLossRecord) &&
+    !(options && options.skipConfirm) &&
     userPreferences &&
     userPreferences.accessibility.confirmNewGame &&
-    isGameActive()
+    (isGameActive() || willRecordLoss)
   ) {
     const ok = window.confirm(
-      "Start a new game? Your current game will be recorded as a loss."
+      isRestart
+        ? "Restart this deal? Your current progress will be lost."
+        : willRecordLoss
+          ? "Start a new game? Your current game will be recorded as a loss."
+          : "Start a new game? Your current progress will be lost."
     );
     if (!ok) return false;
   }
@@ -4417,89 +4520,16 @@ async function maybePromptNewGameAfterRestore() {
 
   // Use an in-app dialog so users can pick the number of suits before
   // starting a new game and so starting is robust (with error handling).
-  let dlg = document.getElementById('newGamePromptDialog');
-  if (!dlg) {
-    dlg = document.createElement('dialog');
-    dlg.id = 'newGamePromptDialog';
-    dlg.className = 'settings-dialog';
-    dlg.innerHTML = `
-      <form method="dialog" class="settings-panel new-game-prompt">
-        <div class="settings-header">
-          <h2>Start a new game?</h2>
-          <div class="settings-header-actions">
-            <button type="submit" value="cancel" class="settings-close" aria-label="Close">✕</button>
-          </div>
-        </div>
-        <div class="settings-columns">
-          <div class="settings-col-left">
-            <p>You completed your last game. Choose the number of suits for the next deal and start when ready.</p>
-            <label class="settings-row">
-              Number of Suits
-              <select id="newGameModeSelect">
-                <option value="1">1 Suit (Easy)</option>
-                <option value="2">2 Suits (Medium)</option>
-                <option value="4">4 Suits (Hard)</option>
-              </select>
-            </label>
-          </div>
-        </div>
-        <menu class="dialog-actions">
-          <button id="newGameStartBtn" type="submit" value="start" class="primary">Start</button>
-          <button type="submit" value="cancel">Cancel</button>
-        </menu>
-      </form>
-    `;
-    document.body.appendChild(dlg);
-  }
-
-  const modeSelect = dlg.querySelector('#newGameModeSelect');
-  if (modeSelect) modeSelect.value = String(modeSelectEl.value || state.mode || 1);
-  try { enhanceSelects(dlg); } catch (e) { void e; }
-
-  dlg.addEventListener('close', async function onclose() {
-    try { dlg.removeEventListener('close', onclose); } catch (e) { void e; }
-    const rv = dlg.returnValue;
-    if (rv === 'start') {
-      const chosenMode = Number((modeSelect && modeSelect.value) || modeSelectEl.value || state.mode || 1);
-      if (modeSelectEl) modeSelectEl.value = String(chosenMode);
-      try {
-        await startNewGame(getSeedForNewGame());
-      } catch (err) {
-        console.error('Failed to start new game after restore:', err);
-        try { window.alert('Failed to start new game: ' + (err && err.message ? err.message : String(err))); } catch (e) { void e; }
-      }
-    } else {
-      setStatusDetail('Last game was already completed. Start a new game when you are ready.');
-    }
-  }, { once: true });
-
-  try {
-    if (!dlg.open) {
-      debugLog('[debug] maybePromptNewGameAfterRestore: calling dlg.showModal()');
-      dlg.showModal();
-      debugLog('[debug] maybePromptNewGameAfterRestore: dlg.showModal() returned');
-    }
-  } catch (err) {
-    debugLog('[debug] maybePromptNewGameAfterRestore: dlg.showModal() threw', err);
-    // Fallback to native confirm if <dialog> is unavailable
-    const shouldStartNew = window.confirm('You completed your last game. Start a new game now?');
-    if (shouldStartNew) {
-      try {
-        await startNewGame(getSeedForNewGame());
-        debugLog('[debug] maybePromptNewGameAfterRestore: fallback confirm -> started new game');
-      } catch (err2) {
-        console.error('Failed to start new game after restore (fallback):', err2);
-        try { window.alert('Failed to start new game: ' + (err2 && err2.message ? err2.message : String(err2))); } catch (e) { void e; }
-      }
-    } else {
-      setStatusDetail('Last game was already completed. Start a new game when you are ready.');
-    }
-  }
+  await showNewGamePrompt(
+    'You completed your last game. Choose the number of suits for the next deal and start when ready.',
+    String(modeSelectEl.value || state.mode || 1),
+    'after restore'
+  );
 }
 
 function wireControls() {
   newGameButtonEl.addEventListener("click", () => confirmAndStartNewGame(getSeedForNewGame()));
-  restartButtonEl.addEventListener("click", () => confirmAndStartNewGame(activeSeed));
+  restartButtonEl.addEventListener("click", () => confirmAndStartNewGame(activeSeed, { isRestart: true }));
   dealButtonEl.addEventListener("click", handleDealStock);
   undoButtonEl.addEventListener("click", undoMove);
   redoButtonEl.addEventListener("click", redoMove);
@@ -4549,7 +4579,9 @@ function wireControls() {
             achievements: { wins10: false, wins100: false, elite95After20: false }
           };
         }
-        // Clear recorded seed tracking
+        // Clear recorded seed tracking; a loss-revert snapshot would restore
+        // the pre-reset stats.
+        lastLossRevertState = null;
         recordedSeeds.clear();
         recordedSeedsRevision++;
         persistProgression();
@@ -5059,129 +5091,142 @@ function wireSettings() {
     });
   }
 
-  // Enhance select controls inside a given dialog/root with custom themed menus
-  function enhanceSelects(rootEl) {
-    if (!rootEl) return;
-    const selects = Array.from(rootEl.querySelectorAll('select'));
-    selects.forEach((sel) => {
-      if (sel.dataset.themed === '1') return;
-      // Hide native select visually but keep it in DOM for value/ids
-      sel.style.position = 'absolute';
-      sel.style.left = '-9999px';
-      sel.style.opacity = '0';
-
-      const wrapper = document.createElement('div');
-      wrapper.className = 'themed-select-wrapper';
-
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'themed-select-button';
-      button.setAttribute('aria-haspopup', 'listbox');
-      button.setAttribute('aria-expanded', 'false');
-      const currentText = sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].text : '';
-      button.textContent = currentText;
-
-      const menu = document.createElement('div');
-      menu.className = 'themed-select-menu';
-      menu.setAttribute('role', 'listbox');
-      menu.tabIndex = -1;
-      menu.style.display = 'none';
-
-      Array.from(sel.options).forEach((opt) => {
-        const item = document.createElement('div');
-        item.className = 'themed-select-option';
-        item.textContent = opt.text;
-        item.dataset.value = opt.value;
-        if (opt.disabled) {
-          item.setAttribute('aria-disabled', 'true');
-        }
-        if (opt.selected) {
-          item.setAttribute('aria-selected', 'true');
-        }
-        item.addEventListener('click', (_ev) => {
-          if (opt.disabled) return;
-          sel.value = opt.value;
-          // Fire native change event so existing listeners react
-          sel.dispatchEvent(new Event('change', { bubbles: true }));
-          // Update button label and menu selection
-          button.textContent = opt.text;
-          const prev = menu.querySelector('[aria-selected="true"]');
-          if (prev) prev.removeAttribute('aria-selected');
-          item.setAttribute('aria-selected', 'true');
-          closeMenu();
-        });
-        menu.appendChild(item);
-      });
-
-      function openMenu() {
-        menu.style.display = '';
-        button.setAttribute('aria-expanded', 'true');
-        // small timeout to allow focus
-        window.setTimeout(() => menu.focus(), 0);
-        document.addEventListener('pointerdown', onDocPointerDown);
-      }
-      function closeMenu() {
-        menu.style.display = 'none';
-        button.setAttribute('aria-expanded', 'false');
-        document.removeEventListener('pointerdown', onDocPointerDown);
-      }
-      function onDocPointerDown(evt) {
-        if (!wrapper.contains(evt.target)) closeMenu();
-      }
-
-      button.addEventListener('click', () => {
-        if (menu.style.display === 'none' || menu.style.display === '') {
-          openMenu();
-        } else {
-          closeMenu();
-        }
-      });
-
-      // Keyboard navigation
-      button.addEventListener('keydown', (ev) => {
-        if (ev.key === 'ArrowDown' || ev.key === 'Enter' || ev.key === ' ') {
-          ev.preventDefault();
-          openMenu();
-        }
-      });
-      menu.addEventListener('keydown', (ev) => {
-        const items = Array.from(menu.querySelectorAll('.themed-select-option:not([aria-disabled="true"])'));
-        const focusedIndex = items.findIndex((it) => it === document.activeElement);
-        if (ev.key === 'ArrowDown') {
-          ev.preventDefault();
-          const next = items[(focusedIndex + 1) % items.length];
-          next?.focus();
-        } else if (ev.key === 'ArrowUp') {
-          ev.preventDefault();
-          const prev = items[(focusedIndex - 1 + items.length) % items.length];
-          prev?.focus();
-        } else if (ev.key === 'Escape') {
-          ev.preventDefault();
-          closeMenu();
-          button.focus();
-        } else if (ev.key === 'Enter' && document.activeElement && document.activeElement.classList.contains('themed-select-option')) {
-          document.activeElement.click();
-        }
-      });
-
-      // Make options focusable for keyboard nav
-      Array.from(menu.querySelectorAll('.themed-select-option')).forEach((el) => {
-        el.tabIndex = 0;
-      });
-
-      wrapper.appendChild(button);
-      wrapper.appendChild(menu);
-      sel.parentNode.insertBefore(wrapper, sel.nextSibling);
-      sel.dataset.themed = '1';
-      // Close menu when dialog/root closes
-      rootEl.addEventListener('close', () => closeMenu());
-    });
-  }
-
   function enhanceSettingsSelects() {
     if (!settingsDialogEl) return;
     try { enhanceSelects(settingsDialogEl); } catch (e) { void e; }
   }
+}
+
+// Enhance select controls inside a given dialog/root with custom themed menus
+function enhanceSelects(rootEl) {
+  if (!rootEl) return;
+  const selects = Array.from(rootEl.querySelectorAll('select'));
+  selects.forEach((sel) => {
+    if (sel.dataset.themed === '1') {
+      // Already enhanced: resync the label/selection in case the value was
+      // set programmatically since.
+      const themedWrapper = sel.nextElementSibling;
+      if (themedWrapper && themedWrapper.classList.contains('themed-select-wrapper')) {
+        const themedButton = themedWrapper.querySelector('.themed-select-button');
+        if (themedButton) themedButton.textContent = sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].text : '';
+        themedWrapper.querySelectorAll('.themed-select-option').forEach((it) => {
+          if (it.dataset.value === sel.value) it.setAttribute('aria-selected', 'true');
+          else it.removeAttribute('aria-selected');
+        });
+      }
+      return;
+    }
+    // Hide native select visually but keep it in DOM for value/ids
+    sel.style.position = 'absolute';
+    sel.style.left = '-9999px';
+    sel.style.opacity = '0';
+
+    const wrapper = document.createElement('div');
+    wrapper.className = 'themed-select-wrapper';
+
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'themed-select-button';
+    button.setAttribute('aria-haspopup', 'listbox');
+    button.setAttribute('aria-expanded', 'false');
+    const currentText = sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].text : '';
+    button.textContent = currentText;
+
+    const menu = document.createElement('div');
+    menu.className = 'themed-select-menu';
+    menu.setAttribute('role', 'listbox');
+    menu.tabIndex = -1;
+    menu.style.display = 'none';
+
+    Array.from(sel.options).forEach((opt) => {
+      const item = document.createElement('div');
+      item.className = 'themed-select-option';
+      item.textContent = opt.text;
+      item.dataset.value = opt.value;
+      if (opt.disabled) {
+        item.setAttribute('aria-disabled', 'true');
+      }
+      if (opt.selected) {
+        item.setAttribute('aria-selected', 'true');
+      }
+      item.addEventListener('click', (_ev) => {
+        if (opt.disabled) return;
+        sel.value = opt.value;
+        // Fire native change event so existing listeners react
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+        // Update button label and menu selection
+        button.textContent = opt.text;
+        const prev = menu.querySelector('[aria-selected="true"]');
+        if (prev) prev.removeAttribute('aria-selected');
+        item.setAttribute('aria-selected', 'true');
+        closeMenu();
+      });
+      menu.appendChild(item);
+    });
+
+    function openMenu() {
+      menu.style.display = '';
+      button.setAttribute('aria-expanded', 'true');
+      // small timeout to allow focus
+      window.setTimeout(() => menu.focus(), 0);
+      document.addEventListener('pointerdown', onDocPointerDown);
+    }
+    function closeMenu() {
+      menu.style.display = 'none';
+      button.setAttribute('aria-expanded', 'false');
+      document.removeEventListener('pointerdown', onDocPointerDown);
+    }
+    function onDocPointerDown(evt) {
+      if (!wrapper.contains(evt.target)) closeMenu();
+    }
+
+    button.addEventListener('click', () => {
+      if (menu.style.display === 'none' || menu.style.display === '') {
+        openMenu();
+      } else {
+        closeMenu();
+      }
+    });
+
+    // Keyboard navigation
+    button.addEventListener('keydown', (ev) => {
+      if (ev.key === 'ArrowDown' || ev.key === 'Enter' || ev.key === ' ') {
+        ev.preventDefault();
+        openMenu();
+      }
+    });
+    menu.addEventListener('keydown', (ev) => {
+      const items = Array.from(menu.querySelectorAll('.themed-select-option:not([aria-disabled="true"])'));
+      const focusedIndex = items.findIndex((it) => it === document.activeElement);
+      if (ev.key === 'ArrowDown') {
+        ev.preventDefault();
+        const next = items[(focusedIndex + 1) % items.length];
+        next?.focus();
+      } else if (ev.key === 'ArrowUp') {
+        ev.preventDefault();
+        const prev = items[(focusedIndex - 1 + items.length) % items.length];
+        prev?.focus();
+      } else if (ev.key === 'Escape') {
+        ev.preventDefault();
+        closeMenu();
+        button.focus();
+      } else if (ev.key === 'Enter' && document.activeElement && document.activeElement.classList.contains('themed-select-option')) {
+        document.activeElement.click();
+      }
+    });
+
+    // Make options focusable for keyboard nav
+    Array.from(menu.querySelectorAll('.themed-select-option')).forEach((el) => {
+      el.tabIndex = 0;
+    });
+
+    wrapper.appendChild(button);
+    wrapper.appendChild(menu);
+    sel.parentNode.insertBefore(wrapper, sel.nextSibling);
+    sel.dataset.themed = '1';
+    // Close menu when dialog/root closes
+    rootEl.addEventListener('close', () => closeMenu());
+  });
 }
 
 function wireResize() {

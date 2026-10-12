@@ -28,6 +28,12 @@ describe("computePersistKey", () => {
     );
   });
 
+  it("returns a different key when lossTracking changes", () => {
+    expect(computePersistKey({ ...baseArgs(), lossTracking: "true|false|true" })).not.toBe(
+      computePersistKey(baseArgs())
+    );
+  });
+
   it("returns a different key when pastLen changes", () => {
     expect(computePersistKey({ ...baseArgs(), pastLen: 99 })).not.toBe(
       computePersistKey(baseArgs())
