@@ -105,8 +105,9 @@
   --rail-width: clamp(112px, 11vw, 156px);
   /* Completed-run slots sit two-per-row in the right rail: half the rail
      width, but capped so all four rows still fit the rail's spare height on
-     short windows (~610px of the viewport goes to the status chips, the
-     control panel and padding) instead of needing to be scrolled. */
+     short windows (~610px of the viewport goes to the status chips and
+     the line-clamped status text, the control panel and padding) instead
+     of needing to be scrolled. */
   --rail-slot-width: clamp(
     30px,
     calc((100vh - 610px) / 4 * 180 / 250),
@@ -1515,6 +1516,29 @@ body.celebrate::before {
       "rail-left-top    board rail-right-top"
       "rail-left-mid    board rail-right-mid"
       "rail-left-bottom board rail-right-bottom";
+    /* Keeps the rail panels' z-index: -1 below inside the shell. */
+    isolation: isolate;
+  }
+
+  /* One continuous panel behind each rail, so the stock / run slots /
+     controls (and status / controls) read as a single column rather than
+     loose items plus a boxed button group. */
+  :root[data-layout-mode="side-rails"] .table-shell::before,
+  :root[data-layout-mode="side-rails"] .table-shell::after {
+    content: "";
+    grid-row: 1 / -1;
+    z-index: -1;
+    border-radius: 18px;
+    border: 1px solid var(--surface-border);
+    background: var(--surface-1);
+  }
+
+  :root[data-layout-mode="side-rails"] .table-shell::before {
+    grid-column: 1;
+  }
+
+  :root[data-layout-mode="side-rails"] .table-shell::after {
+    grid-column: 3;
   }
 
   /* .top-lane / .bottom-controls become pass-through boxes so their
@@ -1528,6 +1552,7 @@ body.celebrate::before {
     grid-area: rail-left-top;
     align-self: start;
     justify-self: center;
+    margin-top: 6px;
   }
 
   /* renderTopLane() fans the stock backs downwards here and makes the stack
@@ -1554,6 +1579,8 @@ body.celebrate::before {
   :root[data-layout-mode="side-rails"] .lane-status {
     grid-area: rail-right-top;
     align-self: start;
+    padding: 12px 8px 0;
+    box-sizing: border-box;
     /* Classic reserves 200px for the chips row; the rail is narrower. */
     min-width: 0;
     width: 100%;
@@ -1581,8 +1608,23 @@ body.celebrate::before {
     overflow: visible;
   }
 
+  /* Status messages wrap to several lines in a narrow rail; keep them
+     readable and cap their height so the run slots below keep their room.
+     The full text stays in the DOM (and the title tooltip). */
+  :root[data-layout-mode="side-rails"] .status-detail {
+    text-align: center;
+    font-size: 0.78rem;
+    line-height: 1.35;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 4;
+    overflow: hidden;
+  }
+
   :root[data-layout-mode="side-rails"] .complete-run-slots {
     grid-area: rail-right-mid;
+    padding-top: 10px;
+    box-sizing: border-box;
     /* A single column of 8 card-shaped slots is far taller than the rail,
        so lay them out 2 × 4. */
     display: grid;
@@ -1656,6 +1698,15 @@ body.celebrate::before {
     align-self: end;
     width: 100%;
     box-sizing: border-box;
+  }
+
+  /* The rail panel behind is the box now; drop the group's own chrome. */
+  :root[data-layout-mode="side-rails"] .bottom-controls .controls {
+    background: none;
+    border: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    padding-bottom: 8px;
   }
 
   :root[data-layout-mode="side-rails"] .bottom-controls .controls button.icon-only {

@@ -821,6 +821,7 @@ function updateElapsedDisplay(force = false) {
 function setStatusDetail(message = "") {
   if (statusDetailEl) {
     statusDetailEl.textContent = message;
+    statusDetailEl.title = message;
   }
 }
 
