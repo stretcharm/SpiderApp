@@ -3557,15 +3557,15 @@ function bindKeyboard() {
       return;
     }
 
-    // Don't dispatch game hotkeys while a modal dialog is open.
-    if (document.querySelector('dialog[open]')) {
-      return;
-    }
-
     // F11: toggle fullscreen
     if (event.key === 'F11') {
       try { event.preventDefault(); } catch (e) { void e; }
       toggleFullscreen();
+      return;
+    }
+
+    // Don't dispatch game hotkeys while a modal dialog is open.
+    if (document.querySelector('dialog[open]')) {
       return;
     }
 
