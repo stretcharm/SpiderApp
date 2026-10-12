@@ -72,7 +72,13 @@ export function takeSeed(mode: number, preferWinnable?: boolean): PoolEntry | nu
   let index = 0;
   if (preferWinnable) {
     const found = pool.findIndex((e) => e.analysis && e.analysis.status === 'likely_winnable');
-    if (found >= 0) index = found;
+    if (found < 0) {
+      // No winnable entry pooled: return null (consuming nothing) so the
+      // renderer falls back to its live winnable-seed search.
+      void refill(mode);
+      return null;
+    }
+    index = found;
   }
 
   const [entry] = pool.splice(index, 1);
