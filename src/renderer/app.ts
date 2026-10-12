@@ -3872,11 +3872,11 @@ function handleWindowResize() {
 
 function positionBottomControls() {
   if (!bottomControlsEl || !boardEl) return;
-  // In Side Rails mode the controls are laid out declaratively by the CSS
+  // When Side Rails is active (>= 900px) the controls are laid out declaratively by the CSS
   // grid (see styles.css) as part of the rails, not floated over the board,
   // so skip the overlay math entirely and clear any stale left/top/width
   // left over from a previous Classic-mode measurement.
-  if ((document.documentElement.dataset.layoutMode || 'classic') === 'side-rails') {
+  if (isSideRailsActive()) {
     bottomControlsEl.style.removeProperty('left');
     bottomControlsEl.style.removeProperty('top');
     bottomControlsEl.style.removeProperty('width');
