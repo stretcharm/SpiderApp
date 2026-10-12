@@ -10,9 +10,13 @@ export async function ensureDir(dirPath: string): Promise<void> {
   }
 }
 
-export async function atomicWriteText(filePath: string, text: string): Promise<void> {
+let tempFileCounter = 0;
+
+const writeChains = new Map<string, Promise<void>>();
+
+async function writeTextNow(filePath: string, text: string): Promise<void> {
   await ensureDir(path.dirname(filePath));
-  const tempFile = `${filePath}.tmp`;
+  const tempFile = `${filePath}.${process.pid}.${tempFileCounter++}.tmp`;
   try {
     await fsPromises.writeFile(tempFile, text, 'utf-8');
     await fsPromises.rename(tempFile, filePath);
@@ -23,6 +27,19 @@ export async function atomicWriteText(filePath: string, text: string): Promise<v
       // ignore cleanup errors
     }
     throw err;
+  }
+}
+
+export async function atomicWriteText(filePath: string, text: string): Promise<void> {
+  const previous = writeChains.get(filePath) || Promise.resolve();
+  const current = previous.catch(() => {}).then(() => writeTextNow(filePath, text));
+  writeChains.set(filePath, current);
+  try {
+    await current;
+  } finally {
+    if (writeChains.get(filePath) === current) {
+      writeChains.delete(filePath);
+    }
   }
 }
 
