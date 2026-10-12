@@ -77,4 +77,28 @@ describe("interaction helpers", () => {
     expect(keyboardActionFromEvent({ key: "?", ctrlKey: false, metaKey: false })).toBe("hint");
     expect(keyboardActionFromEvent({ key: "/", ctrlKey: false, metaKey: false, shiftKey: true })).toBe("hint");
   });
+
+  it("ignores modified letter hotkeys (Ctrl, Meta, Alt) but allows undo/redo and arrow keys", () => {
+    // Modified letter keys should return null
+    expect(keyboardActionFromEvent({ key: "n", ctrlKey: true, metaKey: false })).toBe(null);
+    expect(keyboardActionFromEvent({ key: "r", ctrlKey: true, metaKey: false })).toBe(null);
+    expect(keyboardActionFromEvent({ key: "d", ctrlKey: false, metaKey: true })).toBe(null);
+    expect(keyboardActionFromEvent({ key: "h", ctrlKey: false, metaKey: false, altKey: true })).toBe(null);
+
+    // Plain letter keys should still work
+    expect(keyboardActionFromEvent({ key: "n", ctrlKey: false, metaKey: false })).toBe("new_game");
+    expect(keyboardActionFromEvent({ key: "r", ctrlKey: false, metaKey: false })).toBe("restart_seed");
+    expect(keyboardActionFromEvent({ key: "d", ctrlKey: false, metaKey: false })).toBe("deal_stock");
+    expect(keyboardActionFromEvent({ key: "h", ctrlKey: false, metaKey: false })).toBe("hint");
+
+    // Ctrl/Meta+Z and Ctrl/Meta+Y should still work
+    expect(keyboardActionFromEvent({ key: "z", ctrlKey: true, metaKey: false })).toBe("undo");
+    expect(keyboardActionFromEvent({ key: "y", ctrlKey: true, metaKey: false })).toBe("redo");
+    expect(keyboardActionFromEvent({ key: "z", ctrlKey: false, metaKey: true })).toBe("undo");
+    expect(keyboardActionFromEvent({ key: "y", ctrlKey: false, metaKey: true })).toBe("redo");
+
+    // Arrow keys should still work
+    expect(keyboardActionFromEvent({ key: "ArrowLeft", ctrlKey: false, metaKey: false })).toBe("undo");
+    expect(keyboardActionFromEvent({ key: "ArrowRight", ctrlKey: false, metaKey: false })).toBe("redo");
+  });
 });

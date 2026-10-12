@@ -1,4 +1,6 @@
 ﻿// @ts-nocheck
+import { computePersistKey } from '../shared/persist-key';
+
 const boardEl = document.getElementById("board") as any;
 const statusEl = document.getElementById("status") as any;
 const statusDetailEl = document.getElementById("statusDetail") as any;
@@ -581,7 +583,13 @@ let progressionState = {
 };
 // Track seeds for which we've already recorded progression to avoid double-counting
 let recordedSeeds = new Set();
+// Bumped on every recordedSeeds add/delete/clear so the save dedup key changes too.
+let recordedSeedsRevision = 0;
 let completionRecorded = false;
+// Guards against overlapping startNewGame() calls (e.g. double-pressing "New
+// Game") and blocks board input while a new game is being prepared, since
+// that preparation can await a seed search that takes a while.
+let newGameInFlight = false;
 let _moveCacheBoardHash: string | null = null;
 let _moveCacheRankedMoves: any[] | null = null;
 let _moveCacheRankedHints: any[] | null = null;
@@ -2193,30 +2201,25 @@ function renderStatisticsDialog() {
 }
 
 async function startNewGame(seedInput, options?: { skipAbandonLossRecord?: boolean }) {
+  // Ignore re-entrant calls (e.g. double-pressing "New Game") while a new
+  // game is already being prepared; the awaits below can take a while.
+  if (newGameInFlight) {
+    return;
+  }
+  newGameInFlight = true;
+  try {
+    await startNewGameNow(seedInput, options);
+  } finally {
+    newGameInFlight = false;
+  }
+}
+
+async function startNewGameNow(seedInput, options?: { skipAbandonLossRecord?: boolean }) {
   // seedInput may be a plain seed string, a {seed, analysis} pool entry, or a
   // Promise of either (callers can pass getSeedForNewGame() directly).
   const resolvedInput = await seedInput;
   const seed = (resolvedInput && typeof resolvedInput === 'object') ? resolvedInput.seed : resolvedInput;
   let presetAnalysis = (resolvedInput && typeof resolvedInput === 'object') ? (resolvedInput.analysis || null) : null;
-
-  // If a game is currently in progress (not yet finished), count it as a loss
-  // — unless the caller explicitly opted out (the "restart for free" flow).
-  if (!(options && options.skipAbandonLossRecord) && state && state.status === 'in_progress' && state.moves > 0 && !completionRecorded) {
-    if (window.spiderProgression && window.spiderProgression.recordGameResult) {
-      progressionState = window.spiderProgression.recordGameResult(progressionState, {
-        mode: state.mode,
-        won: false,
-        points: state.score,
-        moves: state.moves,
-        elapsedMs: elapsedMs(),
-        seed: activeSeed,
-        hintsUsed: hintCount,
-        timestamp: Date.now()
-      });
-      persistProgression();
-    }
-    completionRecorded = true;
-  }
 
   const mode = Number(modeSelectEl.value);
 
@@ -2252,6 +2255,29 @@ async function startNewGame(seedInput, options?: { skipAbandonLossRecord?: boole
         winnabilityResult = window.spiderEngine.analyzeWinnability(mode, resolvedSeed);
       }
     }
+  }
+
+  // All awaits above are done. Now, synchronously (no await before the new
+  // state is swapped in below): if the game that was in progress before we
+  // started preparing this one is still in progress — i.e. it wasn't won or
+  // lost while we were waiting on the seed search/analysis above — count
+  // abandoning it as a loss, unless the caller explicitly opted out (the
+  // "restart for free" flow).
+  if (!(options && options.skipAbandonLossRecord) && state && state.status === 'in_progress' && state.moves > 0 && !completionRecorded) {
+    if (window.spiderProgression && window.spiderProgression.recordGameResult) {
+      progressionState = window.spiderProgression.recordGameResult(progressionState, {
+        mode: state.mode,
+        won: false,
+        points: state.score,
+        moves: state.moves,
+        elapsedMs: elapsedMs(),
+        seed: activeSeed,
+        hintsUsed: hintCount,
+        timestamp: Date.now()
+      });
+      persistProgression();
+    }
+    completionRecorded = true;
   }
 
   activeSeed = resolvedSeed;
@@ -2402,6 +2428,9 @@ function legalMovesForSource(sourceColumn, startIndex) {
 }
 
 function applyMove(move) {
+  if (newGameInFlight) {
+    return;
+  }
   const previousStatus = state.status;
   // One clone serves both the history entry and the animation plan: the plan
   // only reads it, and the live state is never mutated in place.
@@ -2472,6 +2501,7 @@ function restartSeedWithoutLoss() {
     progressionState = lastLossRevertState.progression;
     if (!lastLossRevertState.wasRecordedSeed && lastLossRevertState.seed) {
       recordedSeeds.delete(`${lastLossRevertState.mode}:${lastLossRevertState.seed}`);
+      recordedSeedsRevision++;
     }
     lastLossRevertState = null;
     persistProgression();
@@ -2530,6 +2560,9 @@ function showRestartWithoutLossDialog() {
 }
 
 function undoMove() {
+  if (newGameInFlight) {
+    return;
+  }
   debugLog('[debug] undoMove start: historyPast=', historyPast.length, 'historyFuture=', historyFuture.length);
   if (historyPast.length === 0) {
     // Offer the free-restart option whenever there's actually something to
@@ -2585,6 +2618,9 @@ function undoMove() {
 }
 
 function redoMove() {
+  if (newGameInFlight) {
+    return;
+  }
   debugLog('[debug] redoMove start: historyPast=', historyPast.length, 'historyFuture=', historyFuture.length);
   if (historyFuture.length === 0) {
     setStatusDetail("No redo history.");
@@ -2627,6 +2663,9 @@ function redoMove() {
 }
 
 function showHint() {
+  if (newGameInFlight) {
+    return;
+  }
   ensureMoveCache();
   const rankedMoves = _moveCacheRankedHints;
   const boardHash = _moveCacheBoardHash;
@@ -2729,7 +2768,10 @@ function handleCompletion(previousStatus) {
   persistProgression();
   // Mark this seed as recorded in this mode so subsequent re-wins (after undo) are ignored
   try {
-    if (activeSeed) recordedSeeds.add(`${state.mode}:${activeSeed}`);
+    if (activeSeed) {
+      recordedSeeds.add(`${state.mode}:${activeSeed}`);
+      recordedSeedsRevision++;
+    }
     // Persist the game snapshot so recordedSeeds is stored on disk
     queueSave();
   } catch (e) { void e; }
@@ -2918,8 +2960,22 @@ function buildSnapshot() {
   };
 }
 
-function computePersistKey({ boardHash, pastLen, futureLen, hintCnt, seed }) {
-  return `${boardHash}|${pastLen}|${futureLen}|${hintCnt}|${seed}`;
+// Gathers every field the save dedup key must cover, matching buildSnapshot().
+function buildPersistKeyArgs() {
+  return {
+    boardHash: getBoardHash(),
+    pastLen: historyPast.length,
+    futureLen: historyFuture.length,
+    hintCnt: hintCount,
+    seed: activeSeed,
+    theme: themeSelectEl.value,
+    cardFrontSet: CARD_ASSET_SET || 'builtin',
+    cardBackSet: CARD_BACK_SET || 'builtin',
+    stackingMode,
+    maxFaceUpCards,
+    winnableGuaranteeMode,
+    recordedSeedsRevision
+  };
 }
 
 // Serialize here rather than handing the snapshot object to saveGame(): the
@@ -2935,13 +2991,7 @@ function queueSave() {
   if (!window.spiderApi) {
     return;
   }
-  const key = computePersistKey({
-    boardHash: getBoardHash(),
-    pastLen: historyPast.length,
-    futureLen: historyFuture.length,
-    hintCnt: hintCount,
-    seed: activeSeed
-  });
+  const key = computePersistKey(buildPersistKeyArgs());
   if (key === lastPersistedKey) {
     return;
   }
@@ -2950,13 +3000,7 @@ function queueSave() {
   }
   saveTimeout = window.setTimeout(() => {
     saveTimeout = null;
-    const currentKey = computePersistKey({
-      boardHash: getBoardHash(),
-      pastLen: historyPast.length,
-      futureLen: historyFuture.length,
-      hintCnt: hintCount,
-      seed: activeSeed
-    });
+    const currentKey = computePersistKey(buildPersistKeyArgs());
     window.spiderApi.saveGame(buildSnapshotJson());
     lastPersistedKey = currentKey;
   }, 150);
@@ -2971,13 +3015,7 @@ function flushPendingSave() {
     saveTimeout = null;
   }
   window.spiderApi.saveGame(buildSnapshotJson());
-  lastPersistedKey = computePersistKey({
-    boardHash: getBoardHash(),
-    pastLen: historyPast.length,
-    futureLen: historyFuture.length,
-    hintCnt: hintCount,
-    seed: activeSeed
-  });
+  lastPersistedKey = computePersistKey(buildPersistKeyArgs());
 }
 
 // Expose lightweight debug getters to the DevTools global so we can
@@ -3518,7 +3556,8 @@ function bindKeyboard() {
       key: event.key,
       ctrlKey: event.ctrlKey,
       metaKey: event.metaKey,
-      shiftKey: event.shiftKey
+      shiftKey: event.shiftKey,
+      altKey: event.altKey
     });
 
     if (action) {
@@ -4292,6 +4331,9 @@ function isGameActive() {
 }
 
 function confirmAndStartNewGame(seed, options?: { skipAbandonLossRecord?: boolean }) {
+  if (newGameInFlight) {
+    return false;
+  }
   if (
     !(options && options.skipAbandonLossRecord) &&
     userPreferences &&
@@ -4463,6 +4505,7 @@ function wireControls() {
         }
         // Clear recorded seed tracking
         recordedSeeds.clear();
+        recordedSeedsRevision++;
         persistProgression();
         queueSave();
         renderStatisticsDialog();
@@ -4812,17 +4855,14 @@ function wireSettings() {
   settingsFrontSetEl.addEventListener('change', () => {
     CARD_ASSET_SET = settingsFrontSetEl.value === 'builtin' ? null : settingsFrontSetEl.value;
     invalidateCardCache();
-    // Card set isn't part of the save dedup key, so queueSave() alone can
-    // silently skip writing this change if the board state hasn't also
-    // changed. Force an immediate, unconditional save instead.
-    flushPendingSave();
+    queueSave();
     render();
   });
 
   settingsBackSetEl.addEventListener('change', () => {
     CARD_BACK_SET = settingsBackSetEl.value || 'builtin';
     invalidateCardCache();
-    flushPendingSave();
+    queueSave();
     render();
   });
 
