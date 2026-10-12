@@ -116,25 +116,28 @@ async function maybePromptNewGameAfterWinNoSave(defaultMode) {
   if (modeSelect) modeSelect.value = String(defaultMode || modeSelectEl.value || 1);
   try { enhanceSelects(dlg); } catch (e) { void e; }
 
-  dlg.addEventListener('close', async function onclose() {
-    try { dlg.removeEventListener('close', onclose); } catch (e) { void e; }
-    const rv = dlg.returnValue;
-    if (rv === 'start') {
-      const chosenMode = Number((modeSelect && modeSelect.value) || modeSelectEl.value || defaultMode || 1);
-      if (modeSelectEl) modeSelectEl.value = String(chosenMode);
-      try {
-        await startNewGame(getSeedForNewGame());
-      } catch (err) {
-        console.error('Failed to start new game after restored marker:', err);
-        try { window.alert('Failed to start new game: ' + (err && err.message ? err.message : String(err))); } catch (e) { void e; }
-      }
-    } else {
-      setStatusDetail('Last game was already completed. Start a new game when you are ready.');
-    }
-  }, { once: true });
+  if (dlg.open) return;
+  // Reset so Escape/backdrop close doesn't reuse a previous 'start' choice.
+  dlg.returnValue = '';
 
   try {
-    if (!dlg.open) dlg.showModal();
+    dlg.showModal();
+    dlg.addEventListener('close', async function onclose() {
+      try { dlg.removeEventListener('close', onclose); } catch (e) { void e; }
+      const rv = dlg.returnValue;
+      if (rv === 'start') {
+        const chosenMode = Number((modeSelect && modeSelect.value) || modeSelectEl.value || defaultMode || 1);
+        if (modeSelectEl) modeSelectEl.value = String(chosenMode);
+        try {
+          await startNewGame(getSeedForNewGame());
+        } catch (err) {
+          console.error('Failed to start new game after restored marker:', err);
+          try { window.alert('Failed to start new game: ' + (err && err.message ? err.message : String(err))); } catch (e) { void e; }
+        }
+      } else {
+        setStatusDetail('Last game was already completed. Start a new game when you are ready.');
+      }
+    }, { once: true });
   } catch (err) {
     const shouldStartNew = window.confirm('You completed your last game. Start a new game now?');
     if (shouldStartNew) {
@@ -2543,17 +2546,21 @@ function showRestartWithoutLossDialog() {
     document.body.appendChild(dlg);
   }
 
-  dlg.addEventListener('close', function onclose() {
-    dlg.removeEventListener('close', onclose);
-    if (dlg.returnValue === 'restart') {
-      restartSeedWithoutLoss();
-    } else {
-      setStatusDetail("No undo history.");
-    }
-  }, { once: true });
+  if (dlg.open) return;
+
+  // Reset so Escape/backdrop close doesn't reuse a previous 'restart' choice.
+  dlg.returnValue = '';
 
   try {
-    if (!dlg.open) dlg.showModal();
+    dlg.showModal();
+    dlg.addEventListener('close', function onclose() {
+      dlg.removeEventListener('close', onclose);
+      if (dlg.returnValue === 'restart') {
+        restartSeedWithoutLoss();
+      } else {
+        setStatusDetail("No undo history.");
+      }
+    }, { once: true });
   } catch (err) {
     // Fallback if <dialog> is unavailable.
     if (window.confirm('No undo history left. Restart this seed without counting it as a loss?')) {
@@ -3557,6 +3564,11 @@ function bindKeyboard() {
       return;
     }
 
+    // Don't dispatch game hotkeys while a modal dialog is open.
+    if (document.querySelector('dialog[open]')) {
+      return;
+    }
+
     const action = window.spiderInteraction.keyboardActionFromEvent({
       key: event.key,
       ctrlKey: event.ctrlKey,
@@ -4456,29 +4468,30 @@ async function maybePromptNewGameAfterRestore() {
   if (modeSelect) modeSelect.value = String(modeSelectEl.value || state.mode || 1);
   try { enhanceSelects(dlg); } catch (e) { void e; }
 
-  dlg.addEventListener('close', async function onclose() {
-    try { dlg.removeEventListener('close', onclose); } catch (e) { void e; }
-    const rv = dlg.returnValue;
-    if (rv === 'start') {
-      const chosenMode = Number((modeSelect && modeSelect.value) || modeSelectEl.value || state.mode || 1);
-      if (modeSelectEl) modeSelectEl.value = String(chosenMode);
-      try {
-        await startNewGame(getSeedForNewGame());
-      } catch (err) {
-        console.error('Failed to start new game after restore:', err);
-        try { window.alert('Failed to start new game: ' + (err && err.message ? err.message : String(err))); } catch (e) { void e; }
-      }
-    } else {
-      setStatusDetail('Last game was already completed. Start a new game when you are ready.');
-    }
-  }, { once: true });
+  if (dlg.open) return;
+  // Reset so Escape/backdrop close doesn't reuse a previous 'start' choice.
+  dlg.returnValue = '';
 
   try {
-    if (!dlg.open) {
-      debugLog('[debug] maybePromptNewGameAfterRestore: calling dlg.showModal()');
-      dlg.showModal();
-      debugLog('[debug] maybePromptNewGameAfterRestore: dlg.showModal() returned');
-    }
+    debugLog('[debug] maybePromptNewGameAfterRestore: calling dlg.showModal()');
+    dlg.showModal();
+    debugLog('[debug] maybePromptNewGameAfterRestore: dlg.showModal() returned');
+    dlg.addEventListener('close', async function onclose() {
+      try { dlg.removeEventListener('close', onclose); } catch (e) { void e; }
+      const rv = dlg.returnValue;
+      if (rv === 'start') {
+        const chosenMode = Number((modeSelect && modeSelect.value) || modeSelectEl.value || state.mode || 1);
+        if (modeSelectEl) modeSelectEl.value = String(chosenMode);
+        try {
+          await startNewGame(getSeedForNewGame());
+        } catch (err) {
+          console.error('Failed to start new game after restore:', err);
+          try { window.alert('Failed to start new game: ' + (err && err.message ? err.message : String(err))); } catch (e) { void e; }
+        }
+      } else {
+        setStatusDetail('Last game was already completed. Start a new game when you are ready.');
+      }
+    }, { once: true });
   } catch (err) {
     debugLog('[debug] maybePromptNewGameAfterRestore: dlg.showModal() threw', err);
     // Fallback to native confirm if <dialog> is unavailable
@@ -5059,129 +5072,129 @@ function wireSettings() {
     });
   }
 
-  // Enhance select controls inside a given dialog/root with custom themed menus
-  function enhanceSelects(rootEl) {
-    if (!rootEl) return;
-    const selects = Array.from(rootEl.querySelectorAll('select'));
-    selects.forEach((sel) => {
-      if (sel.dataset.themed === '1') return;
-      // Hide native select visually but keep it in DOM for value/ids
-      sel.style.position = 'absolute';
-      sel.style.left = '-9999px';
-      sel.style.opacity = '0';
-
-      const wrapper = document.createElement('div');
-      wrapper.className = 'themed-select-wrapper';
-
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'themed-select-button';
-      button.setAttribute('aria-haspopup', 'listbox');
-      button.setAttribute('aria-expanded', 'false');
-      const currentText = sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].text : '';
-      button.textContent = currentText;
-
-      const menu = document.createElement('div');
-      menu.className = 'themed-select-menu';
-      menu.setAttribute('role', 'listbox');
-      menu.tabIndex = -1;
-      menu.style.display = 'none';
-
-      Array.from(sel.options).forEach((opt) => {
-        const item = document.createElement('div');
-        item.className = 'themed-select-option';
-        item.textContent = opt.text;
-        item.dataset.value = opt.value;
-        if (opt.disabled) {
-          item.setAttribute('aria-disabled', 'true');
-        }
-        if (opt.selected) {
-          item.setAttribute('aria-selected', 'true');
-        }
-        item.addEventListener('click', (_ev) => {
-          if (opt.disabled) return;
-          sel.value = opt.value;
-          // Fire native change event so existing listeners react
-          sel.dispatchEvent(new Event('change', { bubbles: true }));
-          // Update button label and menu selection
-          button.textContent = opt.text;
-          const prev = menu.querySelector('[aria-selected="true"]');
-          if (prev) prev.removeAttribute('aria-selected');
-          item.setAttribute('aria-selected', 'true');
-          closeMenu();
-        });
-        menu.appendChild(item);
-      });
-
-      function openMenu() {
-        menu.style.display = '';
-        button.setAttribute('aria-expanded', 'true');
-        // small timeout to allow focus
-        window.setTimeout(() => menu.focus(), 0);
-        document.addEventListener('pointerdown', onDocPointerDown);
-      }
-      function closeMenu() {
-        menu.style.display = 'none';
-        button.setAttribute('aria-expanded', 'false');
-        document.removeEventListener('pointerdown', onDocPointerDown);
-      }
-      function onDocPointerDown(evt) {
-        if (!wrapper.contains(evt.target)) closeMenu();
-      }
-
-      button.addEventListener('click', () => {
-        if (menu.style.display === 'none' || menu.style.display === '') {
-          openMenu();
-        } else {
-          closeMenu();
-        }
-      });
-
-      // Keyboard navigation
-      button.addEventListener('keydown', (ev) => {
-        if (ev.key === 'ArrowDown' || ev.key === 'Enter' || ev.key === ' ') {
-          ev.preventDefault();
-          openMenu();
-        }
-      });
-      menu.addEventListener('keydown', (ev) => {
-        const items = Array.from(menu.querySelectorAll('.themed-select-option:not([aria-disabled="true"])'));
-        const focusedIndex = items.findIndex((it) => it === document.activeElement);
-        if (ev.key === 'ArrowDown') {
-          ev.preventDefault();
-          const next = items[(focusedIndex + 1) % items.length];
-          next?.focus();
-        } else if (ev.key === 'ArrowUp') {
-          ev.preventDefault();
-          const prev = items[(focusedIndex - 1 + items.length) % items.length];
-          prev?.focus();
-        } else if (ev.key === 'Escape') {
-          ev.preventDefault();
-          closeMenu();
-          button.focus();
-        } else if (ev.key === 'Enter' && document.activeElement && document.activeElement.classList.contains('themed-select-option')) {
-          document.activeElement.click();
-        }
-      });
-
-      // Make options focusable for keyboard nav
-      Array.from(menu.querySelectorAll('.themed-select-option')).forEach((el) => {
-        el.tabIndex = 0;
-      });
-
-      wrapper.appendChild(button);
-      wrapper.appendChild(menu);
-      sel.parentNode.insertBefore(wrapper, sel.nextSibling);
-      sel.dataset.themed = '1';
-      // Close menu when dialog/root closes
-      rootEl.addEventListener('close', () => closeMenu());
-    });
-  }
-
   function enhanceSettingsSelects() {
     if (!settingsDialogEl) return;
     try { enhanceSelects(settingsDialogEl); } catch (e) { void e; }
   }
+}
+
+// Enhance select controls inside a given dialog/root with custom themed menus
+function enhanceSelects(rootEl) {
+  if (!rootEl) return;
+  const selects = Array.from(rootEl.querySelectorAll('select'));
+  selects.forEach((sel) => {
+    if (sel.dataset.themed === '1') return;
+    // Hide native select visually but keep it in DOM for value/ids
+    sel.style.position = 'absolute';
+    sel.style.left = '-9999px';
+    sel.style.opacity = '0';
+
+    const wrapper = document.createElement('div');
+    wrapper.className = 'themed-select-wrapper';
+
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'themed-select-button';
+    button.setAttribute('aria-haspopup', 'listbox');
+    button.setAttribute('aria-expanded', 'false');
+    const currentText = sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].text : '';
+    button.textContent = currentText;
+
+    const menu = document.createElement('div');
+    menu.className = 'themed-select-menu';
+    menu.setAttribute('role', 'listbox');
+    menu.tabIndex = -1;
+    menu.style.display = 'none';
+
+    Array.from(sel.options).forEach((opt) => {
+      const item = document.createElement('div');
+      item.className = 'themed-select-option';
+      item.textContent = opt.text;
+      item.dataset.value = opt.value;
+      if (opt.disabled) {
+        item.setAttribute('aria-disabled', 'true');
+      }
+      if (opt.selected) {
+        item.setAttribute('aria-selected', 'true');
+      }
+      item.addEventListener('click', (_ev) => {
+        if (opt.disabled) return;
+        sel.value = opt.value;
+        // Fire native change event so existing listeners react
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+        // Update button label and menu selection
+        button.textContent = opt.text;
+        const prev = menu.querySelector('[aria-selected="true"]');
+        if (prev) prev.removeAttribute('aria-selected');
+        item.setAttribute('aria-selected', 'true');
+        closeMenu();
+      });
+      menu.appendChild(item);
+    });
+
+    function openMenu() {
+      menu.style.display = '';
+      button.setAttribute('aria-expanded', 'true');
+      // small timeout to allow focus
+      window.setTimeout(() => menu.focus(), 0);
+      document.addEventListener('pointerdown', onDocPointerDown);
+    }
+    function closeMenu() {
+      menu.style.display = 'none';
+      button.setAttribute('aria-expanded', 'false');
+      document.removeEventListener('pointerdown', onDocPointerDown);
+    }
+    function onDocPointerDown(evt) {
+      if (!wrapper.contains(evt.target)) closeMenu();
+    }
+
+    button.addEventListener('click', () => {
+      if (menu.style.display === 'none' || menu.style.display === '') {
+        openMenu();
+      } else {
+        closeMenu();
+      }
+    });
+
+    // Keyboard navigation
+    button.addEventListener('keydown', (ev) => {
+      if (ev.key === 'ArrowDown' || ev.key === 'Enter' || ev.key === ' ') {
+        ev.preventDefault();
+        openMenu();
+      }
+    });
+    menu.addEventListener('keydown', (ev) => {
+      const items = Array.from(menu.querySelectorAll('.themed-select-option:not([aria-disabled="true"])'));
+      const focusedIndex = items.findIndex((it) => it === document.activeElement);
+      if (ev.key === 'ArrowDown') {
+        ev.preventDefault();
+        const next = items[(focusedIndex + 1) % items.length];
+        next?.focus();
+      } else if (ev.key === 'ArrowUp') {
+        ev.preventDefault();
+        const prev = items[(focusedIndex - 1 + items.length) % items.length];
+        prev?.focus();
+      } else if (ev.key === 'Escape') {
+        ev.preventDefault();
+        closeMenu();
+        button.focus();
+      } else if (ev.key === 'Enter' && document.activeElement && document.activeElement.classList.contains('themed-select-option')) {
+        document.activeElement.click();
+      }
+    });
+
+    // Make options focusable for keyboard nav
+    Array.from(menu.querySelectorAll('.themed-select-option')).forEach((el) => {
+      el.tabIndex = 0;
+    });
+
+    wrapper.appendChild(button);
+    wrapper.appendChild(menu);
+    sel.parentNode.insertBefore(wrapper, sel.nextSibling);
+    sel.dataset.themed = '1';
+    // Close menu when dialog/root closes
+    rootEl.addEventListener('close', () => closeMenu());
+  });
 }
 
 function wireResize() {
