@@ -625,6 +625,7 @@ let _moveCacheRankedHints: any[] | null = null;
 // undo, new game, restore) means the player intervened and the run stops.
 let _autoFinishPlanState = null;
 let _autoFinishPlan: any[] | null = null;
+let _autoFinishSearchQueued = false;
 let autoFinishRunning = false;
 let autoFinishTimer: number | null = null;
 let autoFinishExpectedState = null;
@@ -2557,23 +2558,40 @@ function handleDealStock() {
   }
 }
 
-// Returns the auto-finish plan for the current state, or null. The stock
-// check is a cheap local pre-filter so most renders never cross the bridge.
+// Local mirror of the engine's isAutoFinishCandidate, so non-candidate states
+// never cross the bridge (each call structured-clones the whole state).
+function isLocalAutoFinishCandidate() {
+  return !!state && state.status === "in_progress" && state.stockDeals.length === 0 &&
+    state.columns.every((column) => column.down.length === 0);
+}
+
+// Returns the auto-finish plan for the current state, or null, running the
+// search now if this state hasn't been searched yet.
 function currentAutoFinishPlan() {
-  const engine = window.spiderEngine;
-  if (!state || state.status !== "in_progress" || state.stockDeals.length > 0) return null;
+  if (!isLocalAutoFinishCandidate()) return null;
   if (_autoFinishPlanState !== state) {
     _autoFinishPlanState = state;
-    _autoFinishPlan = engine && engine.isAutoFinishCandidate && engine.isAutoFinishCandidate(state)
-      ? engine.findAutoFinishPlan(state)
-      : null;
+    _autoFinishPlan = window.spiderEngine.findAutoFinishPlan(state);
   }
   return _autoFinishPlan;
 }
 
 function updateAutoFinishControl() {
   if (!autoFinishButtonEl) return;
-  const available = !autoFinishRunning && !newGameInFlight && !!currentAutoFinishPlan();
+  const idle = !autoFinishRunning && !newGameInFlight;
+  // The search can take tens of ms, so run it off the render path and
+  // update the button once it's done rather than delaying this frame.
+  if (idle && isLocalAutoFinishCandidate() && _autoFinishPlanState !== state && !_autoFinishSearchQueued) {
+    _autoFinishSearchQueued = true;
+    const runSearch = () => {
+      _autoFinishSearchQueued = false;
+      currentAutoFinishPlan();
+      updateAutoFinishControl();
+    };
+    if (window.requestIdleCallback) window.requestIdleCallback(runSearch, { timeout: 500 });
+    else window.setTimeout(runSearch, 0);
+  }
+  const available = idle && isLocalAutoFinishCandidate() && _autoFinishPlanState === state && !!_autoFinishPlan;
   autoFinishButtonEl.hidden = !available;
   // Don't overwrite a message the move/undo that got us here just set.
   if (available && !autoFinishWasAvailable && statusDetailEl && !statusDetailEl.textContent) {
@@ -2630,7 +2648,8 @@ function runAutoFinishStep(plan, index) {
     updateAutoFinishControl();
     return;
   }
-  setStatusDetail("Auto-finishing...");
+  // Keep any message this move set (e.g. a completed run).
+  if (statusDetailEl && !statusDetailEl.textContent) setStatusDetail("Auto-finishing...");
   let delayMs = 0;
   const scale = getAnimationScale();
   if (!isReducedMotionPreferred() && scale > 0) {
@@ -3533,6 +3552,9 @@ function onPointerDown(event) {
   if (!cardEl) {
     return;
   }
+  // Touching a card takes over from auto-finish, so a drag's captured
+  // column/index can't be invalidated by a later auto move.
+  cancelAutoFinish();
 
   event.preventDefault(); // prevent native drag-and-drop interference
 

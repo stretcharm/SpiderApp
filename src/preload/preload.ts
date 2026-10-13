@@ -71,7 +71,6 @@ contextBridge.exposeInMainWorld('spiderEngine', {
   getBestHint: engine.getBestHint,
   analyzeWinnability: engine.analyzeWinnability,
   findWinnableSeed: engine.findWinnableSeed,
-  isAutoFinishCandidate: engine.isAutoFinishCandidate,
   findAutoFinishPlan: engine.findAutoFinishPlan,
   analyzeWinnabilityAsync: (mode: any, seed: any) => ipcRenderer.invoke(IPC_ASYNC.ANALYZE_WINNABILITY_ASYNC, { mode, seed }),
   findWinnableSeedAsync: (mode: any, maxAttempts: any) => ipcRenderer.invoke(IPC_ASYNC.FIND_WINNABLE_SEED_ASYNC, { mode, maxAttempts }),
