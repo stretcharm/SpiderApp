@@ -201,6 +201,10 @@ function applyUserPreferences() {
   root.dataset.animationSpeed = userPreferences.animation.speed;
   root.dataset.focusColor = userPreferences.accessibility.focusColor;
   root.dataset.focusThickness = userPreferences.accessibility.focusThickness;
+  // The OS "more contrast" request turns it on too, like reduced motion.
+  const osPrefersContrast = window.matchMedia && window.matchMedia("(prefers-contrast: more)").matches;
+  root.dataset.highContrast = userPreferences.accessibility.highContrast || osPrefersContrast ? "on" : "off";
+  root.dataset.fourColorSuits = userPreferences.accessibility.fourColorSuits ? "on" : "off";
   root.dataset.iconSize = userPreferences.ui.iconSize || 'normal';
   root.dataset.showIconText = userPreferences.ui.showIconText ? 'true' : 'false';
   root.dataset.cardShadows = userPreferences.board.showCardShadows ? "on" : "off";
@@ -932,7 +936,7 @@ function cardSvgMarkup(card, isFaceDown) {
 
   if (card.rank >= 11) {
     return `
-      <svg class="card-art" viewBox="0 0 180 250" preserveAspectRatio="none" aria-hidden="true">
+      <svg class="card-art card-art-suit-${card.suit}" viewBox="0 0 180 250" preserveAspectRatio="none" aria-hidden="true">
         <defs>
           <linearGradient id="frontGrad-${gid}" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stop-color="var(--card-front-a)" />
@@ -950,7 +954,7 @@ function cardSvgMarkup(card, isFaceDown) {
   }
 
   return `
-    <svg class="card-art" viewBox="0 0 180 250" preserveAspectRatio="none" aria-hidden="true">
+    <svg class="card-art card-art-suit-${card.suit}" viewBox="0 0 180 250" preserveAspectRatio="none" aria-hidden="true">
       <defs>
         <linearGradient id="frontGrad-${gid}" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stop-color="var(--card-front-a)" />
@@ -4883,6 +4887,8 @@ function wireSettings() {
   const settingsFocusThicknessEl    = document.getElementById('settingsFocusThickness');
   const settingsConfirmNewGameEl    = document.getElementById('settingsConfirmNewGame');
   const settingsShowShortcutsEl     = document.getElementById('settingsShowKeyboardShortcuts');
+  const settingsHighContrastEl      = document.getElementById('settingsHighContrast');
+  const settingsFourColorSuitsEl    = document.getElementById('settingsFourColorSuits');
   const settingsResetButtonEl       = document.getElementById('settingsResetButton');
 
   if (!settingsDialogEl || !settingsButtonEl) return;
@@ -4901,6 +4907,8 @@ function wireSettings() {
     if (settingsFocusThicknessEl)   settingsFocusThicknessEl.value = userPreferences.accessibility.focusThickness;
     if (settingsConfirmNewGameEl)   settingsConfirmNewGameEl.checked = userPreferences.accessibility.confirmNewGame;
     if (settingsShowShortcutsEl)    settingsShowShortcutsEl.checked = userPreferences.accessibility.showKeyboardShortcuts;
+    if (settingsHighContrastEl)     settingsHighContrastEl.checked = userPreferences.accessibility.highContrast;
+    if (settingsFourColorSuitsEl)   settingsFourColorSuitsEl.checked = userPreferences.accessibility.fourColorSuits;
     if (settingsStartFullScreenEl)  settingsStartFullScreenEl.checked = Boolean(userPreferences.ui.startFullScreen);
     if (settingsIconSizeEl)         settingsIconSizeEl.value = userPreferences.ui.iconSize || 'normal';
     if (settingsCardSizeEl)         settingsCardSizeEl.value = (userPreferences.ui && userPreferences.ui.cardSize) || 'medium';
@@ -5078,6 +5086,16 @@ function wireSettings() {
   if (settingsShowShortcutsEl) {
     settingsShowShortcutsEl.addEventListener('change', () => {
       setPreferencePath('accessibility.showKeyboardShortcuts', settingsShowShortcutsEl.checked);
+    });
+  }
+  if (settingsHighContrastEl) {
+    settingsHighContrastEl.addEventListener('change', () => {
+      setPreferencePath('accessibility.highContrast', settingsHighContrastEl.checked);
+    });
+  }
+  if (settingsFourColorSuitsEl) {
+    settingsFourColorSuitsEl.addEventListener('change', () => {
+      setPreferencePath('accessibility.fourColorSuits', settingsFourColorSuitsEl.checked);
     });
   }
   if (settingsResetButtonEl) {
