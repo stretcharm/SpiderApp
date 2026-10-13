@@ -1,4 +1,4 @@
-import type { GameState, Command, ApplyCommandResult } from '../engine/types';
+import type { GameState, Command, ApplyCommandResult, MoveCommand } from '../engine/types';
 
 export type SaveSnapshot = {
   version: number;
@@ -58,6 +58,8 @@ declare global {
     getBestHint(state: GameState): any | null;
     analyzeWinnability(state: GameState): any;
     findWinnableSeed(mode: number, maxAttempts?: number): any | null;
+    isAutoFinishCandidate(state: GameState): boolean;
+    findAutoFinishPlan(state: GameState, options?: { maxNodes?: number }): MoveCommand[] | null;
     analyzeWinnabilityAsync(mode: number, seed: string): Promise<any>;
     findWinnableSeedAsync(mode: number, maxAttempts: number): Promise<any | null>;
     getNextSeedAsync(mode: number, preferWinnable?: boolean): Promise<{ seed: string; analysis: any } | null>;

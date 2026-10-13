@@ -4,6 +4,7 @@ import { stateHash } from "./hash";
 import { enumerateLegalMoves, legalStockDeal } from "./rules";
 import { getRankedMoves, getRankedHints, getBestHint } from "./hint";
 import { analyzeWinnability, analyzeWinnabilityDetailed, findWinnableSeed } from "./winnability";
+import { isAutoFinishCandidate, findAutoFinishPlan } from "./autofinish";
 
 export {
   createInitialState,
@@ -16,5 +17,7 @@ export {
   getBestHint,
   analyzeWinnability,
   analyzeWinnabilityDetailed,
-  findWinnableSeed
+  findWinnableSeed,
+  isAutoFinishCandidate,
+  findAutoFinishPlan
 };
