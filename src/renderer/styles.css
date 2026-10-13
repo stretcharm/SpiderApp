@@ -254,6 +254,73 @@
   --card-shadow: none;
 }
 
+/* High contrast: one fixed black/white/yellow palette that overrides every
+   table theme. Flat surfaces only (no gradients, blur or shadows) and hard
+   borders so cards stay distinct from each other and from the table. */
+:root[data-high-contrast="on"] {
+  color-scheme: dark;
+  --bg-base:        #000000;
+  --bg-aurora-1:    transparent;
+  --bg-aurora-2:    transparent;
+  --bg-vignette:    transparent;
+
+  --surface-1:      #000000;
+  --surface-2:      #000000;
+  --surface-strong: #000000;
+  --surface-border: #ffffff;
+  --surface-border-strong: #ffffff;
+  --divider:        #ffffff;
+  --panel-bg:       #000000;
+
+  --ink:            #ffffff;
+  --ink-muted:      #ffffff;
+  --ink-faint:      #d0d0d0;
+
+  --accent:         #ffe600;
+  --accent-strong:  #ffe600;
+  --accent-soft:    rgba(255, 230, 0, 0.25);
+  --accent-ring:    #ffe600;
+
+  --card-front-a:   #ffffff;
+  --card-front-b:   #ffffff;
+  --card-back-a:    #0039b3;
+  --card-back-b:    #0039b3;
+
+  --card-shadow:    none;
+}
+:root[data-high-contrast="on"] * {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+:root[data-high-contrast="on"] .board {
+  background: #000000;
+}
+:root[data-high-contrast="on"] .card {
+  border: 2px solid #000000;
+}
+:root[data-high-contrast="on"] .card[data-face="down"] {
+  border-color: #ffffff;
+}
+:root[data-high-contrast="on"] .card.selected {
+  outline: 4px solid #ffe600;
+  box-shadow: 0 0 0 6px #000000;
+}
+:root[data-high-contrast="on"] .card-run.hint-source-set::before {
+  outline: 5px solid #00ff66;
+  box-shadow: none;
+  animation: none;
+}
+:root[data-high-contrast="on"] .card.hint-target {
+  outline: 5px solid #00e5ff;
+  box-shadow: 0 0 0 6px #000000;
+  animation: none;
+}
+
+/* Four-colour suits (built-in card art only): diamonds blue, clubs green.
+   CSS fill overrides the SVG's own red/black fill attributes. */
+:root[data-four-color-suits="on"] .card-art-suit-D text { fill: #0a4fd1; }
+:root[data-four-color-suits="on"] .card-art-suit-C text { fill: #0a7a2a; }
+
 /* Hide selection glow when disabled */
 :root[data-selection-glow="off"] .card-run.hint-source-set::before,
 :root[data-selection-glow="off"] .card.hint-target {

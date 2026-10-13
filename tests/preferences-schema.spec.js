@@ -15,6 +15,8 @@ describe("preferences-schema", () => {
     expect(ALLOWED.cardOverlapMode).toContain(prefs.board.cardOverlapMode);
     expect(typeof prefs.board.showCardShadows).toBe("boolean");
     expect(typeof prefs.accessibility.confirmNewGame).toBe("boolean");
+    expect(prefs.accessibility.highContrast).toBe(false);
+    expect(prefs.accessibility.fourColorSuits).toBe(false);
   });
 
   it("returns defaults for null/invalid input", () => {
@@ -27,7 +29,7 @@ describe("preferences-schema", () => {
     const input = {
       ui: { density: "large", fullWidthMode: true },
       animation: { speed: "BOGUS", selectionGlow: false, victoryAnimation: true },
-      accessibility: { focusColor: "cyan", focusThickness: "thick", confirmNewGame: false },
+      accessibility: { focusColor: "cyan", focusThickness: "thick", confirmNewGame: false, highContrast: true, fourColorSuits: true },
       board: { cardOverlapMode: "expanded", showCardShadows: false }
     };
     const out = normalizePreferences(input);
@@ -38,8 +40,15 @@ describe("preferences-schema", () => {
     expect(out.accessibility.focusColor).toBe("cyan");
     expect(out.accessibility.focusThickness).toBe("thick");
     expect(out.accessibility.confirmNewGame).toBe(false);
+    expect(out.accessibility.highContrast).toBe(true);
+    expect(out.accessibility.fourColorSuits).toBe(true);
     expect(out.board.cardOverlapMode).toBe("expanded");
     expect(out.board.showCardShadows).toBe(false);
+  });
+
+  it("rejects a non-boolean highContrast", () => {
+    const out = normalizePreferences({ accessibility: { highContrast: "yes" } });
+    expect(out.accessibility.highContrast).toBe(false);
   });
 
   it("ignores unknown top-level keys", () => {

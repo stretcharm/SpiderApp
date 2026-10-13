@@ -42,7 +42,9 @@ export function createDefaultPreferences() {
       focusColor: "yellow",
       focusThickness: "normal",
       showKeyboardShortcuts: false,
-      confirmNewGame: true
+      confirmNewGame: true,
+      highContrast: false,
+      fourColorSuits: false
     },
     board: {
       cardOverlapMode: "compact",
@@ -93,7 +95,9 @@ export function normalizePreferences(input: any) {
       focusColor: pickEnum(inAcc.focusColor, ALLOWED.focusColor, defaults.accessibility.focusColor),
       focusThickness: pickEnum(inAcc.focusThickness, ALLOWED.focusThickness, defaults.accessibility.focusThickness),
       showKeyboardShortcuts: pickBool(inAcc.showKeyboardShortcuts, defaults.accessibility.showKeyboardShortcuts),
-      confirmNewGame: pickBool(inAcc.confirmNewGame, defaults.accessibility.confirmNewGame)
+      confirmNewGame: pickBool(inAcc.confirmNewGame, defaults.accessibility.confirmNewGame),
+      highContrast: pickBool(inAcc.highContrast, defaults.accessibility.highContrast),
+      fourColorSuits: pickBool(inAcc.fourColorSuits, defaults.accessibility.fourColorSuits)
     },
     board: {
       cardOverlapMode: pickEnum(inBd.cardOverlapMode, ALLOWED.cardOverlapMode, defaults.board.cardOverlapMode),
