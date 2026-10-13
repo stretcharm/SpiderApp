@@ -1,6 +1,7 @@
 ﻿// @ts-nocheck
 import { computePersistKey } from '../shared/persist-key';
 import { shouldRecordAbandonLoss, dealFlagsAfterRestart, restoreDealLossTracking } from '../shared/abandon-loss';
+import { validateCard, hasCompleteDeck } from '../shared/deck-integrity';
 
 const boardEl = document.getElementById("board") as any;
 const statusEl = document.getElementById("status") as any;
@@ -2883,24 +2884,7 @@ function handleCompletion(previousStatus) {
   }
 }
 
-const VALID_SUITS = new Set(['S', 'H', 'C', 'D']);
 const VALID_STATUSES = new Set(['in_progress', 'won', 'lost']);
-
-// Expected suit multipliers by mode (matches engine/buildDeck logic).
-const MODE_SUIT_MULTIPLIERS = {
-  1: { S: 8, H: 0, C: 0, D: 0 },
-  2: { S: 4, H: 4, C: 0, D: 0 },
-  4: { S: 2, H: 2, C: 2, D: 2 }
-};
-const EXPECTED_DECK_SIZE = 104;
-
-function validateCard(card) {
-  if (!card || typeof card !== 'object') return false;
-  if (typeof card.id !== 'string' && typeof card.id !== 'number') return false;
-  if (!VALID_SUITS.has(card.suit)) return false;
-  if (!Number.isInteger(card.rank) || card.rank < 1 || card.rank > 13) return false;
-  return true;
-}
 
 // Structural/shape checks only — no deck-integrity walk (no full card scan,
 // duplicate-id Set, or suit-count accounting). Used for history entries on
@@ -2935,51 +2919,7 @@ function validateRestoredStateShape(s) {
 }
 
 function validateRestoredState(s) {
-  if (!validateRestoredStateShape(s)) return false;
-
-  // Semantic invariants: ensure full deck is present, no duplicates, and
-  // suit distribution matches the expected multipliers for the mode.
-  try {
-    const seen = new Set();
-    const counts = { S: 0, H: 0, C: 0, D: 0 };
-
-    const pushCard = (card) => {
-      if (!validateCard(card)) throw new Error('invalid-card');
-      const id = String(card.id);
-      if (seen.has(id)) throw new Error('duplicate-card-id');
-      seen.add(id);
-      if (!counts.hasOwnProperty(card.suit)) throw new Error('invalid-suit');
-      counts[card.suit] += 1;
-      // Ensure suit is allowed for the selected mode
-      const mult = MODE_SUIT_MULTIPLIERS[s.mode];
-      if (!mult || !mult[card.suit] || mult[card.suit] <= 0) throw new Error('unexpected-suit-for-mode');
-    };
-
-    // columns
-    for (const col of s.columns) {
-      for (const c of col.down) pushCard(c);
-      for (const c of col.up) pushCard(c);
-    }
-    // stock deals
-    for (const deal of s.stockDeals) {
-      for (const c of deal) pushCard(c);
-    }
-    // completed run cards
-    if (Array.isArray(s.completedRunCards)) {
-      for (const c of s.completedRunCards) pushCard(c);
-    }
-
-    if (seen.size !== EXPECTED_DECK_SIZE) return false;
-    // Verify suit counts match expected (multiplier * 13 ranks)
-    const expectedMult = MODE_SUIT_MULTIPLIERS[s.mode];
-    for (const suit of Object.keys(counts)) {
-      const expected = (expectedMult[suit] || 0) * 13;
-      if (counts[suit] !== expected) return false;
-    }
-  } catch (e) {
-    return false;
-  }
-  return true;
+  return validateRestoredStateShape(s) && hasCompleteDeck(s);
 }
 
 function sanitizeRestoredHistoryEntries(entries, label) {
