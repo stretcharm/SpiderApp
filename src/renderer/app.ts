@@ -21,6 +21,7 @@ const dealButtonEl = document.getElementById("dealButton") as any;
 const undoButtonEl = document.getElementById("undoButton") as any;
 const redoButtonEl = document.getElementById("redoButton") as any;
 const hintButtonEl = document.getElementById("hintButton") as any;
+const autoFinishButtonEl = document.getElementById("autoFinishButton") as any;
 const statsButtonEl = document.getElementById("statsButton") as any;
 const fullscreenButtonEl = document.getElementById("fullscreenButton") as any;
 const helpButtonEl = document.getElementById("helpButton") as any;
@@ -618,6 +619,17 @@ let newGameInFlight = false;
 let _moveCacheBoardHash: string | null = null;
 let _moveCacheRankedMoves: any[] | null = null;
 let _moveCacheRankedHints: any[] | null = null;
+// Auto-finish (#126): the plan is cached per state object (state is replaced,
+// never mutated, on every change) so render() doesn't re-run the search. While a run is in progress, autoFinishExpectedState is
+// the state the run itself last produced; any other state (manual move,
+// undo, new game, restore) means the player intervened and the run stops.
+let _autoFinishPlanState = null;
+let _autoFinishPlan: any[] | null = null;
+let _autoFinishSearchQueued = false;
+let autoFinishRunning = false;
+let autoFinishTimer: number | null = null;
+let autoFinishExpectedState = null;
+let autoFinishWasAvailable = false;
 let saveTimeout = null;
 let lastPersistedKey = "";
 let stackingMode = 'compact';
@@ -641,6 +653,9 @@ let currentWinnabilityAnalysis = null; // analysis for the activeSeed
 const COMPLETION_RUN_CARD_COUNT = 13;
 const COMPLETION_CARD_STAGGER_MS = 20;
 const COMPLETION_MOVE_DURATION_MS = 820;
+// Pause between auto-finish moves (scaled by animation speed) so each move's
+// animation plays before the next one starts.
+const AUTO_FINISH_STEP_MS = 320;
 const VICTORY_SPARK_COUNT = 52;
 const VICTORY_SPARK_COLORS = ['#ffe17a', '#7de3ff', '#ff8f6b', '#7df39a', '#f7f0d3'];
 
@@ -2227,6 +2242,7 @@ function renderStatisticsDialog() {
 }
 
 async function startNewGame(seedInput, options?: { isRestart?: boolean }) {
+  cancelAutoFinish();
   // Ignore re-entrant calls (e.g. double-pressing "New Game") while a new
   // game is already being prepared; the awaits below can take a while.
   if (newGameInFlight) {
@@ -2513,6 +2529,9 @@ function applyMove(move) {
 }
 
 function handleDealStock() {
+  if (autoFinishRunning) {
+    return;
+  }
   if (!state || state.status !== "in_progress") {
     setStatusDetail("Cannot deal stock right now.");
     return;
@@ -2537,6 +2556,108 @@ function handleDealStock() {
   } catch {
     setStatusDetail("Cannot deal stock right now.");
   }
+}
+
+// Local mirror of the engine's isAutoFinishCandidate, so non-candidate states
+// never cross the bridge (each call structured-clones the whole state).
+function isLocalAutoFinishCandidate() {
+  return !!state && state.status === "in_progress" && state.stockDeals.length === 0 &&
+    state.columns.every((column) => column.down.length === 0);
+}
+
+// Returns the auto-finish plan for the current state, or null, running the
+// search now if this state hasn't been searched yet.
+function currentAutoFinishPlan() {
+  if (!isLocalAutoFinishCandidate()) return null;
+  if (_autoFinishPlanState !== state) {
+    _autoFinishPlanState = state;
+    _autoFinishPlan = window.spiderEngine.findAutoFinishPlan(state);
+  }
+  return _autoFinishPlan;
+}
+
+function updateAutoFinishControl() {
+  if (!autoFinishButtonEl) return;
+  const idle = !autoFinishRunning && !newGameInFlight;
+  // The search can take tens of ms, so run it off the render path and
+  // update the button once it's done rather than delaying this frame.
+  if (idle && isLocalAutoFinishCandidate() && _autoFinishPlanState !== state && !_autoFinishSearchQueued) {
+    _autoFinishSearchQueued = true;
+    const runSearch = () => {
+      _autoFinishSearchQueued = false;
+      currentAutoFinishPlan();
+      updateAutoFinishControl();
+    };
+    if (window.requestIdleCallback) window.requestIdleCallback(runSearch, { timeout: 500 });
+    else window.setTimeout(runSearch, 0);
+  }
+  const available = idle && isLocalAutoFinishCandidate() && _autoFinishPlanState === state && !!_autoFinishPlan;
+  autoFinishButtonEl.hidden = !available;
+  // Don't overwrite a message the move/undo that got us here just set.
+  if (available && !autoFinishWasAvailable && statusDetailEl && !statusDetailEl.textContent) {
+    setStatusDetail("All cards are face up. Press Auto-finish to play out the win.");
+  }
+  autoFinishWasAvailable = available;
+}
+
+function cancelAutoFinish() {
+  if (autoFinishTimer !== null) {
+    window.clearTimeout(autoFinishTimer);
+    autoFinishTimer = null;
+  }
+  if (!autoFinishRunning) return;
+  autoFinishRunning = false;
+  autoFinishExpectedState = null;
+  updateAutoFinishControl();
+}
+
+// Plays the cached plan one move at a time through applyMove — the same path
+// a manual move takes — so history, score, stats and win handling all behave
+// as if the player had made each move.
+function startAutoFinish() {
+  if (autoFinishRunning || newGameInFlight) return;
+  const plan = currentAutoFinishPlan();
+  if (!plan || plan.length === 0) return;
+  autoFinishRunning = true;
+  autoFinishExpectedState = state;
+  updateAutoFinishControl();
+  runAutoFinishStep(plan.slice(), 0);
+}
+
+function runAutoFinishStep(plan, index) {
+  autoFinishTimer = null;
+  if (!autoFinishRunning) return;
+  if (state !== autoFinishExpectedState || newGameInFlight || state.status !== "in_progress") {
+    cancelAutoFinish();
+    return;
+  }
+  const runsBefore = state.completedRuns;
+  try {
+    applyMove(plan[index]);
+  } catch (err) {
+    debugWarn('[debug] auto-finish move failed', err);
+    cancelAutoFinish();
+    setStatusDetail("Auto-finish stopped.");
+    return;
+  }
+  autoFinishExpectedState = state;
+  const nextIndex = index + 1;
+  if (nextIndex >= plan.length || state.status !== "in_progress") {
+    autoFinishRunning = false;
+    autoFinishExpectedState = null;
+    updateAutoFinishControl();
+    return;
+  }
+  // Keep any message this move set (e.g. a completed run).
+  if (statusDetailEl && !statusDetailEl.textContent) setStatusDetail("Auto-finishing...");
+  let delayMs = 0;
+  const scale = getAnimationScale();
+  if (!isReducedMotionPreferred() && scale > 0) {
+    delayMs = AUTO_FINISH_STEP_MS * scale;
+    // Let a completed run's fly-to-slot animation finish before moving on.
+    if (state.completedRuns > runsBefore) delayMs += COMPLETION_MOVE_DURATION_MS * scale;
+  }
+  autoFinishTimer = window.setTimeout(() => runAutoFinishStep(plan, nextIndex), Math.round(delayMs));
 }
 
 // Restarts the current seed and reverts the loss recorded for this deal
@@ -2616,6 +2737,7 @@ function showRestartWithoutLossDialog() {
 }
 
 function undoMove() {
+  cancelAutoFinish();
   if (newGameInFlight) {
     return;
   }
@@ -2673,6 +2795,7 @@ function undoMove() {
 }
 
 function redoMove() {
+  cancelAutoFinish();
   if (newGameInFlight) {
     return;
   }
@@ -2718,7 +2841,9 @@ function redoMove() {
 }
 
 function showHint() {
-  if (newGameInFlight) {
+  // Auto-finish is playing the moves; a hint would count against the player
+  // and paint highlights the next auto move immediately invalidates.
+  if (newGameInFlight || autoFinishRunning) {
     return;
   }
   ensureMoveCache();
@@ -3427,6 +3552,9 @@ function onPointerDown(event) {
   if (!cardEl) {
     return;
   }
+  // Touching a card takes over from auto-finish, so a drag's captured
+  // column/index can't be invalidated by a later auto move.
+  cancelAutoFinish();
 
   event.preventDefault(); // prevent native drag-and-drop interference
 
@@ -4304,6 +4432,8 @@ function render() {
   if (statChipMovesValueEl) statChipMovesValueEl.textContent = String(state.moves);
   if (statChipRunsValueEl) statChipRunsValueEl.textContent = `${state.completedRuns}/8`;
 
+  updateAutoFinishControl();
+
   window.requestAnimationFrame(playPendingAnimations);
   // Position overlay controls so they sit visually inside the board area.
   try { positionBottomControls(); } catch (e) { void e; }
@@ -4534,6 +4664,7 @@ function wireControls() {
   undoButtonEl.addEventListener("click", undoMove);
   redoButtonEl.addEventListener("click", redoMove);
   hintButtonEl.addEventListener("click", showHint);
+  autoFinishButtonEl?.addEventListener("click", startAutoFinish);
   statsButtonEl?.addEventListener("click", () => {
     if (!statsDialogEl) {
       return;
