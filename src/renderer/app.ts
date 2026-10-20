@@ -137,7 +137,7 @@ async function showNewGamePrompt(message, defaultMode, errorContext) {
 
   const startNew = async (context) => {
     try {
-      await startNewGame(getSeedForNewGame());
+      await startNewGame(getSeedForNewGame);
     } catch (err) {
       console.error(`Failed to start new game ${context}:`, err);
       try { window.alert('Failed to start new game: ' + (err && err.message ? err.message : String(err))); } catch (e) { void e; }
@@ -2254,21 +2254,44 @@ async function startNewGame(seedInput, options?: { isRestart?: boolean }) {
     return;
   }
   newGameInFlight = true;
+  setNewGameBusy(true);
   try {
     await startNewGameNow(seedInput, options);
+  } catch (err) {
+    // Don't leave "Finding a winnable deal…" showing over the old board.
+    setStatusDetail('');
+    throw err;
   } finally {
     newGameInFlight = false;
+    setNewGameBusy(false);
   }
 }
 
+// Shows that a new game is being prepared (a winnable-seed search can take
+// several seconds). Further New Game presses are ignored by the in-flight
+// guard; aria-disabled (not `disabled`) keeps keyboard focus on the button.
+// The suit select is disabled so its value can't change under the pending deal.
+function setNewGameBusy(busy: boolean) {
+  if (newGameButtonEl) {
+    newGameButtonEl.setAttribute('aria-disabled', String(busy));
+    newGameButtonEl.setAttribute('aria-busy', String(busy));
+    newGameButtonEl.classList.toggle('is-busy', busy);
+  }
+  if (modeSelectEl) modeSelectEl.disabled = busy;
+  document.body.classList.toggle('new-game-busy', busy);
+}
+
 async function startNewGameNow(seedInput, options?: { isRestart?: boolean }) {
-  // seedInput may be a plain seed string, a {seed, analysis} pool entry, or a
-  // Promise of either (callers can pass getSeedForNewGame() directly).
-  const resolvedInput = await seedInput;
+  // seedInput may be a plain seed string, a {seed, analysis} pool entry, a
+  // Promise of either, or a function returning one. Callers pass
+  // getSeedForNewGame itself so a pooled seed is only taken once the new game
+  // actually starts (not when a press is ignored or the confirm is cancelled).
+  // Read the mode before awaiting, matching the mode getSeedForNewGame uses.
+  const mode = Number(modeSelectEl.value);
+  const resolvedInput = await (typeof seedInput === 'function' ? seedInput() : seedInput);
   const seed = (resolvedInput && typeof resolvedInput === 'object') ? resolvedInput.seed : resolvedInput;
   let presetAnalysis = (resolvedInput && typeof resolvedInput === 'object') ? (resolvedInput.analysis || null) : null;
 
-  const mode = Number(modeSelectEl.value);
   const isRestart = !!(options && options.isRestart);
 
   // Winnable analysis: use the seed pool's precomputed result when supplied,
@@ -2283,7 +2306,9 @@ async function startNewGameNow(seedInput, options?: { isRestart?: boolean }) {
 
   if (!winnabilityResult) {
     if (winnableGuaranteeMode && !isRestart) {
-      // Need a seed the rollout-based estimate doesn't reject.
+      // Need a seed the rollout-based estimate doesn't reject. The background
+      // pool had none ready, so this live search can take a while.
+      setStatusDetail('Finding a winnable deal…');
       if (window.spiderEngine && window.spiderEngine.findWinnableSeedAsync) {
         const found = await window.spiderEngine.findWinnableSeedAsync(mode, 25);
         if (found) {
@@ -3729,7 +3754,7 @@ function bindKeyboard() {
     } else if (action === "redo") {
       redoMove();
     } else if (action === "new_game") {
-      confirmAndStartNewGame(getSeedForNewGame());
+      confirmAndStartNewGame(getSeedForNewGame);
     } else if (action === "restart_seed") {
       confirmAndStartNewGame(activeSeed, { isRestart: true });
     } else if (action === "deal_stock") {
@@ -4602,7 +4627,7 @@ async function maybePromptNewGameAfterRestore() {
 }
 
 function wireControls() {
-  newGameButtonEl.addEventListener("click", () => confirmAndStartNewGame(getSeedForNewGame()));
+  newGameButtonEl.addEventListener("click", () => confirmAndStartNewGame(getSeedForNewGame));
   restartButtonEl.addEventListener("click", () => confirmAndStartNewGame(activeSeed, { isRestart: true }));
   dealButtonEl.addEventListener("click", handleDealStock);
   undoButtonEl.addEventListener("click", undoMove);
@@ -5024,7 +5049,7 @@ function wireSettings() {
   });
 
   modeSelectEl.addEventListener('change', () => {
-    const proceeded = confirmAndStartNewGame(getSeedForNewGame());
+    const proceeded = confirmAndStartNewGame(getSeedForNewGame);
     if (proceeded === false && state) {
       // User cancelled the confirmation; revert the select to reflect the active game.
       modeSelectEl.value = String(state.mode);
@@ -5430,11 +5455,11 @@ async function bootstrap() {
           await maybePromptNewGameAfterWinNoSave(lastState.lastGameMode || Number(modeSelectEl.value) || 1);
         } catch (e) {
           console.error('Prompt after completed-marker failed, falling back to new game:', e);
-          startNewGame(getSeedForNewGame());
+          startNewGame(getSeedForNewGame);
         }
       } else {
         debugLog('[debug] startup: no lastGameCompleted marker, starting new game');
-        startNewGame(getSeedForNewGame());
+        startNewGame(getSeedForNewGame);
       }
     } else {
       pendingAnimationPlan = null;

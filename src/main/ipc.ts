@@ -125,7 +125,7 @@ export function registerIpcHandlers({ storePaths }: { storePaths: StorePaths }) 
 
   ipcMain.handle(IPC_ASYNC.FIND_WINNABLE_SEED_ASYNC, async (_event, { mode, maxAttempts }: { mode: number; maxAttempts?: number }) => {
     try {
-      return await winnabilityService.find(mode, maxAttempts);
+      return await seedPool.withRefillsPaused(() => winnabilityService.find(mode, maxAttempts));
     } catch (err: any) {
       console.error('[ipc] FIND_WINNABLE_SEED_ASYNC worker error:', err);
       return null;
