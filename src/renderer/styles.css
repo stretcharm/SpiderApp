@@ -771,6 +771,20 @@ select option:disabled {
   cursor: not-allowed;
 }
 
+/* New Game while a deal is being prepared: keep it visible and spin its icon. */
+.controls button.is-busy {
+  cursor: progress;
+}
+.controls button.is-busy .btn-icon {
+  animation: newGameBusySpin 1s linear infinite;
+}
+body.new-game-busy .board {
+  cursor: progress;
+}
+@keyframes newGameBusySpin {
+  to { transform: rotate(360deg); }
+}
+
 .controls button:focus-visible,
 .controls select:focus-visible,
 .stock-pile:focus-visible,
@@ -2462,7 +2476,8 @@ body.history-transition .stat-chips {
   body.celebrate::before,
   .card-run.hint-source-set::before,
   .card.hint-target,
-  .run-slot.run-slot-landed {
+  .run-slot.run-slot-landed,
+  .controls button.is-busy .btn-icon {
     animation: none !important;
   }
 }
