@@ -46,6 +46,20 @@ describe("progression", () => {
 		expect(progression.achievements.wins100).toBe(false);
 	});
 
+	it("unlocks efficient for a win in 100 moves or fewer, but not for a loss", () => {
+		let progression = createDefaultProgression();
+		const game = { mode: 1, points: 600, elapsedMs: 300000, timestamp: 1 };
+
+		progression = recordGameResult(progression, { ...game, won: true, moves: 101, seed: "win-101" });
+		expect(progression.achievements.efficient).toBe(false);
+
+		progression = recordGameResult(progression, { ...game, won: false, moves: 50, seed: "loss-50" });
+		expect(progression.achievements.efficient).toBe(false);
+
+		progression = recordGameResult(progression, { ...game, won: true, moves: 100, seed: "win-100" });
+		expect(progression.achievements.efficient).toBe(true);
+	});
+
 	it("tracks current and best loss streaks", () => {
 		let progression = createDefaultProgression();
 

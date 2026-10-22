@@ -2130,7 +2130,7 @@ function renderStatisticsDialog() {
     { unlocked: progressionState.achievements.winStreak5, label: "Win 5 games in a row" },
     { unlocked: progressionState.achievements.winStreak10, label: "Win 10 games in a row" },
     { unlocked: progressionState.achievements.speedster, label: "Win a game in under 3 minutes" },
-    { unlocked: progressionState.achievements.efficient, label: "Win a game in 60 moves or fewer" },
+    { unlocked: progressionState.achievements.efficient, label: "Win a game in 100 moves or fewer" },
     { unlocked: progressionState.achievements.allRounder, label: "Win at least one game in every mode (1, 2 and 4 suits)" },
     { unlocked: progressionState.achievements.dedicated, label: "Complete 50 games" },
     { unlocked: progressionState.achievements.noHintHero, label: "Win a game without using a hint" },
@@ -4300,6 +4300,10 @@ function reconcileChildren(parentEl, newChildren) {
 // ---------------------------------------------------------------------------
 
 function render() {
+  // Every state change (move, undo, redo, restore) renders, so keep the clock
+  // in step here: undoing out of a lost/won state must restart the tick.
+  syncTimerToWindowState();
+
   // Set CSS overlap variables BEFORE touching the DOM so the browser never
   // paints a frame with stale sizing â€” this eliminates the jitter/scroll flash.
   optimizeCardSizing();
