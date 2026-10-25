@@ -183,7 +183,7 @@ export function recordGameResult(progression: any, result: { mode: number; won: 
     const list = (next.byMode[mode] as ModeStats).highScores.leastMoves;
     return list.length ? Math.min(best, list[0]!.moves) : best;
   }, Infinity);
-  next.achievements.efficient = bestLeastMoves <= 60;
+  next.achievements.efficient = bestLeastMoves <= 100;
 
   next.achievements.allRounder = MODES.every((mode) => (next.byMode[mode] as ModeStats).wins >= 1);
   next.achievements.dedicated = globalStats.completed >= 50;
