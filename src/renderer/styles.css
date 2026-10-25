@@ -104,13 +104,11 @@
      board keeps as much width as possible for the card columns. */
   --rail-width: clamp(112px, 11vw, 156px);
   /* Completed-run slots sit two-per-row in the right rail: half the rail
-     width, but capped so all four rows still fit the rail's spare height on
-     short windows (~610px of the viewport goes to the status chips and
-     the line-clamped status text, the control panel and padding) instead
-     of needing to be scrolled. */
-  --rail-slot-width: clamp(
-    30px,
-    calc((100vh - 610px) / 4 * 180 / 250),
+     width, but capped so all four rows (plus their three 6px gaps) fit the
+     height actually left for .complete-run-slots, which is a size container
+     in that layout, so cqh resolves against it rather than the viewport. */
+  --rail-slot-width: min(
+    calc((100cqh - 18px) / 4 * 180 / 250),
     calc((var(--rail-width) - 24px) / 2)
   );
 }
@@ -1694,12 +1692,14 @@ body.celebrate::before {
   }
 
   /* Status messages wrap to several lines in a narrow rail; keep them
-     readable and cap their height so the run slots below keep their room.
+     readable and give them a fixed 4-line height so the run slots below
+     don't resize every time the message length changes.
      The full text stays in the DOM (and the title tooltip). */
   :root[data-layout-mode="side-rails"] .status-detail {
     text-align: center;
     font-size: 0.78rem;
     line-height: 1.35;
+    height: calc(4 * 1.35em);
     display: -webkit-box;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 4;
@@ -1719,19 +1719,11 @@ body.celebrate::before {
     align-self: stretch;
     width: 100%;
     min-height: 0;
-    overflow-y: auto;
-  }
-
-  /* Thin scrollbar for the rare short window where 4 rows don't fit. */
-  :root[data-layout-mode="side-rails"] .complete-run-slots::-webkit-scrollbar {
-    width: 6px;
-  }
-  :root[data-layout-mode="side-rails"] .complete-run-slots::-webkit-scrollbar-thumb {
-    background: var(--surface-border-strong);
-    border-radius: 3px;
-  }
-  :root[data-layout-mode="side-rails"] .complete-run-slots::-webkit-scrollbar-track {
-    background: transparent;
+    /* Lets --rail-slot-width size the slots from this box's real height, so
+       they always fit and no scrollbar toggles on/off (shifting the slots)
+       as the status text above changes height between moves. */
+    container-type: size;
+    overflow: hidden;
   }
 
   :root[data-layout-mode="side-rails"] .run-slot {
