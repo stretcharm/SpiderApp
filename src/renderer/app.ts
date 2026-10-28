@@ -485,6 +485,8 @@ const MAX_HISTORY_DEPTH = 1000;
 // the old cap). In-memory undo/redo depth during play is unaffected; only
 // how much of that history survives an app restart is reduced.
 const MAX_PERSISTED_HISTORY = 50;
+// A fresh deal holds back 50 cards as five stock deals of ten.
+const STOCK_DEAL_COUNT = 5;
 
 // Keyed card element cache â€” maps cardId -> HTMLElement so DOM nodes are reused
 // across renders instead of being destroyed and recreated every frame.
@@ -2722,14 +2724,14 @@ function runAutoFinishStep(plan, index) {
 // (lastLossRevertState, set when the engine detected no legal moves left).
 // Restarting never records an abandon loss itself; skipConfirm suppresses the
 // prompt since the player already chose this in the "Out of undos" dialog.
-function restartSeedWithoutLoss() {
+function restartSeedWithoutLoss(revertLoss) {
   // Don't revert the loss unless the restart can actually start.
   if (newGameInFlight) {
     setStatusDetail("A new game is already starting; the loss was not removed.");
     return;
   }
   const seedToRestart = activeSeed;
-  if (lastLossRevertState) {
+  if (revertLoss && lastLossRevertState) {
     progressionState = lastLossRevertState.progression;
     lastLossRevertState = null;
     // The loss is gone, so the restarted deal starts with a clean slate.
@@ -2741,7 +2743,7 @@ function restartSeedWithoutLoss() {
   confirmAndStartNewGame(seedToRestart, { isRestart: true, skipConfirm: true });
 }
 
-function showRestartWithoutLossDialog() {
+function showRestartWithoutLossDialog(revertLoss) {
   let dlg = document.getElementById('restartWithoutLossDialog') as any;
   if (!dlg) {
     dlg = document.createElement('dialog');
@@ -2757,7 +2759,7 @@ function showRestartWithoutLossDialog() {
         </div>
         <div class="settings-columns">
           <div class="settings-col-left">
-            <p>You're out of undo history for this deal, which already reached a dead end. You can restart this same seed and have that loss removed from your record, or keep playing (the loss stays recorded).</p>
+            <p class="restart-without-loss-text"></p>
           </div>
         </div>
         <menu class="dialog-actions">
@@ -2771,6 +2773,10 @@ function showRestartWithoutLossDialog() {
 
   if (dlg.open) return;
 
+  dlg.querySelector('.restart-without-loss-text').textContent = revertLoss
+    ? "You're out of undo history for this deal, which already reached a dead end. You can restart this same seed and have that loss removed from your record, or keep playing (the loss stays recorded)."
+    : "You're out of undo history but not back at the start of this deal. You can restart this same seed from the beginning (not counted as a loss), or keep playing.";
+
   // Reset so Escape/backdrop close doesn't reuse a previous 'restart' choice.
   dlg.returnValue = '';
 
@@ -2779,15 +2785,17 @@ function showRestartWithoutLossDialog() {
     dlg.addEventListener('close', function onclose() {
       dlg.removeEventListener('close', onclose);
       if (dlg.returnValue === 'restart') {
-        restartSeedWithoutLoss();
+        restartSeedWithoutLoss(revertLoss);
       } else {
         setStatusDetail("No undo history.");
       }
     }, { once: true });
   } catch (err) {
     // Fallback if <dialog> is unavailable.
-    if (window.confirm('No undo history left. Restart this seed and remove the recorded loss?')) {
-      restartSeedWithoutLoss();
+    if (window.confirm(revertLoss
+      ? 'No undo history left. Restart this seed and remove the recorded loss?'
+      : 'No undo history left. Restart this seed from the beginning?')) {
+      restartSeedWithoutLoss(revertLoss);
     } else {
       setStatusDetail("No undo history.");
     }
@@ -2801,12 +2809,15 @@ function undoMove() {
   }
   debugLog('[debug] undoMove start: historyPast=', historyPast.length, 'historyFuture=', historyFuture.length);
   if (historyPast.length === 0) {
-    // Offer the free restart only after a genuine engine-detected dead end
-    // whose loss can still be reverted (lastLossRevertState), once the player
-    // has undone back out of it (redo history exists). History that merely
-    // ran out (depth caps) or a fresh restart gets the plain message.
-    if (lastLossRevertState && lastLossRevertState.allowFreeRestart !== false && historyFuture.length > 0) {
-      showRestartWithoutLossDialog();
+    // Undo history can run out before the start of the deal (only the last
+    // MAX_PERSISTED_HISTORY entries survive a save/restore), so offer a free
+    // restart of the seed. Removing a recorded loss as well is only allowed
+    // after a genuine engine-detected dead end whose loss can still be
+    // reverted, once the player has undone back out of it (redo history).
+    const revertLoss = !!lastLossRevertState && lastLossRevertState.allowFreeRestart !== false && historyFuture.length > 0;
+    const atDealStart = state.moves === 0 && state.stockDeals.length === STOCK_DEAL_COUNT;
+    if (revertLoss || !atDealStart) {
+      showRestartWithoutLossDialog(revertLoss);
     } else {
       setStatusDetail("No undo history.");
     }
