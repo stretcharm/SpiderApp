@@ -1,5 +1,12 @@
 const MODES = [1, 2, 4] as const;
 
+// Per-suit win targets backing the speedN / movesN achievements.
+export const SUIT_TARGETS: Record<number, { timeMs: number; moves: number }> = {
+  1: { timeMs: 5 * 60 * 1000, moves: 110 },
+  2: { timeMs: 8 * 60 * 1000, moves: 160 },
+  4: { timeMs: 10 * 60 * 1000, moves: 220 }
+};
+
 export type HighScoreEntry = Record<string, any>;
 export type ModeStats = {
   completedGames: number;
@@ -55,6 +62,12 @@ export function createDefaultProgression() {
       winStreak10: false,
       speedster: false,
       efficient: false,
+      speed1: false,
+      speed2: false,
+      speed4: false,
+      moves1: false,
+      moves2: false,
+      moves4: false,
       allRounder: false,
       dedicated: false,
       noHintHero: false,
@@ -184,6 +197,13 @@ export function recordGameResult(progression: any, result: { mode: number; won: 
     return list.length ? Math.min(best, list[0]!.moves) : best;
   }, Infinity);
   next.achievements.efficient = bestLeastMoves <= 100;
+
+  for (const mode of MODES) {
+    const { highScores } = next.byMode[mode] as ModeStats;
+    const target = SUIT_TARGETS[mode]!;
+    next.achievements[`speed${mode}`] = highScores.fastestTime.length > 0 && highScores.fastestTime[0]!.elapsedMs <= target.timeMs;
+    next.achievements[`moves${mode}`] = highScores.leastMoves.length > 0 && highScores.leastMoves[0]!.moves <= target.moves;
+  }
 
   next.achievements.allRounder = MODES.every((mode) => (next.byMode[mode] as ModeStats).wins >= 1);
   next.achievements.dedicated = globalStats.completed >= 50;

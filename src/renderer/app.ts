@@ -2,6 +2,7 @@
 import { computePersistKey } from '../shared/persist-key';
 import { shouldRecordAbandonLoss, dealFlagsAfterRestart, restoreDealLossTracking } from '../shared/abandon-loss';
 import { validateCard, hasCompleteDeck } from '../shared/deck-integrity';
+import { SUIT_TARGETS } from '../shared/progression';
 
 const boardEl = document.getElementById("board") as any;
 const statusEl = document.getElementById("status") as any;
@@ -599,6 +600,12 @@ let progressionState = {
     winStreak10: false,
     speedster: false,
     efficient: false,
+    speed1: false,
+    speed2: false,
+    speed4: false,
+    moves1: false,
+    moves2: false,
+    moves4: false,
     allRounder: false,
     dedicated: false,
     noHintHero: false,
@@ -2131,6 +2138,10 @@ function renderStatisticsDialog() {
     { unlocked: progressionState.achievements.winStreak10, label: "Win 10 games in a row" },
     { unlocked: progressionState.achievements.speedster, label: "Win a game in under 3 minutes" },
     { unlocked: progressionState.achievements.efficient, label: "Win a game in 100 moves or fewer" },
+    ...[1, 2, 4].flatMap((mode) => [
+      { unlocked: !!progressionState.achievements[`speed${mode}`], label: `Win a ${mode}-suit game in under ${SUIT_TARGETS[mode].timeMs / 60000} minutes` },
+      { unlocked: !!progressionState.achievements[`moves${mode}`], label: `Win a ${mode}-suit game in ${SUIT_TARGETS[mode].moves} moves or fewer` }
+    ]),
     { unlocked: progressionState.achievements.allRounder, label: "Win at least one game in every mode (1, 2 and 4 suits)" },
     { unlocked: progressionState.achievements.dedicated, label: "Complete 50 games" },
     { unlocked: progressionState.achievements.noHintHero, label: "Win a game without using a hint" },
@@ -2469,8 +2480,23 @@ function invalidateCardCache() {
   artImageCache.clear();
 }
 
+// Every spiderEngine call copies its arguments across the context bridge, and
+// commandLog grows with every move (most of the state's size late in a game).
+// The engine never reads the log, so pass a view without it.
+function engineView(s) {
+  return s.commandLog && s.commandLog.length ? { ...s, commandLog: [] } : s;
+}
+
+// state is replaced (never mutated in place) on every change, so the hash
+// only needs recomputing when the object changes.
+let _boardHashState = null;
+let _boardHash = null;
 function getBoardHash() {
-  return window.spiderEngine.stateHash(state);
+  if (_boardHashState !== state) {
+    _boardHash = window.spiderEngine.stateHash(engineView(state));
+    _boardHashState = state;
+  }
+  return _boardHash;
 }
 
 function isSameSuitDescendingRun(column, startIndex) {
@@ -2506,10 +2532,11 @@ function runFromCard(column, index) {
 }
 
 function ensureMoveCache() {
-  const hash = window.spiderEngine.stateHash(state);
+  const hash = getBoardHash();
   if (hash === _moveCacheBoardHash) return;
-  const rankedMoves = window.spiderEngine.getRankedMoves(state);
-  const rankedHints = window.spiderEngine.getRankedHints(state);
+  const view = engineView(state);
+  const rankedMoves = window.spiderEngine.getRankedMoves(view);
+  const rankedHints = window.spiderEngine.getRankedHints(view);
   _moveCacheBoardHash = hash;
   _moveCacheRankedMoves = rankedMoves;
   _moveCacheRankedHints = rankedHints;
@@ -2533,7 +2560,8 @@ function applyMove(move) {
   const beforeCardRects = captureCardRects();
 
   // Execute engine command FIRST â€” only mutate history if it succeeds.
-  const result = window.spiderEngine.applyCommand(state, move);
+  const result = window.spiderEngine.applyCommand(engineView(state), move);
+  result.state.commandLog = state.commandLog.concat(result.logEntry);
 
   // Commit to history after confirmed success.
   historyPast.push(previousState);
@@ -2601,7 +2629,7 @@ function currentAutoFinishPlan() {
   if (!isLocalAutoFinishCandidate()) return null;
   if (_autoFinishPlanState !== state) {
     _autoFinishPlanState = state;
-    _autoFinishPlan = window.spiderEngine.findAutoFinishPlan(state);
+    _autoFinishPlan = window.spiderEngine.findAutoFinishPlan(engineView(state));
   }
   return _autoFinishPlan;
 }
