@@ -1,4 +1,4 @@
-import { createDefaultProgression, recordGameResult } from "../src/shared/progression";
+import { createDefaultProgression, recordGameResult, SUIT_TARGETS } from "../src/shared/progression";
 
 describe("progression", () => {
 	it("tracks per-mode records and keeps top score ordering", () => {
@@ -58,6 +58,25 @@ describe("progression", () => {
 
 		progression = recordGameResult(progression, { ...game, won: true, moves: 100, seed: "win-100" });
 		expect(progression.achievements.efficient).toBe(true);
+	});
+
+	it("unlocks per-suit speed and moves achievements only for the matching mode", () => {
+		let progression = createDefaultProgression();
+		const target = SUIT_TARGETS[4];
+
+		progression = recordGameResult(progression, { mode: 4, won: true, points: 600, moves: target.moves + 1, elapsedMs: target.timeMs + 1, seed: "slow", timestamp: 1 });
+		expect(progression.achievements.speed4).toBe(false);
+		expect(progression.achievements.moves4).toBe(false);
+
+		progression = recordGameResult(progression, { mode: 4, won: false, points: 100, moves: 10, elapsedMs: 1000, seed: "loss", timestamp: 2 });
+		expect(progression.achievements.speed4).toBe(false);
+		expect(progression.achievements.moves4).toBe(false);
+
+		progression = recordGameResult(progression, { mode: 4, won: true, points: 600, moves: target.moves, elapsedMs: target.timeMs, seed: "fast", timestamp: 3 });
+		expect(progression.achievements.speed4).toBe(true);
+		expect(progression.achievements.moves4).toBe(true);
+		expect(progression.achievements.speed1).toBe(false);
+		expect(progression.achievements.moves2).toBe(false);
 	});
 
 	it("tracks current and best loss streaks", () => {

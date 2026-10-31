@@ -1219,6 +1219,13 @@ body.celebrate::before {
   z-index: 20;
 }
 
+/* cardSettle plays once per card element. Without this it replays every time
+   the element is re-inserted (a move) or motion-animating comes off, and the
+   overlap with the move transition keeps both off the compositor. */
+.card.settled {
+  animation: none;
+}
+
 .card.dealt-card {
   box-shadow: 0 0 0 3px rgba(255, 235, 160, 0.35), 0 8px 24px rgba(0, 0, 0, 0.4);
 }
@@ -2561,4 +2568,22 @@ body.is-dragging .card {
   font-size: 0.72rem;
   font-weight: 700;
   letter-spacing: 0.03em;
+}
+
+/* Achievements unlocked by the game that just ended (end-of-game dialog). */
+.new-game-prompt-achievements {
+  margin: 4px 0 12px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-ring);
+}
+.new-game-prompt-achievements h3 {
+  margin: 0 0 6px;
+  font-size: 1rem;
+  color: var(--accent-strong);
+}
+.new-game-prompt-achievements ul {
+  margin: 0;
+  padding-left: 20px;
 }

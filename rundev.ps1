@@ -14,7 +14,7 @@ npm run app
 if ($tscJob) {
 	try {
 		if (Get-Job -Name "tsc-watch" -ErrorAction SilentlyContinue) {
-			Stop-Job -Name "tsc-watch" -Force -ErrorAction SilentlyContinue
+			Stop-Job -Name "tsc-watch" -ErrorAction SilentlyContinue
 			Remove-Job -Name "tsc-watch" -Force -ErrorAction SilentlyContinue
 			Write-Host "Stopped TypeScript watch job."
 		}

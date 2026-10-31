@@ -2,6 +2,7 @@
 import { computePersistKey } from '../shared/persist-key';
 import { shouldRecordAbandonLoss, dealFlagsAfterRestart, restoreDealLossTracking } from '../shared/abandon-loss';
 import { validateCard, hasCompleteDeck } from '../shared/deck-integrity';
+import { SUIT_TARGETS } from '../shared/progression';
 
 const boardEl = document.getElementById("board") as any;
 const statusEl = document.getElementById("status") as any;
@@ -90,7 +91,7 @@ async function maybePromptNewGameAfterWinNoSave(defaultMode) {
 // Shows the new-game prompt dialog (pick suits, then start) shared by the
 // restored-win and win-marker-without-save flows, creating it on first use.
 // No-op if already open.
-async function showNewGamePrompt(message, defaultMode, errorContext) {
+async function showNewGamePrompt(message, defaultMode, errorContext, options: { title?: string; achievements?: string[]; cancelMessage?: string } = {}) {
   let dlg = document.getElementById('newGamePromptDialog');
   if (!dlg) {
     dlg = document.createElement('dialog');
@@ -99,7 +100,7 @@ async function showNewGamePrompt(message, defaultMode, errorContext) {
     dlg.innerHTML = `
       <form method="dialog" class="settings-panel new-game-prompt">
         <div class="settings-header">
-          <h2>Start a new game?</h2>
+          <h2 class="new-game-prompt-title"></h2>
           <div class="settings-header-actions">
             <button type="submit" value="cancel" class="settings-close" aria-label="Close">✕</button>
           </div>
@@ -107,6 +108,10 @@ async function showNewGamePrompt(message, defaultMode, errorContext) {
         <div class="settings-columns">
           <div class="settings-col-left">
             <p class="new-game-prompt-message"></p>
+            <div class="new-game-prompt-achievements" hidden>
+              <h3></h3>
+              <ul></ul>
+            </div>
             <label class="settings-row">
               Number of Suits
               <select id="newGameModeSelect">
@@ -129,6 +134,22 @@ async function showNewGamePrompt(message, defaultMode, errorContext) {
   if (dlg.open) return;
   const messageEl = dlg.querySelector('.new-game-prompt-message');
   if (messageEl) messageEl.textContent = message;
+  const titleEl = dlg.querySelector('.new-game-prompt-title');
+  if (titleEl) titleEl.textContent = options.title || 'Start a new game?';
+  const achievements = options.achievements || [];
+  const achievementsEl = dlg.querySelector('.new-game-prompt-achievements') as HTMLElement | null;
+  if (achievementsEl) {
+    achievementsEl.hidden = achievements.length === 0;
+    achievementsEl.querySelector('h3').textContent = achievements.length > 1 ? '🏆 Achievements unlocked' : '🏆 Achievement unlocked';
+    achievementsEl.querySelector('ul').replaceChildren(...achievements.map((label) => {
+      const li = document.createElement('li');
+      li.textContent = label;
+      return li;
+    }));
+  }
+  const cancelMessage = options.cancelMessage !== undefined
+    ? options.cancelMessage
+    : 'Last game was already completed. Start a new game when you are ready.';
   const modeSelect = dlg.querySelector('#newGameModeSelect');
   if (modeSelect) modeSelect.value = defaultMode;
   try { enhanceSelects(dlg); } catch (e) { void e; }
@@ -152,16 +173,16 @@ async function showNewGamePrompt(message, defaultMode, errorContext) {
         const chosenMode = Number((modeSelect && modeSelect.value) || defaultMode);
         if (modeSelectEl) modeSelectEl.value = String(chosenMode);
         await startNew(errorContext);
-      } else {
-        setStatusDetail('Last game was already completed. Start a new game when you are ready.');
+      } else if (cancelMessage) {
+        setStatusDetail(cancelMessage);
       }
     }, { once: true });
   } catch (err) {
     // Fallback to native confirm if <dialog> is unavailable
     if (window.confirm('You completed your last game. Start a new game now?')) {
       await startNew(`${errorContext} (fallback)`);
-    } else {
-      setStatusDetail('Last game was already completed. Start a new game when you are ready.');
+    } else if (cancelMessage) {
+      setStatusDetail(cancelMessage);
     }
   }
 }
@@ -484,10 +505,15 @@ const MAX_HISTORY_DEPTH = 1000;
 // the old cap). In-memory undo/redo depth during play is unaffected; only
 // how much of that history survives an app restart is reduced.
 const MAX_PERSISTED_HISTORY = 50;
+// A fresh deal holds back 50 cards as five stock deals of ten.
+const STOCK_DEAL_COUNT = 5;
 
 // Keyed card element cache â€” maps cardId -> HTMLElement so DOM nodes are reused
 // across renders instead of being destroyed and recreated every frame.
 const cardNodeCache = new Map();
+// renderTopLane rebuilds the stock pile only when this key changes.
+let lastStockKey = '';
+let stockArtGeneration = 0;
 // Cached decoded card images keyed by URL.
 // Cleared when card-front/card-back configuration changes.
 // Browser-level URL caching still applies; this avoids repeated Image setup.
@@ -599,6 +625,12 @@ let progressionState = {
     winStreak10: false,
     speedster: false,
     efficient: false,
+    speed1: false,
+    speed2: false,
+    speed4: false,
+    moves1: false,
+    moves2: false,
+    moves4: false,
     allRounder: false,
     dedicated: false,
     noHintHero: false,
@@ -636,6 +668,7 @@ let autoFinishTimer: number | null = null;
 let autoFinishExpectedState = null;
 let autoFinishWasAvailable = false;
 let saveTimeout = null;
+let saveIdleHandle: number | null = null;
 let lastPersistedKey = "";
 let stackingMode = 'compact';
 let maxFaceUpCards = 16; // user-configurable target for face-up cards to fit (0 = disabled)
@@ -1052,11 +1085,17 @@ function getCardDimensions() {
   return { cardWidth, cardHeight };
 }
 
+// One MediaQueryList kept live rather than a new matchMedia() per call: this
+// runs several times per move.
+const reducedMotionQuery = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
 function isReducedMotionPreferred() {
-  return window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  return !!reducedMotionQuery && reducedMotionQuery.matches;
 }
 
-function captureCardRects() {
+// columns limits the pass to those columns' cards: a single MOVE only animates
+// cards in its source and target columns, and each getBoundingClientRect()
+// is noticeable on slow machines.
+function captureCardRects(columns?: number[]) {
   // Skip the (batched, but still non-trivial) getBoundingClientRect() pass
   // over every card when the result would never be used: reduced-motion
   // and "animation speed: off" both skip animation playback entirely (see
@@ -1065,8 +1104,10 @@ function captureCardRects() {
     return new Map();
   }
   const rects = new Map();
-  const cards = boardEl.querySelectorAll(".card[data-card-id]");
-  cards.forEach((cardEl) => {
+  const cards = columns
+    ? columns.flatMap((c) => Array.from(boardColumnEls?.[c]?.querySelectorAll(".card[data-card-id]") || []))
+    : boardEl.querySelectorAll(".card[data-card-id]");
+  cards.forEach((cardEl: any) => {
     const cardId = cardEl.dataset.cardId;
     if (cardId) {
       rects.set(cardId, cardEl.getBoundingClientRect());
@@ -2062,6 +2103,27 @@ function buildOverallStats() {
   return overall;
 }
 
+// Every achievement with its stats-dialog label, in display order.
+function achievementList(achievements) {
+  return [
+    { key: "wins10", unlocked: !!achievements.wins10, label: "Win 10 total games" },
+    { key: "wins100", unlocked: !!achievements.wins100, label: "Win 100 total games" },
+    { key: "elite95After20", unlocked: !!achievements.elite95After20, label: "Stay above 95% wins after 20 games" },
+    { key: "winStreak5", unlocked: !!achievements.winStreak5, label: "Win 5 games in a row" },
+    { key: "winStreak10", unlocked: !!achievements.winStreak10, label: "Win 10 games in a row" },
+    { key: "speedster", unlocked: !!achievements.speedster, label: "Win a game in under 3 minutes" },
+    { key: "efficient", unlocked: !!achievements.efficient, label: "Win a game in 100 moves or fewer" },
+    ...[1, 2, 4].flatMap((mode) => [
+      { key: `speed${mode}`, unlocked: !!achievements[`speed${mode}`], label: `Win a ${mode}-suit game in under ${SUIT_TARGETS[mode].timeMs / 60000} minutes` },
+      { key: `moves${mode}`, unlocked: !!achievements[`moves${mode}`], label: `Win a ${mode}-suit game in ${SUIT_TARGETS[mode].moves} moves or fewer` }
+    ]),
+    { key: "allRounder", unlocked: !!achievements.allRounder, label: "Win at least one game in every mode (1, 2 and 4 suits)" },
+    { key: "dedicated", unlocked: !!achievements.dedicated, label: "Complete 50 games" },
+    { key: "noHintHero", unlocked: !!achievements.noHintHero, label: "Win a game without using a hint" },
+    { key: "comeback", unlocked: !!achievements.comeback, label: "Win a game right after losing 3 in a row" }
+  ];
+}
+
 function renderStatisticsDialog() {
   if (!statsDialogBodyEl) {
     return;
@@ -2123,19 +2185,7 @@ function renderStatisticsDialog() {
     const activeClass = tab.id === activeTab ? " is-active" : "";
     return `<button type="button" class="stats-tab${activeClass}" data-stats-tab="${tab.id}">${escapeHtml(tab.label)}</button>`;
   }).join("");
-  const achievements = [
-    { unlocked: progressionState.achievements.wins10, label: "Win 10 total games" },
-    { unlocked: progressionState.achievements.wins100, label: "Win 100 total games" },
-    { unlocked: progressionState.achievements.elite95After20, label: "Stay above 95% wins after 20 games" },
-    { unlocked: progressionState.achievements.winStreak5, label: "Win 5 games in a row" },
-    { unlocked: progressionState.achievements.winStreak10, label: "Win 10 games in a row" },
-    { unlocked: progressionState.achievements.speedster, label: "Win a game in under 3 minutes" },
-    { unlocked: progressionState.achievements.efficient, label: "Win a game in 100 moves or fewer" },
-    { unlocked: progressionState.achievements.allRounder, label: "Win at least one game in every mode (1, 2 and 4 suits)" },
-    { unlocked: progressionState.achievements.dedicated, label: "Complete 50 games" },
-    { unlocked: progressionState.achievements.noHintHero, label: "Win a game without using a hint" },
-    { unlocked: progressionState.achievements.comeback, label: "Win a game right after losing 3 in a row" }
-  ];
+  const achievements = achievementList(progressionState.achievements);
 
   const lastGame = progressionState.lastGame;
   const lastGameSection = isOverallTab && lastGame
@@ -2467,10 +2517,26 @@ function snapshotForHistory(s) {
 function invalidateCardCache() {
   cardNodeCache.clear();
   artImageCache.clear();
+  stockArtGeneration += 1;
 }
 
+// Every spiderEngine call copies its arguments across the context bridge, and
+// commandLog grows with every move (most of the state's size late in a game).
+// The engine never reads the log, so pass a view without it.
+function engineView(s) {
+  return s.commandLog && s.commandLog.length ? { ...s, commandLog: [] } : s;
+}
+
+// state is replaced (never mutated in place) on every change, so the hash
+// only needs recomputing when the object changes.
+let _boardHashState = null;
+let _boardHash = null;
 function getBoardHash() {
-  return window.spiderEngine.stateHash(state);
+  if (_boardHashState !== state) {
+    _boardHash = window.spiderEngine.stateHash(engineView(state));
+    _boardHashState = state;
+  }
+  return _boardHash;
 }
 
 function isSameSuitDescendingRun(column, startIndex) {
@@ -2506,13 +2572,19 @@ function runFromCard(column, index) {
 }
 
 function ensureMoveCache() {
-  const hash = window.spiderEngine.stateHash(state);
+  const hash = getBoardHash();
   if (hash === _moveCacheBoardHash) return;
-  const rankedMoves = window.spiderEngine.getRankedMoves(state);
-  const rankedHints = window.spiderEngine.getRankedHints(state);
+  _moveCacheRankedMoves = window.spiderEngine.getRankedMoves(engineView(state));
+  // Hints are ranked on demand (showHint): most boards never ask for one.
+  _moveCacheRankedHints = null;
   _moveCacheBoardHash = hash;
-  _moveCacheRankedMoves = rankedMoves;
-  _moveCacheRankedHints = rankedHints;
+}
+
+function ensureHintCache() {
+  ensureMoveCache();
+  if (!_moveCacheRankedHints) {
+    _moveCacheRankedHints = window.spiderEngine.getRankedHints(engineView(state));
+  }
 }
 
 function legalMovesForSource(sourceColumn, startIndex) {
@@ -2530,10 +2602,13 @@ function applyMove(move) {
   // One clone serves both the history entry and the animation plan: the plan
   // only reads it, and the live state is never mutated in place.
   const previousState = snapshotForHistory(state);
-  const beforeCardRects = captureCardRects();
+  const beforeCardRects = move.type === "MOVE"
+    ? captureCardRects([move.sourceColumn, move.targetColumn])
+    : captureCardRects();
 
   // Execute engine command FIRST â€” only mutate history if it succeeds.
-  const result = window.spiderEngine.applyCommand(state, move);
+  const result = window.spiderEngine.applyCommand(engineView(state), move);
+  result.state.commandLog = state.commandLog.concat(result.logEntry);
 
   // Commit to history after confirmed success.
   historyPast.push(previousState);
@@ -2601,7 +2676,7 @@ function currentAutoFinishPlan() {
   if (!isLocalAutoFinishCandidate()) return null;
   if (_autoFinishPlanState !== state) {
     _autoFinishPlanState = state;
-    _autoFinishPlan = window.spiderEngine.findAutoFinishPlan(state);
+    _autoFinishPlan = window.spiderEngine.findAutoFinishPlan(engineView(state));
   }
   return _autoFinishPlan;
 }
@@ -2694,14 +2769,14 @@ function runAutoFinishStep(plan, index) {
 // (lastLossRevertState, set when the engine detected no legal moves left).
 // Restarting never records an abandon loss itself; skipConfirm suppresses the
 // prompt since the player already chose this in the "Out of undos" dialog.
-function restartSeedWithoutLoss() {
+function restartSeedWithoutLoss(revertLoss) {
   // Don't revert the loss unless the restart can actually start.
   if (newGameInFlight) {
     setStatusDetail("A new game is already starting; the loss was not removed.");
     return;
   }
   const seedToRestart = activeSeed;
-  if (lastLossRevertState) {
+  if (revertLoss && lastLossRevertState) {
     progressionState = lastLossRevertState.progression;
     lastLossRevertState = null;
     // The loss is gone, so the restarted deal starts with a clean slate.
@@ -2713,7 +2788,7 @@ function restartSeedWithoutLoss() {
   confirmAndStartNewGame(seedToRestart, { isRestart: true, skipConfirm: true });
 }
 
-function showRestartWithoutLossDialog() {
+function showRestartWithoutLossDialog(revertLoss) {
   let dlg = document.getElementById('restartWithoutLossDialog') as any;
   if (!dlg) {
     dlg = document.createElement('dialog');
@@ -2729,7 +2804,7 @@ function showRestartWithoutLossDialog() {
         </div>
         <div class="settings-columns">
           <div class="settings-col-left">
-            <p>You're out of undo history for this deal, which already reached a dead end. You can restart this same seed and have that loss removed from your record, or keep playing (the loss stays recorded).</p>
+            <p class="restart-without-loss-text"></p>
           </div>
         </div>
         <menu class="dialog-actions">
@@ -2743,6 +2818,10 @@ function showRestartWithoutLossDialog() {
 
   if (dlg.open) return;
 
+  dlg.querySelector('.restart-without-loss-text').textContent = revertLoss
+    ? "You're out of undo history for this deal, which already reached a dead end. You can restart this same seed and have that loss removed from your record, or keep playing (the loss stays recorded)."
+    : "You're out of undo history but not back at the start of this deal. You can restart this same seed from the beginning (not counted as a loss), or keep playing.";
+
   // Reset so Escape/backdrop close doesn't reuse a previous 'restart' choice.
   dlg.returnValue = '';
 
@@ -2751,15 +2830,17 @@ function showRestartWithoutLossDialog() {
     dlg.addEventListener('close', function onclose() {
       dlg.removeEventListener('close', onclose);
       if (dlg.returnValue === 'restart') {
-        restartSeedWithoutLoss();
+        restartSeedWithoutLoss(revertLoss);
       } else {
         setStatusDetail("No undo history.");
       }
     }, { once: true });
   } catch (err) {
     // Fallback if <dialog> is unavailable.
-    if (window.confirm('No undo history left. Restart this seed and remove the recorded loss?')) {
-      restartSeedWithoutLoss();
+    if (window.confirm(revertLoss
+      ? 'No undo history left. Restart this seed and remove the recorded loss?'
+      : 'No undo history left. Restart this seed from the beginning?')) {
+      restartSeedWithoutLoss(revertLoss);
     } else {
       setStatusDetail("No undo history.");
     }
@@ -2773,12 +2854,15 @@ function undoMove() {
   }
   debugLog('[debug] undoMove start: historyPast=', historyPast.length, 'historyFuture=', historyFuture.length);
   if (historyPast.length === 0) {
-    // Offer the free restart only after a genuine engine-detected dead end
-    // whose loss can still be reverted (lastLossRevertState), once the player
-    // has undone back out of it (redo history exists). History that merely
-    // ran out (depth caps) or a fresh restart gets the plain message.
-    if (lastLossRevertState && lastLossRevertState.allowFreeRestart !== false && historyFuture.length > 0) {
-      showRestartWithoutLossDialog();
+    // Undo history can run out before the start of the deal (only the last
+    // MAX_PERSISTED_HISTORY entries survive a save/restore), so offer a free
+    // restart of the seed. Removing a recorded loss as well is only allowed
+    // after a genuine engine-detected dead end whose loss can still be
+    // reverted, once the player has undone back out of it (redo history).
+    const revertLoss = !!lastLossRevertState && lastLossRevertState.allowFreeRestart !== false && historyFuture.length > 0;
+    const atDealStart = state.moves === 0 && state.stockDeals.length === STOCK_DEAL_COUNT;
+    if (revertLoss || !atDealStart) {
+      showRestartWithoutLossDialog(revertLoss);
     } else {
       setStatusDetail("No undo history.");
     }
@@ -2876,7 +2960,7 @@ function showHint() {
   if (newGameInFlight || autoFinishRunning) {
     return;
   }
-  ensureMoveCache();
+  ensureHintCache();
   const rankedMoves = _moveCacheRankedHints;
   const boardHash = _moveCacheBoardHash;
   const resolution = window.spiderInteraction.resolveCycledHint({
@@ -2933,6 +3017,47 @@ function persistProgression() {
   }
 }
 
+// Labels of achievements the game that just ended unlocked, for the
+// end-of-game dialog.
+let unlockedThisGame: string[] = [];
+let endOfGameDialogTimer = null;
+
+// Offers the next deal once the game has ended, after any completion/victory
+// animation has played out. Dropped if the player undoes or starts another
+// game before then.
+function scheduleEndOfGameDialog() {
+  const endedState = state;
+  if (endOfGameDialogTimer) window.clearTimeout(endOfGameDialogTimer);
+  const startedAt = Date.now();
+  const check = () => {
+    endOfGameDialogTimer = null;
+    if (state !== endedState) return;
+    // Reduced motion never plays the victory animation, so its pending
+    // request can stay set.
+    const animating = victoryReturnAnimationRunning || activeCompletionAnimations > 0 ||
+      (endedState.status === 'won' && !isReducedMotionPreferred() && (pendingVictoryReturnAnimation || pendingVictoryInfo));
+    if (animating && Date.now() - startedAt < 15000) {
+      endOfGameDialogTimer = window.setTimeout(check, 250);
+      return;
+    }
+    const won = endedState.status === 'won';
+    showNewGamePrompt(
+      won
+        ? `You won! Score ${endedState.score} · ${endedState.moves} moves · ${formatElapsed(elapsedMs())}.`
+        : 'No more legal moves. Close this to undo and keep trying, or start a new deal.',
+      String(endedState.mode || modeSelectEl.value || 1),
+      'after game end',
+      {
+        title: won ? 'Congratulations!' : 'Game over',
+        achievements: unlockedThisGame,
+        cancelMessage: won ? 'Start a new game when you are ready.' : ''
+      }
+    );
+  };
+  // A short pause first so the final move is seen before anything pops up.
+  endOfGameDialogTimer = window.setTimeout(check, 900);
+}
+
 function handleCompletion(previousStatus) {
   debugLog('[debug] handleCompletion entry', { previousStatus, currentStatus: state && state.status, completionRecorded, activeSeed });
   if (previousStatus !== "in_progress") {
@@ -2943,6 +3068,9 @@ function handleCompletion(previousStatus) {
     debugLog('[debug] handleCompletion early exit: state in_progress or completionRecorded', { stateStatus: state && state.status, completionRecorded });
     return;
   }
+
+  unlockedThisGame = [];
+  scheduleEndOfGameDialog();
 
   if (!window.spiderProgression || !window.spiderProgression.recordGameResult) {
     completionRecorded = true;
@@ -2979,6 +3107,7 @@ function handleCompletion(previousStatus) {
     ? { progression: structuredClone(progressionState) }
     : null;
 
+  const achievementsBefore = { ...progressionState.achievements };
   progressionState = window.spiderProgression.recordGameResult(progressionState, {
     mode: state.mode,
     won: state.status === "won",
@@ -2990,6 +3119,9 @@ function handleCompletion(previousStatus) {
     timestamp: Date.now()
   });
   completionRecorded = true;
+  unlockedThisGame = achievementList(progressionState.achievements)
+    .filter((a) => a.unlocked && !achievementsBefore[a.key])
+    .map((a) => a.label);
   if (state.status === 'lost') {
     lossRecordedForDeal = true;
   }
@@ -3167,25 +3299,41 @@ function queueSave() {
   if (key === lastPersistedKey) {
     return;
   }
-  if (saveTimeout) {
-    window.clearTimeout(saveTimeout);
-  }
+  cancelPendingSave();
   saveTimeout = window.setTimeout(() => {
     saveTimeout = null;
-    const currentKey = computePersistKey(buildPersistKeyArgs());
-    window.spiderApi.saveGame(buildSnapshotJson());
-    lastPersistedKey = currentKey;
-  }, 150);
+    // Serializing undo history takes tens of ms on slow machines; wait for an
+    // idle slot so it doesn't land in the middle of a move animation or click.
+    const write = () => {
+      saveIdleHandle = null;
+      const currentKey = computePersistKey(buildPersistKeyArgs());
+      window.spiderApi.saveGame(buildSnapshotJson());
+      lastPersistedKey = currentKey;
+    };
+    if (typeof window.requestIdleCallback === 'function') {
+      saveIdleHandle = window.requestIdleCallback(write, { timeout: 2000 });
+    } else {
+      write();
+    }
+  }, 300);
+}
+
+function cancelPendingSave() {
+  if (saveTimeout) {
+    window.clearTimeout(saveTimeout);
+    saveTimeout = null;
+  }
+  if (saveIdleHandle !== null) {
+    window.cancelIdleCallback(saveIdleHandle);
+    saveIdleHandle = null;
+  }
 }
 
 function flushPendingSave() {
   if (!window.spiderApi) {
     return;
   }
-  if (saveTimeout) {
-    window.clearTimeout(saveTimeout);
-    saveTimeout = null;
-  }
+  cancelPendingSave();
   window.spiderApi.saveGame(buildSnapshotJson());
   lastPersistedKey = computePersistKey(buildPersistKeyArgs());
 }
@@ -4107,11 +4255,16 @@ function getOrCreateCardEl(card, isFaceDown) {
       cardEl.innerHTML = cardSvgMarkup(card, isFaceDown);
     }
     applyCardArt(cardEl, card, isFaceDown);
+    const markSettled = (e) => {
+      if (e.animationName === 'cardSettle') cardEl.classList.add('settled');
+    };
+    cardEl.addEventListener('animationend', markSettled);
+    cardEl.addEventListener('animationcancel', markSettled);
     cardNodeCache.set(card.id, cardEl);
   } else if (cardEl.dataset.face !== targetFace) {
     // Card was flipped (face-down revealed as face-up) â€” regenerate content.
     cardEl.dataset.face = targetFace;
-    cardEl.className = 'card';
+    cardEl.className = cardEl.classList.contains('settled') ? 'card settled' : 'card';
     // Replace only the art node to avoid clearing other transient DOM and
     // prevent a visual flash while new art loads.
     if (shouldUseDeferredArt(isFaceDown)) {
@@ -4433,22 +4586,28 @@ function renderTopLane() {
   if (stockCountEl) {
     stockCountEl.textContent = dealCount === 1 ? '1 deal left' : `${dealCount} deals left`;
   }
-  const stockChildren = [];
-  for (let i = 0; i < stackVisible; i += 1) {
-    const back = document.createElement("div");
-    back.className = "card-back-mini";
-    back.style.left = vertical ? `0px` : `${i * stackOffset}px`;
-    back.style.top = vertical ? `${i * stackOffset}px` : `0px`;
-    const dummyBack = { id: `stock-back-${i}` };
-    if (shouldUseDeferredArt(true)) {
-      back.classList.add('pending-art');
-      applyCardArt(back, dummyBack, true);
-    } else {
-      back.innerHTML = cardSvgMarkup(dummyBack, true);
+  // Rebuilding the backs means fresh card art each time, so only do it when
+  // the pile's look changes (a deal, a resize, or new card art).
+  const stockKey = `${stackVisible}|${stackOffset}|${vertical}|${CARD_BACK_SET}|${stockArtGeneration}`;
+  if (stockKey !== lastStockKey) {
+    lastStockKey = stockKey;
+    const stockChildren = [];
+    for (let i = 0; i < stackVisible; i += 1) {
+      const back = document.createElement("div");
+      back.className = "card-back-mini";
+      back.style.left = vertical ? `0px` : `${i * stackOffset}px`;
+      back.style.top = vertical ? `${i * stackOffset}px` : `0px`;
+      const dummyBack = { id: `stock-back-${i}` };
+      if (shouldUseDeferredArt(true)) {
+        back.classList.add('pending-art');
+        applyCardArt(back, dummyBack, true);
+      } else {
+        back.innerHTML = cardSvgMarkup(dummyBack, true);
+      }
+      stockChildren.push(back);
     }
-    stockChildren.push(back);
+    reconcileChildren(stockStackEl, stockChildren);
   }
-  reconcileChildren(stockStackEl, stockChildren);
 
   const completedRunCards = state.completedRunCards || [];
   // Ensure there are stable slot elements to update in-place. This avoids
