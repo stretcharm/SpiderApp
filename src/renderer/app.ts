@@ -2103,6 +2103,20 @@ function buildOverallStats() {
   return overall;
 }
 
+function getLastGamePositions(lastGame) {
+  if (!lastGame?.won) return [];
+  const modeStats = getModeStats(lastGame.mode);
+  const categories = [
+    { key: "fastestTime", label: "Fastest games", matches: (entry) => entry.timestamp === lastGame.timestamp && entry.seed === lastGame.seed },
+    { key: "leastMoves", label: "Fewest moves", matches: (entry) => entry.timestamp === lastGame.timestamp && entry.seed === lastGame.seed },
+    { key: "bestPoints", label: "Highest scores", matches: (entry) => entry.timestamp === lastGame.timestamp && entry.seed === lastGame.seed }
+  ];
+  return categories.flatMap(({ key, label, matches }) => {
+    const position = modeStats.highScores[key].findIndex(matches);
+    return position < 0 ? [] : [`${position + 1}${position === 0 ? "st" : position === 1 ? "nd" : position === 2 ? "rd" : "th"} in ${label} (${formatModeLabel(lastGame.mode)})`];
+  });
+}
+
 // Every achievement with its stats-dialog label, in display order.
 function achievementList(achievements) {
   return [
@@ -2188,6 +2202,7 @@ function renderStatisticsDialog() {
   const achievements = achievementList(progressionState.achievements);
 
   const lastGame = progressionState.lastGame;
+  const lastGamePositions = getLastGamePositions(lastGame);
   const lastGameSection = isOverallTab && lastGame
     ? `
     <section class="stats-section">
@@ -2199,6 +2214,7 @@ function renderStatisticsDialog() {
         <span>${lastGame.moves} moves</span>
         <span>${escapeHtml(formatElapsed(lastGame.elapsedMs))}</span>
         ${lastGame.timestamp ? `<span>${escapeHtml(formatDateTime(lastGame.timestamp))}</span>` : ""}
+        ${lastGamePositions.map((position) => `<span>${escapeHtml(position)}</span>`).join("")}
       </div>
     </section>
   `
@@ -3041,9 +3057,10 @@ function scheduleEndOfGameDialog() {
       return;
     }
     const won = endedState.status === 'won';
+    const positions = won ? getLastGamePositions(progressionState.lastGame) : [];
     showNewGamePrompt(
       won
-        ? `You won! Score ${endedState.score} · ${endedState.moves} moves · ${formatElapsed(elapsedMs())}.`
+        ? `You won! Score ${endedState.score} · ${endedState.moves} moves · ${formatElapsed(elapsedMs())}.${positions.length ? ` Top 10: ${positions.join("; ")}.` : ""}`
         : 'No more legal moves. Close this to undo and keep trying, or start a new deal.',
       String(endedState.mode || modeSelectEl.value || 1),
       'after game end',
@@ -4618,7 +4635,7 @@ function renderTopLane() {
     const slot = runSlotEls[i];
     const completedCard = completedRunCards[i];
     // Clear transient classes/content unless we intentionally render a preview
-    slot.classList.remove('complete', 'receiving-complete', 'run-slot-landed');
+    slot.classList.remove('receiving-complete');
     const prevId = slot.dataset.completedCardId || '';
     if (completedCard) {
       slot.classList.add('complete');
@@ -4635,6 +4652,7 @@ function renderTopLane() {
       slot.dataset.completedCardId = '';
       slot.textContent = 'K-A';
     } else {
+      slot.classList.remove('complete', 'run-slot-landed');
       slot.dataset.completedCardId = '';
       slot.replaceChildren();
     }
