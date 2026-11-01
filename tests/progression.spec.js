@@ -142,6 +142,65 @@ describe("progression", () => {
 		]);
 	});
 
+	it("records each win's rank in the lists it made, null when it missed the top 10", () => {
+		let progression = createDefaultProgression();
+		progression = recordGameResult(progression, {
+			mode: 1,
+			won: true,
+			points: 700,
+			moves: 140,
+			elapsedMs: 220000,
+			seed: "earlier",
+			timestamp: 1
+		});
+		progression = recordGameResult(progression, {
+			mode: 1,
+			won: true,
+			points: 650,
+			moves: 120,
+			elapsedMs: 180000,
+			seed: "latest",
+			timestamp: 2
+		});
+
+		expect(progression.lastGame.positions).toEqual({ bestPoints: 2, fastestTime: 1, leastMoves: 1 });
+
+		for (let i = 0; i < 10; i += 1) {
+			progression = recordGameResult(progression, {
+				mode: 1,
+				won: true,
+				points: 1000 + i,
+				moves: 50,
+				elapsedMs: 100000,
+				seed: `filler-${i}`,
+				timestamp: 10 + i
+			});
+		}
+
+		// Slowest, lowest-scoring, most-moves win: pushed out of all three top-10 lists.
+		progression = recordGameResult(progression, {
+			mode: 1,
+			won: true,
+			points: 1,
+			moves: 300,
+			elapsedMs: 300000,
+			seed: "slow",
+			timestamp: 99
+		});
+		expect(progression.lastGame.positions).toEqual({ bestPoints: null, fastestTime: null, leastMoves: null });
+
+		progression = recordGameResult(progression, {
+			mode: 1,
+			won: false,
+			points: 0,
+			moves: 1,
+			elapsedMs: 1,
+			seed: "loss",
+			timestamp: 100
+		});
+		expect(progression.lastGame.positions).toBeNull();
+	});
+
 	it("elite95After20 achievement does not regress once unlocked", () => {
 		// Regression: elite95After20 was reassigned every game after 20 were complete,
 		// revoking the achievement if win rate fell below 95%.

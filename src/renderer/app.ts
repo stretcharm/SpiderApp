@@ -2103,17 +2103,20 @@ function buildOverallStats() {
   return overall;
 }
 
-function getLastGamePositions(lastGame) {
-  if (!lastGame?.won) return [];
-  const modeStats = getModeStats(lastGame.mode);
-  const categories = [
-    { key: "fastestTime", label: "Fastest games", matches: (entry) => entry.timestamp === lastGame.timestamp && entry.seed === lastGame.seed },
-    { key: "leastMoves", label: "Fewest moves", matches: (entry) => entry.timestamp === lastGame.timestamp && entry.seed === lastGame.seed },
-    { key: "bestPoints", label: "Highest scores", matches: (entry) => entry.timestamp === lastGame.timestamp && entry.seed === lastGame.seed }
-  ];
-  return categories.flatMap(({ key, label, matches }) => {
-    const position = modeStats.highScores[key].findIndex(matches);
-    return position < 0 ? [] : [`${position + 1}${position === 0 ? "st" : position === 1 ? "nd" : position === 2 ? "rd" : "th"} in ${label} (${formatModeLabel(lastGame.mode)})`];
+const LAST_GAME_RANK_LABELS = [
+  { key: "fastestTime", label: "Fastest games" },
+  { key: "leastMoves", label: "Fewest moves" },
+  { key: "bestPoints", label: "Highest scores" }
+];
+
+// `positions` is the rank map recordGameResult stores on a won lastGame (null for losses).
+function formatLastGamePositions(positions, mode) {
+  if (!positions) return [];
+  return LAST_GAME_RANK_LABELS.flatMap(({ key, label }) => {
+    const rank = positions[key];
+    if (!rank) return [];
+    const suffix = rank === 1 ? "st" : rank === 2 ? "nd" : rank === 3 ? "rd" : "th";
+    return [`${rank}${suffix} in ${label} (${formatModeLabel(mode)})`];
   });
 }
 
@@ -2202,7 +2205,6 @@ function renderStatisticsDialog() {
   const achievements = achievementList(progressionState.achievements);
 
   const lastGame = progressionState.lastGame;
-  const lastGamePositions = getLastGamePositions(lastGame);
   const lastGameSection = isOverallTab && lastGame
     ? `
     <section class="stats-section">
@@ -2214,7 +2216,7 @@ function renderStatisticsDialog() {
         <span>${lastGame.moves} moves</span>
         <span>${escapeHtml(formatElapsed(lastGame.elapsedMs))}</span>
         ${lastGame.timestamp ? `<span>${escapeHtml(formatDateTime(lastGame.timestamp))}</span>` : ""}
-        ${lastGamePositions.map((position) => `<span>${escapeHtml(position)}</span>`).join("")}
+        ${formatLastGamePositions(lastGame.positions, lastGame.mode).map((position) => `<span>${escapeHtml(position)}</span>`).join("")}
       </div>
     </section>
   `
@@ -3036,6 +3038,8 @@ function persistProgression() {
 // Labels of achievements the game that just ended unlocked, for the
 // end-of-game dialog.
 let unlockedThisGame: string[] = [];
+// Rank lines for the game that just ended; empty unless it was newly recorded as a win.
+let lastWinPositions: string[] = [];
 let endOfGameDialogTimer = null;
 
 // Offers the next deal once the game has ended, after any completion/victory
@@ -3057,10 +3061,9 @@ function scheduleEndOfGameDialog() {
       return;
     }
     const won = endedState.status === 'won';
-    const positions = won ? getLastGamePositions(progressionState.lastGame) : [];
     showNewGamePrompt(
       won
-        ? `You won! Score ${endedState.score} · ${endedState.moves} moves · ${formatElapsed(elapsedMs())}.${positions.length ? ` Top 10: ${positions.join("; ")}.` : ""}`
+        ? `You won! Score ${endedState.score} · ${endedState.moves} moves · ${formatElapsed(elapsedMs())}.${lastWinPositions.length ? ` Top 10: ${lastWinPositions.join("; ")}.` : ""}`
         : 'No more legal moves. Close this to undo and keep trying, or start a new deal.',
       String(endedState.mode || modeSelectEl.value || 1),
       'after game end',
@@ -3087,6 +3090,7 @@ function handleCompletion(previousStatus) {
   }
 
   unlockedThisGame = [];
+  lastWinPositions = [];
   scheduleEndOfGameDialog();
 
   if (!window.spiderProgression || !window.spiderProgression.recordGameResult) {
@@ -3139,6 +3143,7 @@ function handleCompletion(previousStatus) {
   unlockedThisGame = achievementList(progressionState.achievements)
     .filter((a) => a.unlocked && !achievementsBefore[a.key])
     .map((a) => a.label);
+  lastWinPositions = formatLastGamePositions(progressionState.lastGame.positions, state.mode);
   if (state.status === 'lost') {
     lossRecordedForDeal = true;
   }
@@ -4634,8 +4639,6 @@ function renderTopLane() {
   for (let i = 0; i < 8; i += 1) {
     const slot = runSlotEls[i];
     const completedCard = completedRunCards[i];
-    // Clear transient classes/content unless we intentionally render a preview
-    slot.classList.remove('receiving-complete');
     const prevId = slot.dataset.completedCardId || '';
     if (completedCard) {
       slot.classList.add('complete');
@@ -4650,10 +4653,12 @@ function renderTopLane() {
     } else if (i < state.completedRuns) {
       slot.classList.add('complete');
       slot.dataset.completedCardId = '';
+      slot.classList.remove('receiving-complete', 'run-slot-landed');
       slot.textContent = 'K-A';
     } else {
-      slot.classList.remove('complete', 'run-slot-landed');
+      slot.classList.remove('complete');
       slot.dataset.completedCardId = '';
+      slot.classList.remove('receiving-complete', 'run-slot-landed');
       slot.replaceChildren();
     }
   }

@@ -131,6 +131,7 @@ export function recordGameResult(progression: any, result: { mode: number; won: 
     }
   }
 
+  let positions: Record<string, number | null> | null = null;
   if (result.won) {
     // Every entry carries the full tuple (points/moves/elapsedMs) regardless of
     // which list it's ranked in, so the UI can show e.g. time+moves alongside
@@ -160,6 +161,17 @@ export function recordGameResult(progression: any, result: { mode: number; won: 
       scoreEntry,
       (a, b) => a.moves - b.moves
     );
+
+    // 1-based rank of this win in each top-10 list, or null if it missed the cut.
+    const rankOf = (list: any[]) => {
+      const index = list.indexOf(scoreEntry);
+      return index < 0 ? null : index + 1;
+    };
+    positions = {
+      bestPoints: rankOf(modeStats.highScores.bestPoints),
+      fastestTime: rankOf(modeStats.highScores.fastestTime),
+      leastMoves: rankOf(modeStats.highScores.leastMoves)
+    };
   }
 
   next.byMode[result.mode] = modeStats;
@@ -170,7 +182,8 @@ export function recordGameResult(progression: any, result: { mode: number; won: 
     moves: result.moves,
     elapsedMs: result.elapsedMs,
     seed: result.seed,
-    timestamp: result.timestamp
+    timestamp: result.timestamp,
+    positions
   };
 
   const globalStats = computeGlobalWinStats(next.byMode);
