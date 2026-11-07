@@ -7,13 +7,11 @@ const { assertCardFileSize } = require('./lib/assert-card-size');
 const outDir = path.join(__dirname, '..', 'assets', 'cards', 'hayeah-hq', 'svg-cards');
 fs.mkdirSync(outDir, { recursive: true });
 
-// High-fidelity counterpart to fetch-hayeah.js (see issue #63 / PR #77). The
-// standard 'hayeah' set rounds path/transform coordinates to whole units to
-// cut file size ~5-6x, which is lossless-looking at ~90px render width but
-// visibly softens/blockens curves when a user zooms in or just wants sharper
-// artwork. This variant keeps one decimal place, which is well under a screen
-// pixel at card size, so it keeps the traced-artwork fidelity at ~60% of the
-// size of svgo's default (3-decimal) precision.
+// See issue #63 / PR #77. An earlier low-detail 'hayeah' set rounded
+// coordinates to whole units, which visibly blockened curves, and was removed.
+// This set keeps one decimal place, which is well under a screen pixel at
+// card size, so it keeps the traced-artwork fidelity at ~60% of the size of
+// svgo's default (3-decimal) precision.
 const svgoConfig = {
   multipass: true,
   plugins: [

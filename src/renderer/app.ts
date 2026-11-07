@@ -301,7 +301,7 @@ function setPreferencePath(path, value) {
 
 // Asset configuration â€” changeable at runtime via the Settings dialog.
 // Use relative paths from src/renderer/ so Electron's file:// protocol works.
-let CARD_ASSET_SET = 'hayeah';
+let CARD_ASSET_SET = 'hayeah-hq';
 let CARD_BACK_SET  = 'builtin';
 
 const ASSET_BASE = '../../assets/cards';
@@ -325,7 +325,7 @@ const PIP_POSITIONS = {
 
 const artImageCache = new Map();
 
-// Rank name used by hayeah/mattcain filenames: ace, 2-10 (numeric), jack, queen, king
+// Rank name used by hayeah-hq/mattcain filenames: ace, 2-10 (numeric), jack, queen, king
 function rankToFileName(rank) {
   if (rank === 1)  return 'ace';
   if (rank === 11) return 'jack';
@@ -343,7 +343,6 @@ function getCardFrontUrl(card) {
   const rank     = card.rank;
 
   switch (CARD_ASSET_SET) {
-    case 'hayeah':
     case 'hayeah-hq':
     case 'mattcain': {
       const r       = rankToFileName(rank);
@@ -3442,7 +3441,7 @@ async function restoreFromPersistence() {
   if (savedGame.cardFrontSet !== undefined) {
     CARD_ASSET_SET = savedGame.cardFrontSet === 'builtin' ? null : savedGame.cardFrontSet;
     // These sets were removed; send saves that still name them to hayeah-hq.
-    if (CARD_ASSET_SET === 'external-vectorcards' || CARD_ASSET_SET === 'htdebeer') {
+    if (CARD_ASSET_SET === 'hayeah' || CARD_ASSET_SET === 'external-vectorcards' || CARD_ASSET_SET === 'htdebeer') {
       CARD_ASSET_SET = 'hayeah-hq';
     }
   }

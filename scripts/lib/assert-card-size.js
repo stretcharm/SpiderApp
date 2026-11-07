@@ -5,12 +5,10 @@ const fs = require('fs');
 // hurt startup/resume latency.
 //
 // 150KB was the issue's aspirational target and is met by nearly every card
-// across every set. The two exceptions are hayeah's king_of_clubs and
-// queen_of_clubs: even after svgo path-precision optimization (see
-// fetch-hayeah.js) their traced artwork still lands around 185-205KB, because
-// most of their size is coordinate count rather than decimal precision.
-// 250KB keeps real headroom above that (already-optimized) worst case while
-// still catching a regression back toward multi-hundred-KB/MB-per-card sets.
+// across every set. The hayeah traced face cards are the exception and pass
+// their own, higher limit (see fetch-hayeah-hq.js). 250KB keeps headroom for
+// the other sets while still catching a regression back toward
+// multi-hundred-KB/MB-per-card sets.
 const MAX_CARD_FILE_BYTES = 250 * 1024;
 
 function assertCardFileSize(filePath, maxBytes = MAX_CARD_FILE_BYTES) {
