@@ -177,8 +177,6 @@ PowerShell helper also exists: `runtest.ps1`
 ### Card Asset Importers
 Card set fetch scripts are in `scripts/` and wired in `package.json`:
 - `import-cards:hayeah`
-- `import-cards:external-vectorcards`
-- `import-cards:htdebeer`
 - `import-cards:mattcain`
 - `import-cards:digitaldesignlabs`
 - `import-cards:all`

@@ -334,9 +334,6 @@ function rankToFileName(rank) {
   return String(rank);
 }
 
-// Word-form ranks for external-vectorcards (ace, two, three â€¦ ten, jack, queen, king)
-const RANK_WORDS = ['','ace','two','three','four','five','six','seven','eight','nine','ten','jack','queen','king'];
-
 const SUIT_NAMES    = { S: 'spades', H: 'hearts', C: 'clubs', D: 'diamonds' };
 const SUIT_INITIALS = { S: 's',      H: 'h',      C: 'c',     D: 'd'        };
 
@@ -352,10 +349,6 @@ function getCardFrontUrl(card) {
       const r       = rankToFileName(rank);
       const subdir  = CARD_ASSET_SET === 'mattcain' ? 'imgs' : 'svg-cards';
       return `${ASSET_BASE}/${CARD_ASSET_SET}/${subdir}/${r}_of_${suit}.svg`;
-    }
-    case 'external-vectorcards': {
-      const r = RANK_WORDS[rank];
-      return `${ASSET_BASE}/external-vectorcards/svg/${suit}-${r}.svg`;
     }
     case 'digitaldesignlabs': {
       let r;
@@ -453,19 +446,6 @@ function applyCardArt(cardEl, card, isFaceDown) {
 
   if (!CARD_ASSET_SET || CARD_ASSET_SET === 'builtin') return;
 
-  // htdebeer is a single combined SVG file â€” render via inline <use> reference
-  if (CARD_ASSET_SET === 'htdebeer') {
-    const suitMap = { S: 'spade', H: 'heart', C: 'club', D: 'diamond' };
-    const s  = suitMap[card.suit] || card.suit;
-    let r;
-    if (card.rank === 11)      r = 'jack';
-    else if (card.rank === 12) r = 'queen';
-    else if (card.rank === 13) r = 'king';
-    else                       r = String(card.rank);
-    cardEl.innerHTML = `<svg class="card-art" viewBox="0 0 169 245" preserveAspectRatio="none" aria-hidden="true"><use href="${ASSET_BASE}/htdebeer/svg-cards.svg#${s}_${r}"></use></svg>`;
-    return;
-  }
-
   const url = getCardFrontUrl(card);
   if (!url) return;
 
@@ -493,7 +473,7 @@ function shouldUseDeferredArt(isFaceDown) {
     return Boolean(getCardBackUrl());
   }
 
-  return Boolean(CARD_ASSET_SET && CARD_ASSET_SET !== 'builtin' && CARD_ASSET_SET !== 'htdebeer');
+  return Boolean(CARD_ASSET_SET && CARD_ASSET_SET !== 'builtin');
 }
 
 // Keep a bounded undo history to avoid unbounded memory growth in long
@@ -3461,6 +3441,10 @@ async function restoreFromPersistence() {
   }
   if (savedGame.cardFrontSet !== undefined) {
     CARD_ASSET_SET = savedGame.cardFrontSet === 'builtin' ? null : savedGame.cardFrontSet;
+    // These sets were removed; send saves that still name them to hayeah-hq.
+    if (CARD_ASSET_SET === 'external-vectorcards' || CARD_ASSET_SET === 'htdebeer') {
+      CARD_ASSET_SET = 'hayeah-hq';
+    }
   }
   if (savedGame.cardBackSet !== undefined) {
     CARD_BACK_SET = savedGame.cardBackSet || 'builtin';

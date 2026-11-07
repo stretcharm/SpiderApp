@@ -11,12 +11,21 @@ fs.mkdirSync(outDir, { recursive: true });
 // standard 'hayeah' set rounds path/transform coordinates to whole units to
 // cut file size ~5-6x, which is lossless-looking at ~90px render width but
 // visibly softens/blockens curves when a user zooms in or just wants sharper
-// artwork. This variant keeps svgo's default coordinate precision (still
-// strips redundant markup/whitespace) so users can opt into the original
-// traced-artwork fidelity at the cost of larger files.
+// artwork. This variant keeps one decimal place, which is well under a screen
+// pixel at card size, so it keeps the traced-artwork fidelity at ~60% of the
+// size of svgo's default (3-decimal) precision.
 const svgoConfig = {
   multipass: true,
-  plugins: ['preset-default'],
+  plugins: [
+    {
+      name: 'preset-default',
+      params: {
+        overrides: {
+          convertPathData: { floatPrecision: 1, transformPrecision: 1 },
+        },
+      },
+    },
+  ],
 };
 
 // The unoptimized hayeah face cards run over 1MB (king_of_clubs.svg was
