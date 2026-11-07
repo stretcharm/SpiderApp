@@ -14,7 +14,8 @@ const svgoConfig = {
       name: 'preset-default',
       params: {
         overrides: {
-          convertPathData: { floatPrecision: 1, transformPrecision: 1 },
+          // makeArcs off: at 1dp it turns the curved diamond sides into bowed arcs.
+          convertPathData: { floatPrecision: 1, transformPrecision: 1, makeArcs: false },
         },
       },
     },
