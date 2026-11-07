@@ -9,7 +9,7 @@ A desktop implementation of Spider Solitaire built with Electron and vanilla Jav
 - **Persistent State**: Automatic save/load with atomic writes
 - **Smart Hints**: Ranking system that prioritizes productive moves
 - **Statistics & Achievements**: Track your games, win rates, and progress
-- **Multiple Card Sets**: Choose from hayeah, external-vectorcards, digitaldesignlabs, htdebeer, and mattcain designs
+- **Multiple Card Sets**: Choose from hayeah, digitaldesignlabs, and mattcain designs
 - **Undo/Redo**: Full command log with replay capability
 
 ## Quick Start
@@ -117,9 +117,7 @@ Or use PowerShell helpers:
 Pre-built import scripts fetch card artwork:
 
 ```bash
-npm run import-cards:hayeah
-npm run import-cards:external-vectorcards
-npm run import-cards:htdebeer
+npm run import-cards:hayeah-hq
 npm run import-cards:mattcain
 npm run import-cards:digitaldesignlabs
 npm run import-cards:all       # Import all sets

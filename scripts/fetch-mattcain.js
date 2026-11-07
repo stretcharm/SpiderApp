@@ -1,7 +1,32 @@
 const https = require('https');
 const fs = require('fs');
 const path = require('path');
+const { optimize } = require('svgo');
 const { assertCardFileSize } = require('./lib/assert-card-size');
+
+// Upstream files are raw Inkscape output (editor metadata, 6-decimal paths).
+// One decimal place is well under a screen pixel at card size and cuts the
+// set from ~1.7MB to ~0.55MB.
+const svgoConfig = {
+  multipass: true,
+  plugins: [
+    {
+      name: 'preset-default',
+      params: {
+        overrides: {
+          // makeArcs off: at 1dp it turns the curved diamond sides into bowed arcs.
+          convertPathData: { floatPrecision: 1, transformPrecision: 1, makeArcs: false },
+        },
+      },
+    },
+  ],
+};
+
+function optimizeSvg(filePath) {
+  const original = fs.readFileSync(filePath, 'utf8');
+  const result = optimize(original, { ...svgoConfig, path: filePath });
+  fs.writeFileSync(filePath, result.data);
+}
 
 const outDir = path.join(__dirname, '..', 'assets', 'cards', 'mattcain', 'imgs');
 fs.mkdirSync(outDir, { recursive: true });
@@ -27,6 +52,7 @@ function fetchFile(filename) {
       fileStream.on('finish', () => {
         fileStream.close();
         try {
+          optimizeSvg(outPath);
           assertCardFileSize(outPath);
         } catch (err) {
           return reject(err);
