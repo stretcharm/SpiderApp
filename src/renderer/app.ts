@@ -3,7 +3,6 @@ import { computePersistKey } from '../shared/persist-key';
 import { shouldRecordAbandonLoss, dealFlagsAfterRestart, restoreDealLossTracking } from '../shared/abandon-loss';
 import { validateCard, hasCompleteDeck } from '../shared/deck-integrity';
 import { SUIT_TARGETS } from '../shared/progression';
-import { createHoldRepeater } from '../shared/interaction';
 
 const boardEl = document.getElementById("board") as any;
 const statusEl = document.getElementById("status") as any;
@@ -4800,29 +4799,34 @@ function bindRepeatableButton(buttonEl: HTMLButtonElement | null, onTrigger: () 
   if (!buttonEl) {
     return;
   }
-  const repeater = createHoldRepeater({
+  const repeater = window.spiderInteraction.createHoldRepeater({
     onTrigger,
-    shouldStop: () => Boolean(buttonEl.disabled || document.querySelector('dialog[open]'))
+    shouldStop: () => newGameInFlight || Boolean(document.querySelector('dialog[open]'))
   });
+  // The repeater lives in the preload world, so keep Event objects off the bridge.
+  const stop = () => repeater.stop();
 
   buttonEl.addEventListener("pointerdown", (event) => {
-    if (event.button !== 0 || !event.isPrimary || buttonEl.disabled) {
+    if (event.button !== 0 || !event.isPrimary) {
       return;
+    }
+    // Touch pointers are implicitly captured, which holds back pointerleave
+    // until the finger lifts; release so sliding off the button stops the repeat.
+    if (buttonEl.hasPointerCapture(event.pointerId)) {
+      buttonEl.releasePointerCapture(event.pointerId);
     }
     repeater.start();
   });
-  buttonEl.addEventListener("pointerup", repeater.stop);
-  buttonEl.addEventListener("pointercancel", repeater.stop);
-  buttonEl.addEventListener("pointerleave", repeater.stop);
-  buttonEl.addEventListener("lostpointercapture", repeater.stop);
-  window.addEventListener("blur", repeater.stop);
+  buttonEl.addEventListener("pointerup", stop);
+  buttonEl.addEventListener("pointercancel", stop);
+  buttonEl.addEventListener("pointerleave", stop);
+  window.addEventListener("blur", stop);
   buttonEl.addEventListener("contextmenu", (event) => {
     event.preventDefault();
   });
   buttonEl.addEventListener("click", (event) => {
-    if (repeater.consumeDidRepeat()) {
-      event.preventDefault();
-      event.stopPropagation();
+    // detail is 0 for keyboard-activated clicks
+    if (repeater.shouldSuppressClick(event.detail !== 0)) {
       return;
     }
     onTrigger();
@@ -4832,10 +4836,10 @@ function bindRepeatableButton(buttonEl: HTMLButtonElement | null, onTrigger: () 
 function wireControls() {
   newGameButtonEl.addEventListener("click", () => confirmAndStartNewGame(getSeedForNewGame));
   restartButtonEl.addEventListener("click", () => confirmAndStartNewGame(activeSeed, { isRestart: true }));
-  bindRepeatableButton(dealButtonEl, handleDealStock);
+  dealButtonEl.addEventListener("click", handleDealStock);
   bindRepeatableButton(undoButtonEl, undoMove);
   bindRepeatableButton(redoButtonEl, redoMove);
-  bindRepeatableButton(hintButtonEl, showHint);
+  hintButtonEl.addEventListener("click", showHint);
   autoFinishButtonEl?.addEventListener("click", startAutoFinish);
   statsButtonEl?.addEventListener("click", () => {
     if (!statsDialogEl) {
@@ -4902,7 +4906,7 @@ function wireControls() {
     window.addEventListener("resize", updateFullscreenButtonState);
     updateFullscreenButtonState();
   }
-  bindRepeatableButton(stockPileEl, handleDealStock);
+  stockPileEl.addEventListener("click", handleDealStock);
   // The app version is fixed for the process lifetime, so fetch it once for both dialogs
   window.spiderApi?.getAppVersion().then((v) => {
     for (const id of ['helpVersion', 'settingsVersion']) {

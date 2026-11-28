@@ -75,6 +75,7 @@ declare global {
     resolveCycledMove(...args: any[]): any;
     resolveCycledHint(...args: any[]): any;
     keyboardActionFromEvent(...args: any[]): any;
+    createHoldRepeater(...args: any[]): any;
   }
 
   interface SpiderPreferencesSchema {

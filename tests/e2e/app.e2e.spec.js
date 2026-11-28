@@ -264,19 +264,68 @@ test.describe("Electron UI parity e2e", () => {
     });
     expect(undoUserSelect).toBe("none");
 
-    // Perform two deals so we have at least 2 undoable actions
-    await expect(windowPage.locator("#stockCount")).toHaveText("5 deals left");
-    await windowPage.locator("#dealButton").click();
-    await expect(windowPage.locator("#stockCount")).toHaveText("4 deals left");
-    await windowPage.locator("#dealButton").click();
-    await expect(windowPage.locator("#stockCount")).toHaveText("3 deals left");
+    // Deal out the whole stock so there is undo history left when the hold is released
+    const stockCount = windowPage.locator("#stockCount");
+    await expect(stockCount).toHaveText("5 deals left");
+    for (const remaining of ["4 deals left", "3 deals left", "2 deals left", "1 deal left", "0 deals left"]) {
+      await windowPage.locator("#dealButton").click();
+      await expect(stockCount).toHaveText(remaining);
+    }
 
-    // Press and hold the undo button past the repeat delay and interval
+    // Snapshot the stock count as the pointer is released: the click that ends the
+    // hold must not undo again
+    await windowPage.evaluate(() => {
+      window.addEventListener("pointerup", () => {
+        window.__stockAtRelease = document.getElementById("stockCount").textContent;
+      }, { capture: true, once: true });
+    });
+
     const undoBox = await windowPage.locator("#undoButton").boundingBox();
     expect(undoBox).not.toBeNull();
     await windowPage.mouse.move(undoBox.x + undoBox.width / 2, undoBox.y + undoBox.height / 2);
     await windowPage.mouse.down();
-    await expect(windowPage.locator("#stockCount")).toHaveText("5 deals left");
+    // Release on the first repeat, while history remains for a stray click to undo
+    await windowPage.waitForFunction(
+      () => document.getElementById("stockCount").textContent !== "0 deals left",
+      null,
+      { polling: "raf" }
+    );
     await windowPage.mouse.up();
+    const atRelease = await windowPage.evaluate(() => window.__stockAtRelease);
+    expect(atRelease).not.toBe("0 deals left");
+    expect(atRelease).not.toBe("5 deals left");
+    await windowPage.waitForTimeout(300);
+    await expect(stockCount).toHaveText(atRelease);
+  });
+
+  test("keyboard activation works after a hold that ended off the button", async () => {
+    const stockCount = windowPage.locator("#stockCount");
+    await expect(stockCount).toHaveText("5 deals left");
+    for (const remaining of ["4 deals left", "3 deals left", "2 deals left"]) {
+      await windowPage.locator("#dealButton").click();
+      await expect(stockCount).toHaveText(remaining);
+    }
+
+    // Hold until it repeats, then drag off and release so no click fires
+    const undoBox = await windowPage.locator("#undoButton").boundingBox();
+    expect(undoBox).not.toBeNull();
+    await windowPage.mouse.move(undoBox.x + undoBox.width / 2, undoBox.y + undoBox.height / 2);
+    await windowPage.mouse.down();
+    await windowPage.waitForFunction(
+      () => document.getElementById("stockCount").textContent !== "2 deals left",
+      null,
+      { polling: "raf" }
+    );
+    await windowPage.mouse.move(undoBox.x + undoBox.width / 2, undoBox.y + undoBox.height + 200);
+    await windowPage.mouse.up();
+    const afterHold = await stockCount.textContent();
+    expect(afterHold).not.toBe("5 deals left");
+
+    // Enter on the still-focused button must undo once, not be swallowed
+    await windowPage.locator("#undoButton").focus();
+    const remainingBefore = Number.parseInt(afterHold, 10);
+    await windowPage.keyboard.press("Enter");
+    const expected = remainingBefore + 1 === 1 ? "1 deal left" : `${remainingBefore + 1} deals left`;
+    await expect(stockCount).toHaveText(expected);
   });
 });

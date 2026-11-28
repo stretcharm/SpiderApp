@@ -6,7 +6,7 @@ export type { Preferences, PreferencesUI, PreferencesAnimation, PreferencesAcces
 export { createDefaultProgression, recordGameResult } from './progression';
 export type { Progression } from './progression';
 
-export { classifyPointerAction, resolveCycledMove, resolveCycledHint, keyboardActionFromEvent, createHoldRepeater, DEFAULT_HOLD_REPEAT_DELAY_MS, DEFAULT_HOLD_REPEAT_INTERVAL_MS } from './interaction';
+export { classifyPointerAction, resolveCycledMove, resolveCycledHint, keyboardActionFromEvent } from './interaction';
 export type { PointerAction, KeyboardAction, Cycle } from './interaction';
 
 // Re-export core engine types for convenience

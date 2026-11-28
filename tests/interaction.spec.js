@@ -125,8 +125,8 @@ describe("interaction helpers", () => {
       repeater.stop();
       vi.advanceTimersByTime(DEFAULT_HOLD_REPEAT_INTERVAL_MS * 3);
       expect(onTrigger).toHaveBeenCalledTimes(4);
-      expect(repeater.consumeDidRepeat()).toBe(true);
-      expect(repeater.consumeDidRepeat()).toBe(false);
+      expect(repeater.shouldSuppressClick(true)).toBe(true);
+      expect(repeater.shouldSuppressClick(true)).toBe(false);
     } finally {
       vi.useRealTimers();
     }
@@ -147,7 +147,7 @@ describe("interaction helpers", () => {
       repeater.stop();
       vi.advanceTimersByTime(500);
       expect(onTrigger).not.toHaveBeenCalled();
-      expect(repeater.consumeDidRepeat()).toBe(false);
+      expect(repeater.shouldSuppressClick(true)).toBe(false);
 
       repeater.start();
       vi.advanceTimersByTime(DEFAULT_HOLD_REPEAT_DELAY_MS);
@@ -156,6 +156,42 @@ describe("interaction helpers", () => {
       stopped = true;
       vi.advanceTimersByTime(DEFAULT_HOLD_REPEAT_INTERVAL_MS * 3);
       expect(onTrigger).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("never suppresses a keyboard click, even after a hold that ended without a click", () => {
+    vi.useFakeTimers();
+    try {
+      const repeater = createHoldRepeater({ onTrigger: vi.fn() });
+
+      // Hold until it repeats, then the hold ends with no click (dragged off / long-press)
+      repeater.start();
+      vi.advanceTimersByTime(DEFAULT_HOLD_REPEAT_DELAY_MS + DEFAULT_HOLD_REPEAT_INTERVAL_MS);
+      repeater.stop();
+
+      expect(repeater.shouldSuppressClick(false)).toBe(false);
+      // The stale flag is cleared, so a later click is not swallowed either
+      expect(repeater.shouldSuppressClick(true)).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("clears the repeat flag when a new hold starts", () => {
+    vi.useFakeTimers();
+    try {
+      const repeater = createHoldRepeater({ onTrigger: vi.fn() });
+
+      repeater.start();
+      vi.advanceTimersByTime(DEFAULT_HOLD_REPEAT_DELAY_MS);
+      repeater.stop();
+
+      // A quick tap after the abandoned hold must still trigger normally
+      repeater.start();
+      repeater.stop();
+      expect(repeater.shouldSuppressClick(true)).toBe(false);
     } finally {
       vi.useRealTimers();
     }

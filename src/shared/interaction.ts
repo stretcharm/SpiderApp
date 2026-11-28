@@ -161,15 +161,20 @@ export function createHoldRepeater({
     }, initialDelayMs);
   }
 
-  function consumeDidRepeat() {
-    const repeated = didRepeat;
+  /**
+   * Only the pointer click that ends a repeating hold is suppressed. A keyboard
+   * click (Enter/Space) is never swallowed, and it clears a flag left behind by
+   * a hold that ended without a click (dragged off, long-press, dialog opened).
+   */
+  function shouldSuppressClick(isPointerClick: boolean) {
+    const suppress = didRepeat && isPointerClick;
     didRepeat = false;
-    return repeated;
+    return suppress;
   }
 
   return {
     start,
     stop,
-    consumeDidRepeat
+    shouldSuppressClick
   };
 }
