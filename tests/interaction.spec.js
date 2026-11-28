@@ -1,9 +1,13 @@
+import { vi } from "vitest";
 import {
   classifyPointerAction,
   classifyGestureDirection,
   resolveCycledMove,
   resolveCycledHint,
-  keyboardActionFromEvent
+  keyboardActionFromEvent,
+  createHoldRepeater,
+  DEFAULT_HOLD_REPEAT_DELAY_MS,
+  DEFAULT_HOLD_REPEAT_INTERVAL_MS
 } from "../src/shared/interaction";
 
 describe("interaction helpers", () => {
@@ -100,5 +104,60 @@ describe("interaction helpers", () => {
     // Arrow keys should still work
     expect(keyboardActionFromEvent({ key: "ArrowLeft", ctrlKey: false, metaKey: false })).toBe("undo");
     expect(keyboardActionFromEvent({ key: "ArrowRight", ctrlKey: false, metaKey: false })).toBe("redo");
+  });
+
+  it("repeats action after hold delay and suppresses trailing click", () => {
+    vi.useFakeTimers();
+    try {
+      const onTrigger = vi.fn();
+      const repeater = createHoldRepeater({ onTrigger });
+
+      repeater.start();
+      vi.advanceTimersByTime(DEFAULT_HOLD_REPEAT_DELAY_MS - 1);
+      expect(onTrigger).not.toHaveBeenCalled();
+
+      vi.advanceTimersByTime(1);
+      expect(onTrigger).toHaveBeenCalledTimes(1);
+
+      vi.advanceTimersByTime(DEFAULT_HOLD_REPEAT_INTERVAL_MS * 3);
+      expect(onTrigger).toHaveBeenCalledTimes(4);
+
+      repeater.stop();
+      vi.advanceTimersByTime(DEFAULT_HOLD_REPEAT_INTERVAL_MS * 3);
+      expect(onTrigger).toHaveBeenCalledTimes(4);
+      expect(repeater.consumeDidRepeat()).toBe(true);
+      expect(repeater.consumeDidRepeat()).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not trigger repeat when stopped before delay or when shouldStop becomes true", () => {
+    vi.useFakeTimers();
+    try {
+      let stopped = false;
+      const onTrigger = vi.fn();
+      const repeater = createHoldRepeater({
+        onTrigger,
+        shouldStop: () => stopped
+      });
+
+      repeater.start();
+      vi.advanceTimersByTime(DEFAULT_HOLD_REPEAT_DELAY_MS - 50);
+      repeater.stop();
+      vi.advanceTimersByTime(500);
+      expect(onTrigger).not.toHaveBeenCalled();
+      expect(repeater.consumeDidRepeat()).toBe(false);
+
+      repeater.start();
+      vi.advanceTimersByTime(DEFAULT_HOLD_REPEAT_DELAY_MS);
+      expect(onTrigger).toHaveBeenCalledTimes(1);
+
+      stopped = true;
+      vi.advanceTimersByTime(DEFAULT_HOLD_REPEAT_INTERVAL_MS * 3);
+      expect(onTrigger).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -99,3 +99,77 @@ export function keyboardActionFromEvent({ key, ctrlKey, metaKey, shiftKey, altKe
   if (normalized === '?' || (normalized === '/' && Boolean(shiftKey))) return 'hint';
   return null;
 }
+
+export const DEFAULT_HOLD_REPEAT_DELAY_MS = 450;
+export const DEFAULT_HOLD_REPEAT_INTERVAL_MS = 85;
+
+/**
+ * Creates a hold-to-repeat timer controller that mirrors keyboard auto-repeat:
+ * after an initial hold delay, triggers repeatedly at a fixed interval until stopped.
+ */
+export function createHoldRepeater({
+  onTrigger,
+  shouldStop = () => false,
+  initialDelayMs = DEFAULT_HOLD_REPEAT_DELAY_MS,
+  repeatIntervalMs = DEFAULT_HOLD_REPEAT_INTERVAL_MS
+}: {
+  onTrigger: () => void;
+  shouldStop?: () => boolean;
+  initialDelayMs?: number;
+  repeatIntervalMs?: number;
+}) {
+  let holdTimer: ReturnType<typeof setTimeout> | null = null;
+  let repeatTimer: ReturnType<typeof setInterval> | null = null;
+  let didRepeat = false;
+
+  function stop() {
+    if (holdTimer !== null) {
+      clearTimeout(holdTimer);
+      holdTimer = null;
+    }
+    if (repeatTimer !== null) {
+      clearInterval(repeatTimer);
+      repeatTimer = null;
+    }
+  }
+
+  function start() {
+    stop();
+    didRepeat = false;
+    if (shouldStop()) {
+      return;
+    }
+    holdTimer = setTimeout(() => {
+      holdTimer = null;
+      if (shouldStop()) {
+        stop();
+        return;
+      }
+      didRepeat = true;
+      onTrigger();
+      if (shouldStop()) {
+        stop();
+        return;
+      }
+      repeatTimer = setInterval(() => {
+        if (shouldStop()) {
+          stop();
+          return;
+        }
+        onTrigger();
+      }, repeatIntervalMs);
+    }, initialDelayMs);
+  }
+
+  function consumeDidRepeat() {
+    const repeated = didRepeat;
+    didRepeat = false;
+    return repeated;
+  }
+
+  return {
+    start,
+    stop,
+    consumeDidRepeat
+  };
+}

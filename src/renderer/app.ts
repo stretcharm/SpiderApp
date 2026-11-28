@@ -3,6 +3,7 @@ import { computePersistKey } from '../shared/persist-key';
 import { shouldRecordAbandonLoss, dealFlagsAfterRestart, restoreDealLossTracking } from '../shared/abandon-loss';
 import { validateCard, hasCompleteDeck } from '../shared/deck-integrity';
 import { SUIT_TARGETS } from '../shared/progression';
+import { createHoldRepeater } from '../shared/interaction';
 
 const boardEl = document.getElementById("board") as any;
 const statusEl = document.getElementById("status") as any;
@@ -4795,13 +4796,46 @@ async function maybePromptNewGameAfterRestore() {
   );
 }
 
+function bindRepeatableButton(buttonEl: HTMLButtonElement | null, onTrigger: () => void) {
+  if (!buttonEl) {
+    return;
+  }
+  const repeater = createHoldRepeater({
+    onTrigger,
+    shouldStop: () => Boolean(buttonEl.disabled || document.querySelector('dialog[open]'))
+  });
+
+  buttonEl.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0 || !event.isPrimary || buttonEl.disabled) {
+      return;
+    }
+    repeater.start();
+  });
+  buttonEl.addEventListener("pointerup", repeater.stop);
+  buttonEl.addEventListener("pointercancel", repeater.stop);
+  buttonEl.addEventListener("pointerleave", repeater.stop);
+  buttonEl.addEventListener("lostpointercapture", repeater.stop);
+  window.addEventListener("blur", repeater.stop);
+  buttonEl.addEventListener("contextmenu", (event) => {
+    event.preventDefault();
+  });
+  buttonEl.addEventListener("click", (event) => {
+    if (repeater.consumeDidRepeat()) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    onTrigger();
+  });
+}
+
 function wireControls() {
   newGameButtonEl.addEventListener("click", () => confirmAndStartNewGame(getSeedForNewGame));
   restartButtonEl.addEventListener("click", () => confirmAndStartNewGame(activeSeed, { isRestart: true }));
-  dealButtonEl.addEventListener("click", handleDealStock);
-  undoButtonEl.addEventListener("click", undoMove);
-  redoButtonEl.addEventListener("click", redoMove);
-  hintButtonEl.addEventListener("click", showHint);
+  bindRepeatableButton(dealButtonEl, handleDealStock);
+  bindRepeatableButton(undoButtonEl, undoMove);
+  bindRepeatableButton(redoButtonEl, redoMove);
+  bindRepeatableButton(hintButtonEl, showHint);
   autoFinishButtonEl?.addEventListener("click", startAutoFinish);
   statsButtonEl?.addEventListener("click", () => {
     if (!statsDialogEl) {
@@ -4868,7 +4902,7 @@ function wireControls() {
     window.addEventListener("resize", updateFullscreenButtonState);
     updateFullscreenButtonState();
   }
-  stockPileEl.addEventListener("click", handleDealStock);
+  bindRepeatableButton(stockPileEl, handleDealStock);
   // The app version is fixed for the process lifetime, so fetch it once for both dialogs
   window.spiderApi?.getAppVersion().then((v) => {
     for (const id of ['helpVersion', 'settingsVersion']) {

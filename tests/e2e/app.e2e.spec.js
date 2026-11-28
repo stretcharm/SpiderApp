@@ -255,4 +255,28 @@ test.describe("Electron UI parity e2e", () => {
       return windowPage.locator(".card.selected").count();
     }).toBeGreaterThan(0);
   });
+
+  test("holding undo button repeats undo and buttons disallow text selection", async () => {
+    // Verify buttons prevent text selection on hold
+    const undoUserSelect = await windowPage.locator("#undoButton").evaluate((el) => {
+      const style = window.getComputedStyle(el);
+      return style.userSelect || style.webkitUserSelect;
+    });
+    expect(undoUserSelect).toBe("none");
+
+    // Perform two deals so we have at least 2 undoable actions
+    await expect(windowPage.locator("#stockCount")).toHaveText("5 deals left");
+    await windowPage.locator("#dealButton").click();
+    await expect(windowPage.locator("#stockCount")).toHaveText("4 deals left");
+    await windowPage.locator("#dealButton").click();
+    await expect(windowPage.locator("#stockCount")).toHaveText("3 deals left");
+
+    // Press and hold the undo button past the repeat delay and interval
+    const undoBox = await windowPage.locator("#undoButton").boundingBox();
+    expect(undoBox).not.toBeNull();
+    await windowPage.mouse.move(undoBox.x + undoBox.width / 2, undoBox.y + undoBox.height / 2);
+    await windowPage.mouse.down();
+    await expect(windowPage.locator("#stockCount")).toHaveText("5 deals left");
+    await windowPage.mouse.up();
+  });
 });
