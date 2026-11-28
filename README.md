@@ -7,11 +7,14 @@ A desktop implementation of Spider Solitaire built with Electron and vanilla Jav
 ## Features
 
 - **Full Spider Solitaire Rules**: One suit, two suit, and four suit game modes
+- **Customizable Layouts**: Choose the classic top bar or side-rails layout
+- **Touch Support**: Long-press face-up cards to peek at the stack beneath
+- **Winnable Game Guarantee**: Optionally deal only games the solver estimates are winnable
 - **Deterministic Engine**: Same seed + command sequence = identical game replay
 - **Persistent State**: Automatic save/load with atomic writes
 - **Smart Hints**: Ranking system that prioritizes productive moves
 - **Statistics & Achievements**: Track your games, win rates, and progress
-- **Multiple Card Sets**: Choose from hayeah, digitaldesignlabs, and mattcain designs
+- **Customizable Appearance**: Choose table themes, card fronts and backs, and interface settings
 - **Undo/Redo**: Full command log with replay capability
 
 ## Quick Start
