@@ -87,7 +87,8 @@ contextBridge.exposeInMainWorld('spiderInteraction', {
   classifyGestureDirection: interaction.classifyGestureDirection,
   resolveCycledMove: interaction.resolveCycledMove,
   resolveCycledHint: interaction.resolveCycledHint,
-  keyboardActionFromEvent: interaction.keyboardActionFromEvent
+  keyboardActionFromEvent: interaction.keyboardActionFromEvent,
+  createHoldRepeater: interaction.createHoldRepeater
 });
 
 contextBridge.exposeInMainWorld('spiderPreferencesSchema', {

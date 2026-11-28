@@ -4795,12 +4795,50 @@ async function maybePromptNewGameAfterRestore() {
   );
 }
 
+function bindRepeatableButton(buttonEl: HTMLButtonElement | null, onTrigger: () => void) {
+  if (!buttonEl) {
+    return;
+  }
+  const repeater = window.spiderInteraction.createHoldRepeater({
+    onTrigger,
+    shouldStop: () => newGameInFlight || Boolean(document.querySelector('dialog[open]'))
+  });
+  // The repeater lives in the preload world, so keep Event objects off the bridge.
+  const stop = () => repeater.stop();
+
+  buttonEl.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0 || !event.isPrimary) {
+      return;
+    }
+    // Touch pointers are implicitly captured, which holds back pointerleave
+    // until the finger lifts; release so sliding off the button stops the repeat.
+    if (buttonEl.hasPointerCapture(event.pointerId)) {
+      buttonEl.releasePointerCapture(event.pointerId);
+    }
+    repeater.start();
+  });
+  buttonEl.addEventListener("pointerup", stop);
+  buttonEl.addEventListener("pointercancel", stop);
+  buttonEl.addEventListener("pointerleave", stop);
+  window.addEventListener("blur", stop);
+  buttonEl.addEventListener("contextmenu", (event) => {
+    event.preventDefault();
+  });
+  buttonEl.addEventListener("click", (event) => {
+    // detail is 0 for keyboard-activated clicks
+    if (repeater.shouldSuppressClick(event.detail !== 0)) {
+      return;
+    }
+    onTrigger();
+  });
+}
+
 function wireControls() {
   newGameButtonEl.addEventListener("click", () => confirmAndStartNewGame(getSeedForNewGame));
   restartButtonEl.addEventListener("click", () => confirmAndStartNewGame(activeSeed, { isRestart: true }));
   dealButtonEl.addEventListener("click", handleDealStock);
-  undoButtonEl.addEventListener("click", undoMove);
-  redoButtonEl.addEventListener("click", redoMove);
+  bindRepeatableButton(undoButtonEl, undoMove);
+  bindRepeatableButton(redoButtonEl, redoMove);
   hintButtonEl.addEventListener("click", showHint);
   autoFinishButtonEl?.addEventListener("click", startAutoFinish);
   statsButtonEl?.addEventListener("click", () => {

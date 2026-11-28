@@ -521,6 +521,12 @@ body.fullscreen-active .topbar h1 {
   margin: 0 2px;
 }
 
+button {
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+}
+
 .controls button,
 .controls select {
   appearance: none;

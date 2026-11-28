@@ -99,3 +99,82 @@ export function keyboardActionFromEvent({ key, ctrlKey, metaKey, shiftKey, altKe
   if (normalized === '?' || (normalized === '/' && Boolean(shiftKey))) return 'hint';
   return null;
 }
+
+export const DEFAULT_HOLD_REPEAT_DELAY_MS = 450;
+export const DEFAULT_HOLD_REPEAT_INTERVAL_MS = 85;
+
+/**
+ * Creates a hold-to-repeat timer controller that mirrors keyboard auto-repeat:
+ * after an initial hold delay, triggers repeatedly at a fixed interval until stopped.
+ */
+export function createHoldRepeater({
+  onTrigger,
+  shouldStop = () => false,
+  initialDelayMs = DEFAULT_HOLD_REPEAT_DELAY_MS,
+  repeatIntervalMs = DEFAULT_HOLD_REPEAT_INTERVAL_MS
+}: {
+  onTrigger: () => void;
+  shouldStop?: () => boolean;
+  initialDelayMs?: number;
+  repeatIntervalMs?: number;
+}) {
+  let holdTimer: ReturnType<typeof setTimeout> | null = null;
+  let repeatTimer: ReturnType<typeof setInterval> | null = null;
+  let didRepeat = false;
+
+  function stop() {
+    if (holdTimer !== null) {
+      clearTimeout(holdTimer);
+      holdTimer = null;
+    }
+    if (repeatTimer !== null) {
+      clearInterval(repeatTimer);
+      repeatTimer = null;
+    }
+  }
+
+  function start() {
+    stop();
+    didRepeat = false;
+    if (shouldStop()) {
+      return;
+    }
+    holdTimer = setTimeout(() => {
+      holdTimer = null;
+      if (shouldStop()) {
+        stop();
+        return;
+      }
+      didRepeat = true;
+      onTrigger();
+      if (shouldStop()) {
+        stop();
+        return;
+      }
+      repeatTimer = setInterval(() => {
+        if (shouldStop()) {
+          stop();
+          return;
+        }
+        onTrigger();
+      }, repeatIntervalMs);
+    }, initialDelayMs);
+  }
+
+  /**
+   * Only the pointer click that ends a repeating hold is suppressed. A keyboard
+   * click (Enter/Space) is never swallowed, and it clears a flag left behind by
+   * a hold that ended without a click (dragged off, long-press, dialog opened).
+   */
+  function shouldSuppressClick(isPointerClick: boolean) {
+    const suppress = didRepeat && isPointerClick;
+    didRepeat = false;
+    return suppress;
+  }
+
+  return {
+    start,
+    stop,
+    shouldSuppressClick
+  };
+}
