@@ -3,7 +3,7 @@
   "version": "0.0.27-beta",
   "description": "Spider Solitaire v1 desktop app",
   "main": "dist/main/main.js",
-  "author": "",
+  "author": "Phil Armstrong",
   "license": "MIT",
   "scripts": {
     "start": "npm run build && electron .",

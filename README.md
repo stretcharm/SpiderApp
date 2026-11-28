@@ -241,7 +241,10 @@ When making changes:
 
 ## License
 
-[Specify your license here]
+SpiderApp is licensed under the [MIT License](LICENSE).
+
+Third-party assets and their source licenses are documented in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Release Notes
 
