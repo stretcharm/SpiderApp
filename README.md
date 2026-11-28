@@ -2,6 +2,8 @@
 
 A desktop implementation of Spider Solitaire built with Electron and vanilla JavaScript. Enjoy deterministic gameplay with persistent save state, hint system, statistics tracking, and achievement badges.
 
+![SpiderApp gameplay screenshot](SpiderApp.png)
+
 ## Features
 
 - **Full Spider Solitaire Rules**: One suit, two suit, and four suit game modes
