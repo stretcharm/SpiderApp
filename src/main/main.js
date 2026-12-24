@@ -4,7 +4,7 @@ const { setTimeout, clearTimeout } = require("node:timers");
 const { app, BrowserWindow, screen, ipcMain } = require("electron");
 const { IPC_CHANNELS } = require('../shared/ipc-contracts');
 const { registerIpcHandlers, startSeedPoolWarmup } = require("./ipc");
-const { makeStorePaths, readJsonOrDefault, atomicWriteJson, drainPendingWrites, removeStaleTempFiles } = require("./persistence");
+const { makeStorePaths, readJsonOrDefault, atomicWriteJson, hasPendingWrites, drainPendingWrites, removeStaleTempFiles } = require("./persistence");
 const { normalizePreferences, createDefaultPreferences } = require("../shared/preferences-schema");
 const { resolveWindowBounds } = require("./window-bounds");
 
@@ -353,7 +353,10 @@ app.whenReady().then(async () => {
 // Let the final save reach disk before the process exits. This must be
 // will-quit: before-quit fires before the renderer has sent that save.
 app.on("will-quit", (event) => {
-  if (quitDrained) return;
+  // Only intervene when a write is pending. With nothing to wait for, the
+  // app.quit() below would run before this event has returned; Electron ignores
+  // it at that point and the process would stay running with no window.
+  if (quitDrained || !hasPendingWrites()) return;
   event.preventDefault();
   drainPendingWrites(QUIT_DRAIN_TIMEOUT_MS).finally(() => {
     quitDrained = true;

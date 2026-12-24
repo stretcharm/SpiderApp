@@ -353,6 +353,20 @@ test.describe("Electron UI parity e2e", () => {
     expect(positions).toHaveLength(1);
   });
 
+  test("the process exits when no writes are pending at quit (#153)", async () => {
+    // Let the startup saves finish, then drop the closing ones.
+    await windowPage.waitForTimeout(1500);
+    const closed = electronApp.waitForEvent("close", { timeout: 10_000 });
+    await electronApp.evaluate(({ app, ipcMain }) => {
+      for (const channel of ["spider:save-game", "spider:save-stats", "spider:save-achievements"]) {
+        ipcMain.removeHandler(channel);
+        ipcMain.handle(channel, () => ({ ok: true }));
+      }
+      setTimeout(() => app.quit(), 0);
+    });
+    await closed;
+  });
+
   for (const closeMethod of ["window close", "app quit"]) {
     test(`${closeMethod} writes the game once and leaves no temp files (#153)`, async () => {
       const saveDir = path.join(isolatedUserData, "savedata");
