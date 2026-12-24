@@ -72,3 +72,31 @@ describe("winnability determinism (#101)", () => {
     20000
   );
 });
+
+// Recorded when the beam still applied moves through applyCommand (#152). The
+// search's own move application must keep producing exactly these ratings.
+describe("winnability ratings are stable (#152)", () => {
+  it.each([
+    // mode, seed, peak, depthToFirstEmptyColumn, solved, score
+    [2, "golden-0", -846, -1, false, 62],
+    [2, "golden-1", -61, 10, false, 15],
+    [2, "golden-2", -939, -1, false, 67],
+    [2, "golden-3", -82, 10, false, 17],
+    [2, "golden-4", -1124, -1, false, 78],
+    [2, "golden-5", -250, 5, false, 26],
+    [2, "golden-6", -1012, -1, false, 71],
+    [2, "golden-7", -1206, -1, false, 83],
+    [4, "golden-0", -249, 6, false, 26],
+    [4, "golden-1", -176, 10, false, 22],
+    [4, "golden-2", -173, 10, false, 22],
+    [4, "golden-3", -197, 9, false, 23],
+    [4, "golden-4", -1171, -1, false, 81],
+    [4, "golden-5", -325, 5, false, 31],
+    [4, "golden-6", -1202, -1, false, 82],
+    [4, "golden-7", -1271, -1, false, 87]
+  ])("mode %i seed %s", (mode, seed, peak, depthToFirstEmptyColumn, solved, score) => {
+    const detailed = analyzeWinnabilityDetailed(mode, seed);
+    expect(detailed).toMatchObject({ peak, depthToFirstEmptyColumn, solved });
+    expect(detailed.result.score).toBe(score);
+  });
+});
