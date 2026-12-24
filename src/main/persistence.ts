@@ -47,6 +47,44 @@ export async function atomicWriteJson(filePath: string, data: any): Promise<void
   await atomicWriteText(filePath, JSON.stringify(data));
 }
 
+/** Resolves once no writes are pending, or after `timeoutMs` so a stuck disk can't block quitting. */
+export async function drainPendingWrites(timeoutMs: number): Promise<void> {
+  const drain = async () => {
+    while (writeChains.size > 0) {
+      await Promise.allSettled(writeChains.values());
+    }
+  };
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, timeoutMs);
+  });
+  await Promise.race([drain(), timeout]);
+  clearTimeout(timer);
+}
+
+// Temp files normally live for milliseconds. The age check keeps cleanup from
+// deleting one that another running instance is still writing.
+const STALE_TEMP_FILE_AGE_MS = 60_000;
+
+/** Deletes temp files that an interrupted write left next to the given store files. */
+export async function removeStaleTempFiles(filePaths: string[]): Promise<void> {
+  for (const filePath of filePaths) {
+    const dir = path.dirname(filePath);
+    const prefix = `${path.basename(filePath)}.`;
+    const names = await fsPromises.readdir(dir).catch(() => [] as string[]);
+    for (const name of names) {
+      if (!name.startsWith(prefix) || !/^(\d+\.\d+\.)?tmp$/.test(name.slice(prefix.length))) continue;
+      const tempFile = path.join(dir, name);
+      try {
+        const { mtimeMs } = await fsPromises.stat(tempFile);
+        if (Date.now() - mtimeMs > STALE_TEMP_FILE_AGE_MS) await fsPromises.unlink(tempFile);
+      } catch {
+        // Already gone or locked; the next startup tries again.
+      }
+    }
+  }
+}
+
 export async function readJsonOrDefault<T = any>(filePath: string, defaultValue: T): Promise<T> {
   try {
     await fsPromises.access(filePath, fs.constants.F_OK);
@@ -70,6 +108,8 @@ export function makeStorePaths(baseDir: string) {
 export default {
   atomicWriteText,
   atomicWriteJson,
+  drainPendingWrites,
+  removeStaleTempFiles,
   readJsonOrDefault,
   makeStorePaths
 };
