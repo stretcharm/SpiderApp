@@ -368,6 +368,12 @@ body {
   box-sizing: border-box;
 }
 
+/* Hidden until the first render has put everything in its final place
+   (see revealTable() in app.ts), so nothing is seen jumping at startup. */
+.table-shell[data-booting] {
+  visibility: hidden;
+}
+
 /* Bottom controls visually overlay the board — positioned dynamically */
 .bottom-controls {
   position: absolute;

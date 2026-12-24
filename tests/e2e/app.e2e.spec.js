@@ -330,6 +330,29 @@ test.describe("Electron UI parity e2e", () => {
     await expect(stockCount).toHaveText(expected);
   });
 
+  test("controls are never visible away from their final position during startup", async () => {
+    await windowPage.addInitScript(() => {
+      window.__visiblePositions = [];
+      const record = () => {
+        const positions = ["#newGameButton", "#settingsButton", ".stat-chips"].map((selector) => {
+          const el = document.querySelector(selector);
+          if (!el || !el.checkVisibility({ visibilityProperty: true })) return null;
+          const rect = el.getBoundingClientRect();
+          return `${selector} ${Math.round(rect.x)},${Math.round(rect.y)}`;
+        });
+        if (positions.every(Boolean)) window.__visiblePositions.push(positions.join(" | "));
+        window.requestAnimationFrame(record);
+      };
+      window.requestAnimationFrame(record);
+    });
+    await windowPage.reload();
+    await windowPage.waitForSelector("#board .column .card");
+    await windowPage.waitForTimeout(500);
+
+    const positions = await windowPage.evaluate(() => [...new Set(window.__visiblePositions)]);
+    expect(positions).toHaveLength(1);
+  });
+
   test("the process exits when no writes are pending at quit (#153)", async () => {
     // Let the startup saves finish, then drop the closing ones.
     await windowPage.waitForTimeout(1500);
