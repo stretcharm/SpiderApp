@@ -47,6 +47,10 @@ export async function atomicWriteJson(filePath: string, data: any): Promise<void
   await atomicWriteText(filePath, JSON.stringify(data));
 }
 
+export function hasPendingWrites(): boolean {
+  return writeChains.size > 0;
+}
+
 /** Resolves once no writes are pending, or after `timeoutMs` so a stuck disk can't block quitting. */
 export async function drainPendingWrites(timeoutMs: number): Promise<void> {
   const drain = async () => {
@@ -108,6 +112,7 @@ export function makeStorePaths(baseDir: string) {
 export default {
   atomicWriteText,
   atomicWriteJson,
+  hasPendingWrites,
   drainPendingWrites,
   removeStaleTempFiles,
   readJsonOrDefault,

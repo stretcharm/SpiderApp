@@ -4,6 +4,7 @@ const path = require("node:path");
 import {
   atomicWriteText,
   atomicWriteJson,
+  hasPendingWrites,
   drainPendingWrites,
   removeStaleTempFiles,
   readJsonOrDefault,
@@ -76,8 +77,10 @@ describe("persistence", () => {
     void atomicWriteJson(paths.game, { moves: 1 });
     void atomicWriteJson(paths.game, { moves: 2 });
     void atomicWriteJson(paths.stats, { wins: 3 });
+    expect(hasPendingWrites()).toBe(true);
 
     await drainPendingWrites(5000);
+    expect(hasPendingWrites()).toBe(false);
 
     expect(JSON.parse(fs.readFileSync(paths.game, "utf-8"))).toEqual({ moves: 2 });
     expect(JSON.parse(fs.readFileSync(paths.stats, "utf-8"))).toEqual({ wins: 3 });
