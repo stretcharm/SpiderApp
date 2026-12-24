@@ -4,7 +4,7 @@ const { setTimeout, clearTimeout } = require("node:timers");
 const { app, BrowserWindow, screen, ipcMain } = require("electron");
 const { IPC_CHANNELS } = require('../shared/ipc-contracts');
 const { registerIpcHandlers, startSeedPoolWarmup } = require("./ipc");
-const { makeStorePaths, readJsonOrDefault, atomicWriteJson } = require("./persistence");
+const { makeStorePaths, readJsonOrDefault, atomicWriteJson, drainPendingWrites, removeStaleTempFiles } = require("./persistence");
 const { normalizePreferences, createDefaultPreferences } = require("../shared/preferences-schema");
 const { resolveWindowBounds } = require("./window-bounds");
 
@@ -34,6 +34,8 @@ let windowStatePath = null;
 let pendingWindowStateWrite = null;
 let extraWindowState = {};
 const WINDOW_STATE_WRITE_DEBOUNCE_MS = 250;
+const QUIT_DRAIN_TIMEOUT_MS = 2000;
+let quitDrained = false;
 
 function collectWindowState() {
   try {
@@ -310,6 +312,7 @@ app.whenReady().then(async () => {
   const storePaths = makeStorePaths(userDataStoreDir);
   windowStatePath = path.join(userDataStoreDir, 'window-state.json');
   registerIpcHandlers({ storePaths });
+  void removeStaleTempFiles([...Object.values(storePaths), windowStatePath]);
   // Load preferences and honor startFullScreen when creating the window.
   let prefs = null;
   try {
@@ -344,6 +347,17 @@ app.whenReady().then(async () => {
     if (BrowserWindow.getAllWindows().length === 0) {
       createWindow();
     }
+  });
+});
+
+// Let the final save reach disk before the process exits. This must be
+// will-quit: before-quit fires before the renderer has sent that save.
+app.on("will-quit", (event) => {
+  if (quitDrained) return;
+  event.preventDefault();
+  drainPendingWrites(QUIT_DRAIN_TIMEOUT_MS).finally(() => {
+    quitDrained = true;
+    app.quit();
   });
 });
 

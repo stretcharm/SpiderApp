@@ -3330,8 +3330,12 @@ function cancelPendingSave() {
   }
 }
 
+// Set once beforeunload has written the final save. Closing also fires pagehide
+// and visibilitychange, which would otherwise write the same save again.
+let finalSaveWritten = false;
+
 function flushPendingSave() {
-  if (!window.spiderApi) {
+  if (!window.spiderApi || finalSaveWritten) {
     return;
   }
   cancelPendingSave();
@@ -5732,6 +5736,7 @@ async function bootstrap() {
       timerTickIntervalId = null;
     }
     flushPendingSave();
+    finalSaveWritten = true;
     persistProgression();
   });
 }

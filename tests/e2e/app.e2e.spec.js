@@ -114,9 +114,10 @@ async function resolveGameWindow(electronApp) {
 test.describe("Electron UI parity e2e", () => {
   let electronApp;
   let windowPage;
+  let isolatedUserData;
 
   test.beforeEach(async () => {
-    const isolatedUserData = fs.mkdtempSync(path.join(os.tmpdir(), "spider-e2e-"));
+    isolatedUserData = fs.mkdtempSync(path.join(os.tmpdir(), "spider-e2e-"));
     electronApp = await electron.launch({
       args: [APP_ROOT],
       env: {
@@ -328,4 +329,43 @@ test.describe("Electron UI parity e2e", () => {
     const expected = remainingBefore + 1 === 1 ? "1 deal left" : `${remainingBefore + 1} deals left`;
     await expect(stockCount).toHaveText(expected);
   });
+
+  for (const closeMethod of ["window close", "app quit"]) {
+    test(`${closeMethod} writes the game once and leaves no temp files (#153)`, async () => {
+      const saveDir = path.join(isolatedUserData, "savedata");
+      const gameFile = path.join(saveDir, "game-state.json");
+      const writeLog = path.join(isolatedUserData, "write-log.txt");
+      await expect.poll(() => fs.existsSync(gameFile)).toBe(true);
+      const savedElapsedMs = JSON.parse(fs.readFileSync(gameFile, "utf-8")).elapsedMs;
+
+      // Let time pass with no moves, so only the closing save can record it.
+      await windowPage.waitForTimeout(1500);
+
+      await electronApp.evaluate((_electron, logPath) => {
+        const nodeFs = process.getBuiltinModule("node:fs");
+        const original = nodeFs.promises.writeFile;
+        // Slow each write down so exiting without waiting for it always loses it.
+        nodeFs.promises.writeFile = async (file, ...rest) => {
+          nodeFs.appendFileSync(logPath, `${file}\n`);
+          await original(file, ...rest);
+          await new Promise((resolve) => setTimeout(resolve, 300));
+        };
+      }, writeLog);
+
+      const closed = electronApp.waitForEvent("close");
+      await electronApp.evaluate(({ app, BrowserWindow }, method) => {
+        // Deferred so this call returns before the app goes away.
+        setTimeout(() => {
+          if (method === "app quit") app.quit();
+          else BrowserWindow.getAllWindows()[0].close();
+        }, 0);
+      }, closeMethod);
+      await closed;
+
+      const gameWrites = fs.readFileSync(writeLog, "utf-8").split("\n").filter((line) => line.includes("game-state.json"));
+      expect(gameWrites).toHaveLength(1);
+      expect(fs.readdirSync(saveDir).filter((name) => name.endsWith(".tmp"))).toEqual([]);
+      expect(JSON.parse(fs.readFileSync(gameFile, "utf-8")).elapsedMs).toBeGreaterThanOrEqual(savedElapsedMs + 1500);
+    });
+  }
 });
