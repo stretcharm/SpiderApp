@@ -25,13 +25,20 @@ jobs:
       - name: Lint
         run: npm run lint
 
-      - name: Unit tests
-        run: npm test
+      - name: Type-check and unit tests
+        run: npm run test-ci
 
-      # Electron e2e tests (Playwright) removed from CI to avoid GH job failures.
-      # To re-enable e2e runs, restore the following step:
-      # - name: Electron e2e tests
-      #   run: npm run test:e2e
+      # test:e2e runs whatever is in dist/, so build it first.
+      - name: Build
+        run: npm run build
+
+      # The runner's default 1024x768 screen is too small for the Classic layout:
+      # the controls cover the cards.
+      - name: Set desktop resolution for e2e
+        run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
+
+      - name: Electron e2e tests
+        run: npm run test:e2e
 
       - name: Package smoke
         run: npm run package:dir
