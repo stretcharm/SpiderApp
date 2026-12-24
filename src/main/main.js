@@ -40,7 +40,8 @@ let quitDrained = false;
 function collectWindowState() {
   try {
     if (!mainWindow) return null;
-    const bounds = mainWindow.getBounds();
+    // The un-maximized size, so restoring down after a relaunch still works.
+    const bounds = mainWindow.getNormalBounds();
     return Object.assign({
       version: 1,
       bounds,
@@ -80,6 +81,7 @@ function createWindow(startFullScreen = false, lastWindowState = null, storePath
   let winHeight = 900;
   let winX = undefined;
   let winY = undefined;
+  let restoredSize = false;
   try {
     const disp = screen.getPrimaryDisplay();
     const work = (disp && disp.workAreaSize) ? disp.workAreaSize : (disp && disp.size) ? disp.size : null;
@@ -98,6 +100,7 @@ function createWindow(startFullScreen = false, lastWindowState = null, storePath
       if (b && typeof b.width === 'number' && typeof b.height === 'number') {
         winWidth = b.width;
         winHeight = b.height;
+        restoredSize = true;
       }
       if (b && typeof b.x === 'number' && typeof b.y === 'number') {
         // The monitor these bounds were saved on may no longer be
@@ -126,7 +129,9 @@ function createWindow(startFullScreen = false, lastWindowState = null, storePath
     height: winHeight,
     minWidth: minWidth,
     minHeight: minHeight,
-    useContentSize: true,
+    // Saved bounds include the window frame. Treating them as a content size
+    // would add the frame again, growing the window on every launch.
+    useContentSize: !restoredSize,
     backgroundColor: "#133229",
     icon: path.join(__dirname, "../../assets/icon.png"),
     autoHideMenuBar: true,
@@ -142,6 +147,10 @@ function createWindow(startFullScreen = false, lastWindowState = null, storePath
   };
 
   mainWindow = new BrowserWindow(windowOptions);
+  // Before loading the page, so it is laid out once at the maximized size.
+  if (!startFullScreen && lastWindowState && lastWindowState.isMaximized) {
+    mainWindow.maximize();
+  }
   const indexPath = path.join(__dirname, "../renderer/index.html");
   try {
     debugLog('Loading renderer file:', indexPath, 'exists=', fs.existsSync(indexPath));
@@ -152,7 +161,7 @@ function createWindow(startFullScreen = false, lastWindowState = null, storePath
         mainWindow.focus();
         // Only center the window when no explicit restored coordinates
         // were provided. Respect persisted x/y when available.
-        if (typeof winX !== 'number' || typeof winY !== 'number') {
+        if (!mainWindow.isMaximized() && (typeof winX !== 'number' || typeof winY !== 'number')) {
           mainWindow.center();
         }
         debugLog('Main window ready-to-show and shown.');
