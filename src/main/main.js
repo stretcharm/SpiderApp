@@ -1,6 +1,6 @@
 const path = require("node:path");
 const fs = require("node:fs");
-const { setTimeout, clearTimeout } = require("node:timers");
+const { setTimeout, clearTimeout, setImmediate } = require("node:timers");
 const { app, BrowserWindow, screen, ipcMain } = require("electron");
 const { IPC_CHANNELS } = require('../shared/ipc-contracts');
 const { registerIpcHandlers, startSeedPoolWarmup } = require("./ipc");
@@ -357,7 +357,9 @@ app.on("will-quit", (event) => {
   event.preventDefault();
   drainPendingWrites(QUIT_DRAIN_TIMEOUT_MS).finally(() => {
     quitDrained = true;
-    app.quit();
+    // With nothing to drain this runs before will-quit has returned, and
+    // Electron ignores app.quit() until then, leaving the process running.
+    setImmediate(() => app.quit());
   });
 });
 
