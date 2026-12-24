@@ -151,6 +151,27 @@ test.describe("Electron UI parity e2e", () => {
     await waitForMovesToIncrease(windowPage, before.moves);
   });
 
+  for (const [width, height] of [[1024, 768], [972, 691], [820, 700]]) {
+    test(`every top card is reachable in a ${width}x${height} window (#160)`, async () => {
+      await electronApp.evaluate(({ BrowserWindow }, size) => {
+        const win = BrowserWindow.getAllWindows()[0];
+        win.setMinimumSize(300, 300);
+        win.setContentSize(size.width, size.height);
+      }, { width, height });
+      await expect.poll(() => windowPage.evaluate(() => window.innerWidth)).toBe(width);
+
+      await expect.poll(() => windowPage.evaluate(() =>
+        Array.from(document.querySelectorAll(".column")).filter((column) => {
+          const cards = column.querySelectorAll(".card[data-face='up']");
+          const topCard = cards[cards.length - 1];
+          const rect = topCard.getBoundingClientRect();
+          const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+          return hit && hit.closest(".card") === topCard;
+        }).length
+      )).toBe(10);
+    });
+  }
+
   test("drag-and-drop flow updates moves", async () => {
     const candidate = await findLegalSingleCardMove(windowPage);
     expect(candidate).not.toBeNull();
