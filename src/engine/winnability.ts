@@ -1,23 +1,19 @@
-import type { Command, GameState, WinnabilityResult, WinnabilityStatus } from "./types";
-import { createInitialState } from "./state";
-import { applyCommand } from "./commands";
+import type { GameState, WinnabilityResult, WinnabilityStatus } from "./types";
+import { autoRemoveCompletedRuns, createInitialState } from "./state";
 import { legalStockDeal } from "./rules";
 import { getRankedMoves } from "./hint";
 
 // Beam search parameters. We do NOT try to solve the deal — solving needs
-// millions of nodes (the deal is NP-hard and our engine clones full state per
-// move, so throughput is limited). Instead we run a shallow, bounded beam and
-// read difficulty off how much board-clearing *progress* it can make. See
+// millions of nodes (the deal is NP-hard). Instead we run a shallow, bounded
+// beam and read difficulty off how much board-clearing *progress* it can make. See
 // analyzeWinnability for the rationale.
 const BEAM_WIDTH = 40;
 const BEAM_MAX_DEPTH = 80;
 // Deterministic search budget, expressed as a node (frontier-state) expansion
 // count rather than wall-clock time, so a given seed rates identically
 // regardless of machine speed or load (see CLAUDE.md: "Avoid hidden
-// nondeterminism in engine code"). Measured throughput on a reference machine
-// is roughly 350-550 expanded nodes per 800ms depending on mode, once the beam
-// fills to BEAM_WIDTH; 350 approximates the previous 800ms wall-clock budget
-// for the slower (mode 2) case.
+// nondeterminism in engine code"). The difficulty mapping below is calibrated
+// to this budget, so changing it changes every rating.
 const MAX_EXPANDED_NODES = 350;
 
 // Difficulty mapping (calibrated against known human-rated seeds). `peak` is
@@ -79,21 +75,44 @@ function boardHealth(state: GameState): number {
   return state.completedRuns * 5000 + emptyColumns * 1000 - hidden * 40 + sameSuitBonus * 5 - buriedLow * 2;
 }
 
+// Copies only what a search step changes. Cards are shared, since the engine
+// never mutates them. applyCommand's deep clone, two state hashes and command
+// log entry per child made each analysis ~100x slower for data the beam ignores.
+function copyBoard(state: GameState): GameState {
+  return {
+    ...state,
+    columns: state.columns.map((column) => ({ down: column.down.slice(), up: column.up.slice() })),
+    stockDeals: state.stockDeals.slice(),
+    completedRunCards: (state.completedRunCards || []).slice()
+  };
+}
+
+function settleBoard(state: GameState): GameState {
+  autoRemoveCompletedRuns(state);
+  if (state.completedRuns >= 8) state.status = "won";
+  return state;
+}
+
+// Every child is legal by construction (getRankedMoves / legalStockDeal), so
+// the moves are applied without re-validating. Mirrors applyCommand's rules;
+// score, moves and the "lost" status are not maintained because the beam
+// doesn't read them (a dead end simply has no successors).
 function successors(state: GameState): GameState[] {
   const out: GameState[] = [];
   for (const move of getRankedMoves(state)) {
-    try {
-      out.push(applyCommand(state, move).state);
-    } catch {
-      /* illegal in practice; skip */
+    const child = copyBoard(state);
+    const source = child.columns[move.sourceColumn]!;
+    child.columns[move.targetColumn]!.up.push(...source.up.splice(move.startIndex));
+    if (source.up.length === 0 && source.down.length > 0) {
+      source.up.push(source.down.pop()!);
     }
+    out.push(settleBoard(child));
   }
   if (legalStockDeal(state)) {
-    try {
-      out.push(applyCommand(state, { type: "DEAL_STOCK" } as Command).state);
-    } catch {
-      /* skip */
-    }
+    const child = copyBoard(state);
+    const deal = child.stockDeals.shift()!;
+    child.columns.forEach((column, i) => column.up.push(deal[i]!));
+    out.push(settleBoard(child));
   }
   return out;
 }
@@ -170,8 +189,7 @@ function trivialResult(): WinnabilityResult {
 
 /**
  * Estimates how hard a deal is from cheap proxy metrics rather than by solving
- * it. Solving is intractable here (NP-hard, and the engine clones full state
- * per move so deep search is far too slow), and earlier attempts to derive
+ * it. Solving is intractable here (NP-hard), and earlier attempts to derive
  * difficulty from "runs completed by a greedy playthrough" produced constant
  * false "very_hard / unwinnable" labels because shallow play rarely completes
  * a full run.
