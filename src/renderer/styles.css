@@ -1506,90 +1506,29 @@ body.celebrate::before {
   }
 }
 
-/* Tablet landscape (900px+) - 6 columns */
-@media (max-width: 1079px) and (min-width: 900px) {
-  :root {
-    --board-columns: 6;
-    --card-min-width: 84px;
-    --complete-columns: 6;
+/* Below desktop width the board still needs all 10 columns, so keep the
+   header on one row and let the run slots shrink to fit beside it. */
+@media (max-width: 1079px) {
+  .complete-run-slots {
+    flex: 0 1 auto;
+    min-width: 0;
+    gap: 4px;
   }
 
-  .top-lane {
-    flex-direction: column;
-    align-items: flex-start;
+  .run-slot {
+    flex: 0 1 var(--run-slot-width);
   }
 
+  /* Wide enough for the stat chips to fit in their two rows. */
   .lane-status {
-    align-self: stretch;
-    text-align: left;
-    padding: 2px 0;
+    min-width: 240px;
+  }
+
+  .lane-status h1 {
+    font-size: 1.2rem;
+    margin: 0;
   }
 }
-
-/* Tablet (800px+) - 5 columns */
-@media (max-width: 899px) and (min-width: 800px) {
-  :root {
-    --board-columns: 5;
-    --card-min-width: 92px;
-    --complete-columns: 5;
-  }
-
-  .top-lane {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-
-  .lane-status {
-    align-self: stretch;
-    text-align: left;
-    padding: 2px 0;
-  }
-}
-
-/* Small tablet (600px+) - 4 columns */
-@media (max-width: 799px) and (min-width: 600px) {
-  :root {
-    --board-columns: 4;
-    --card-min-width: 98px;
-    --complete-columns: 4;
-  }
-
-  .top-lane {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-
-  .lane-status {
-    align-self: stretch;
-    text-align: left;
-    padding: 2px 0;
-  }
-}
-
-/* Phone landscape (500px+) - 3 columns */
-@media (max-width: 599px) {
-  :root {
-    --board-columns: 3;
-    --card-min-width: 106px;
-    --complete-columns: 3;
-  }
-
-  .top-lane {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-
-  .lane-status {
-    align-self: stretch;
-    text-align: left;
-    padding: 2px 0;
-  }
-
-  .board {
-    padding: 10px;
-  }
-}
-
 
 /* ────────────────────────────────────────────────────────────
    Layout mode: Side Rails — moves the header, deal deck and
