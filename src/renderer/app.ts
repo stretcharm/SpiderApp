@@ -4568,6 +4568,13 @@ function render() {
   window.requestAnimationFrame(playPendingAnimations);
   // Position overlay controls so they sit visually inside the board area.
   try { positionBottomControls(); } catch (e) { void e; }
+  revealTable();
+}
+
+// index.html starts the table hidden, because the controls are only positioned
+// once preferences and the saved game have loaded.
+function revealTable() {
+  document.querySelector('.table-shell')?.removeAttribute('data-booting');
 }
 
 function updateSuitBadge() {
@@ -5614,6 +5621,13 @@ async function bootstrap() {
     }
   }
   applyUserPreferences();
+
+  // The first render reveals the table. Don't leave the window blank if that is
+  // held up, e.g. by a winnable-deal search or the prompt after a finished game.
+  window.setTimeout(() => {
+    try { positionBottomControls(); } catch (e) { void e; }
+    revealTable();
+  }, 1000);
 
   // Card set chooser hookup (if present in the DOM)
   const cardSetSelectEl = document.getElementById('cardSetSelect');
