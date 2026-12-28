@@ -29,17 +29,11 @@
   --accent-ring:    rgba(78, 201, 168, 0.45);
 
   --danger:         #ff6b6b;
-  --warning:        #ffc26b;
 
   --card-front-a:   #fbfbf6;
   --card-front-b:   #e8e6dc;
   --card-back-a:    #2c5b8f;
   --card-back-b:    #1a3a5c;
-
-  /* Legacy aliases kept so any leftover refs still resolve. */
-  --felt-a: var(--bg-base);
-  --felt-b: var(--bg-base);
-  --line:   var(--accent);
 
   /* User-customizable: UI density */
   --density-button-padding: 6px 10px;
@@ -74,16 +68,13 @@
   --card-overlap: calc(var(--card-min-width) * 1.04);
   --card-overlap-up: var(--card-overlap);
   --card-overlap-down: calc(var(--card-overlap-up) / 2);
-  --card-hover-expand-up: 8px;
   --card-hover-expand-down: 18px;
-  --card-hover-compensate: 0px;
   /* Fisheye hover lens: how many cards either side of the cursor get spread,
      and the target visible strip (fraction of card height) at the focus. */
   --fisheye-reach: 3;
   --fisheye-target-ratio: 0.4;
   --hover-transition-duration: calc(180ms * var(--animation-scale));
   --hover-transition-easing: cubic-bezier(0.2, 0.9, 0.2, 1);
-  --stock-width: 92px;
   --stock-card-width: calc(var(--lane-card-width) * 1.25);
   --run-slot-width: calc(var(--lane-card-width) * 1.25);
   --run-slot-width: calc(var(--lane-card-width) * 1.25);
@@ -99,7 +90,6 @@
   --btn-icon-padding: 6px;
   /* Panel background (opaque) used for menus/dialog panels */
   --panel-bg: #0f1a28; /* default dark panel color */
-  --complete-columns: 8;
   /* Side Rails layout mode: width of each side gutter. Kept tight so the
      board keeps as much width as possible for the card columns. */
   --rail-width: clamp(112px, 11vw, 156px);
@@ -422,41 +412,7 @@ body {
 
 .bottom-controls .common-actions { padding-left: 12px; }
 
-.ticket {
-  font-size: 0.86rem;
-  font-weight: 600;
-  color: var(--ink-muted);
-  padding: 6px 10px;
-  border-radius: 12px;
-  background: var(--surface-1);
-  border: 1px solid var(--surface-border);
-  min-width: 160px;
-  text-align: center;
-}
-
 /* ── Top bar (title + action toolbar) ─────────────────────── */
-
-.topbar {
-  flex-shrink: 0;
-  border: 1px solid var(--surface-border);
-  background: var(--surface-1);
-  border-radius: 18px;
-  padding: 10px 14px;
-  backdrop-filter: blur(14px) saturate(140%);
-  -webkit-backdrop-filter: blur(14px) saturate(140%);
-  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 8px 28px rgba(0, 0, 0, 0.18);
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.title-row {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-}
 
 .title-block {
   display: flex;
@@ -478,17 +434,6 @@ body {
   box-shadow: 0 4px 14px var(--accent-soft);
 }
 
-.topbar h1 {
-  margin: 0;
-  font-size: 0.98rem;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-}
-
-body.fullscreen-active .topbar h1 {
-  display: none;
-}
-
 .suit-badge {
   display: inline-block;
   font-size: 0.7rem;
@@ -508,23 +453,6 @@ body.fullscreen-active .topbar h1 {
   align-items: center;
   gap: var(--density-control-gap);
   flex-wrap: wrap;
-}
-
-.toolbar-group {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid var(--surface-border);
-}
-
-.toolbar-divider {
-  width: 1px;
-  align-self: stretch;
-  background: var(--divider);
-  margin: 0 2px;
 }
 
 button {
@@ -615,9 +543,7 @@ select option:disabled {
 }
 
 /* Menu elements used inside dialogs */
-.settings-panel menu,
-.settings-panel .settings-menu,
-.settings-panel .settings-footer {
+.settings-panel menu {
   color: var(--ink);
 }
 
@@ -647,7 +573,7 @@ select option:disabled {
   border-color: var(--surface-border-strong);
 }
 
-/* Primary action in dialogs (Start) should mirror .controls button.is-primary */
+/* Primary action in dialogs (Start) */
 .settings-panel menu.dialog-actions button.primary {
   background: linear-gradient(180deg, var(--accent), color-mix(in srgb, var(--accent) 78%, black));
   color: #08151f;
@@ -753,22 +679,6 @@ select option:disabled {
   background: var(--accent-soft);
   border-color: var(--accent-ring);
   transform: translateY(1px);
-}
-
-.controls button.is-primary {
-  background: linear-gradient(180deg, var(--accent), color-mix(in srgb, var(--accent) 78%, black));
-  color: #08151f;
-  border-color: color-mix(in srgb, var(--accent) 60%, black);
-  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.25) inset, 0 6px 18px var(--accent-soft);
-}
-
-.controls button.is-primary:hover:not(:disabled) {
-  background: linear-gradient(180deg, var(--accent-strong), var(--accent));
-  color: #08151f;
-}
-
-.controls button.is-primary .btn-icon {
-  color: #08151f;
 }
 
 .controls button[hidden] {
@@ -1102,10 +1012,6 @@ body.new-game-busy .board {
   flex-wrap: wrap;
 }
 
-.status-chip {
-  display: none; /* legacy: replaced by .stat-chip */
-}
-
 /* Settings & dialog form-control focus */
 .settings-row select:focus-visible,
 .settings-row input:focus-visible,
@@ -1251,7 +1157,6 @@ body.celebrate::before {
   filter: drop-shadow(0 10px 20px rgba(0, 0, 0, 0.42));
 }
 
-.victory-return-flyer,
 .victory-celebrate-flyer {
   animation: none !important;
   filter: drop-shadow(0 14px 26px rgba(0, 0, 0, 0.45));
@@ -1322,14 +1227,7 @@ body.celebrate::before {
    so explicitly re-enable them when victory animations are on. */
 :root[data-victory-animation="on"] .completion-flyer,
 :root[data-victory-animation="on"] .completion-flyer-run,
-:root[data-victory-animation="on"] .victory-celebrate-flyer,
-:root[data-victory-animation="on"] .victory-return-flyer,
-:root[data-victory-animation="on"] .victory-waterfall-flyer,
-:root[data-victory-animation="on"] .victory-fan-flyer,
-:root[data-victory-animation="on"] .victory-royal-flyer,
-:root[data-victory-animation="on"] .victory-reverse-flyer,
-:root[data-victory-animation="on"] .victory-wheel-flyer,
-:root[data-victory-animation="on"] .victory-shuffle-flyer {
+:root[data-victory-animation="on"] .victory-celebrate-flyer {
   animation: unset !important;
   opacity: 1 !important;
 }
@@ -1481,7 +1379,6 @@ body.celebrate::before {
   :root {
     --board-columns: 10;
     --lane-card-width: 88px;
-    --complete-columns: 8;
   }
 }
 
@@ -1490,7 +1387,6 @@ body.celebrate::before {
   :root {
     --board-columns: 10;
     --lane-card-width: 76px;
-    --complete-columns: 8;
   }
 }
 
@@ -1499,7 +1395,6 @@ body.celebrate::before {
   :root {
     --board-columns: 10;
     --lane-card-width: 68px;
-    --complete-columns: 8;
   }
 }
 
@@ -1508,7 +1403,6 @@ body.celebrate::before {
   :root {
     --board-columns: 10;
     --lane-card-width: 64px;
-    --complete-columns: 8;
   }
 }
 
@@ -2107,15 +2001,6 @@ dialog[open] > form {
   line-height: 1.45;
 }
 
-.settings-footer {
-  display: flex;
-  justify-content: flex-end;
-  padding-top: 18px;
-  border-top: 1px solid var(--divider);
-  margin-top: 22px;
-  grid-column: 1 / -1;
-}
-
 .settings-reset {
   border-radius: 10px;
   border: 1px solid var(--surface-border-strong);
@@ -2329,7 +2214,6 @@ dialog[open] > form {
 
 .score-list li:last-child { margin-bottom: 0; }
 
-.score-meta,
 .stats-empty {
   display: block;
   font-size: 0.78rem;
@@ -2373,33 +2257,7 @@ dialog[open] > form {
 .stats-streak-win { color: #2e9e5b; font-weight: 700; }
 .stats-streak-loss { color: #c0392b; font-weight: 700; }
 
-.stats-menu {
-  display: flex;
-  justify-content: flex-end;
-  padding: 0;
-  margin: 18px 0 0;
-}
-
-.stats-menu button {
-  border-radius: 10px;
-  border: 1px solid var(--surface-border-strong);
-  background: var(--surface-2);
-  color: var(--ink);
-  padding: 8px 16px;
-  font: inherit;
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.stats-menu button:hover {
-  background: var(--accent-soft);
-  border-color: var(--accent-ring);
-}
-
 /* ── Misc ────────────────────────────────────────────── */
-
-.winnability-warning { color: var(--warning); font-size: 0.82rem; }
-.winnability-ok      { color: var(--accent-strong); font-size: 0.82rem; }
 
 /* Keyboard shortcut hints */
 body[data-show-shortcuts="1"] .controls button[data-shortcut]::after {
@@ -2416,7 +2274,6 @@ body[data-show-shortcuts="1"] .controls button[data-shortcut]::after {
   font-weight: 500;
 }
 
-body.fullwidth-mode .topbar h1,
 body.fullwidth-mode .lane-status {
   display: none;
 }
