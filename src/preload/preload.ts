@@ -63,12 +63,9 @@ contextBridge.exposeInMainWorld('spiderApi', api);
 contextBridge.exposeInMainWorld('spiderEngine', {
   createInitialState: engine.createInitialState,
   applyCommand: engine.applyCommand,
-  enumerateLegalMoves: engine.enumerateLegalMoves,
   stateHash: engine.stateHash,
-  legalStockDeal: engine.legalStockDeal,
   getRankedMoves: engine.getRankedMoves,
   getRankedHints: engine.getRankedHints,
-  getBestHint: engine.getBestHint,
   analyzeWinnability: engine.analyzeWinnability,
   findWinnableSeed: engine.findWinnableSeed,
   findAutoFinishPlan: engine.findAutoFinishPlan,
@@ -78,7 +75,6 @@ contextBridge.exposeInMainWorld('spiderEngine', {
 });
 
 contextBridge.exposeInMainWorld('spiderProgression', {
-  createDefaultProgression: progression.createDefaultProgression,
   recordGameResult: progression.recordGameResult
 });
 

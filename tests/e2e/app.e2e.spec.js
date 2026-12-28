@@ -374,6 +374,30 @@ test.describe("Electron UI parity e2e", () => {
     expect(positions).toHaveLength(1);
   });
 
+  test("a saved theme is applied again after a restart", async () => {
+    await windowPage.evaluate(() => {
+      const select = document.getElementById("settingsTheme");
+      select.value = "harbor";
+      select.dispatchEvent(new window.Event("change", { bubbles: true }));
+    });
+    const gameFile = path.join(isolatedUserData, "savedata", "game-state.json");
+    await expect.poll(() => fs.existsSync(gameFile) && JSON.parse(fs.readFileSync(gameFile, "utf-8")).theme).toBe("harbor");
+
+    await windowPage.reload();
+    await windowPage.waitForSelector("#board .column .card");
+    await expect(windowPage.locator("html")).toHaveAttribute("data-theme", "harbor");
+  });
+
+  test("clicking an open settings dropdown closes it", async () => {
+    await windowPage.locator("#settingsButton").click();
+    const button = windowPage.locator("#settingsDialog .themed-select-button").first();
+    const menu = windowPage.locator("#settingsDialog .themed-select-menu").first();
+    await button.click();
+    await expect(menu).toBeVisible();
+    await button.click();
+    await expect(menu).toBeHidden();
+  });
+
   test("the process exits when no writes are pending at quit (#153)", async () => {
     // Let the startup saves finish, then drop the closing ones.
     await windowPage.waitForTimeout(1500);

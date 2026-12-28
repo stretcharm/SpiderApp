@@ -2,7 +2,7 @@
 import { computePersistKey } from '../shared/persist-key';
 import { shouldRecordAbandonLoss, dealFlagsAfterRestart, restoreDealLossTracking } from '../shared/abandon-loss';
 import { validateCard, hasCompleteDeck } from '../shared/deck-integrity';
-import { SUIT_TARGETS } from '../shared/progression';
+import { SUIT_TARGETS, createDefaultProgression } from '../shared/progression';
 
 const boardEl = document.getElementById("board") as any;
 const statusEl = document.getElementById("status") as any;
@@ -589,33 +589,7 @@ let elapsedStartedAtMs = Date.now();
 let timerPaused = false;
 let timerTickIntervalId = null;
 let lastRenderedElapsedSecond = -1;
-let progressionState = {
-  byMode: {
-    1: { completedGames: 0, wins: 0, losses: 0, totalPoints: 0, totalMoves: 0, totalElapsedMs: 0, currentWinStreak: 0, currentLossStreak: 0, bestWinStreak: 0, bestLossStreak: 0, highScores: { bestPoints: [], fastestTime: [], leastMoves: [] } },
-    2: { completedGames: 0, wins: 0, losses: 0, totalPoints: 0, totalMoves: 0, totalElapsedMs: 0, currentWinStreak: 0, currentLossStreak: 0, bestWinStreak: 0, bestLossStreak: 0, highScores: { bestPoints: [], fastestTime: [], leastMoves: [] } },
-    4: { completedGames: 0, wins: 0, losses: 0, totalPoints: 0, totalMoves: 0, totalElapsedMs: 0, currentWinStreak: 0, currentLossStreak: 0, bestWinStreak: 0, bestLossStreak: 0, highScores: { bestPoints: [], fastestTime: [], leastMoves: [] } }
-  },
-  lastGame: null,
-  achievements: {
-    wins10: false,
-    wins100: false,
-    elite95After20: false,
-    winStreak5: false,
-    winStreak10: false,
-    speedster: false,
-    efficient: false,
-    speed1: false,
-    speed2: false,
-    speed4: false,
-    moves1: false,
-    moves2: false,
-    moves4: false,
-    allRounder: false,
-    dedicated: false,
-    noHintHero: false,
-    comeback: false
-  }
-};
+let progressionState = createDefaultProgression();
 // Track seeds ("${mode}:${seed}") already recorded as wins to avoid double-counting re-wins
 let recordedSeeds = new Set();
 // Bumped on every recordedSeeds add/delete/clear so the save dedup key changes too.
@@ -668,7 +642,6 @@ let statsDialogActiveTab = "overall";
 let currentWinnabilityAnalysis = null; // analysis for the activeSeed
 
 const COMPLETION_RUN_CARD_COUNT = 13;
-const COMPLETION_CARD_STAGGER_MS = 20;
 const COMPLETION_MOVE_DURATION_MS = 820;
 // Pause between auto-finish moves (scaled by animation speed) so each move's
 // animation plays before the next one starts.
@@ -778,10 +751,6 @@ function playVictoryBurst() {
     document.body.appendChild(spark);
     window.setTimeout(() => spark.remove(), sparkDuration + Math.round(430 * scale));
   }
-}
-
-if (window.spiderProgression && window.spiderProgression.createDefaultProgression) {
-  progressionState = window.spiderProgression.createDefaultProgression();
 }
 
 function randomSeed() {
@@ -1199,14 +1168,6 @@ function removeAllVictoryFlyers() {
   try {
     const selectors = [
       '.victory-celebrate-flyer',
-      '.victory-return-flyer',
-      '.victory-waterfall-flyer',
-      '.victory-fan-flyer',
-      '.victory-royal-flyer',
-      '.victory-reverse-flyer',
-      '.victory-wheel-flyer',
-      '.victory-shuffle-flyer',
-      '.victory-ace-flyer',
       '.victory-burst-ring',
       '.victory-spark',
       '.completion-flyer',
@@ -1683,10 +1644,15 @@ function playCelebration(completedRunCards, options = {}) {
   const spanX = Math.max(1, boardRect.width - cardWidth - padX * 2);
   const spanY = Math.max(1, boardRect.height - cardHeight - padY * 2);
 
+  // Measure every slot before adding flyers, and collect the flyers so their
+  // start positions are committed with one layout pass instead of one per card.
+  const slotRects = completedRunCards.map((_card, slotIndex) =>
+    completeRunSlotsEl.querySelector(`.run-slot[data-slot-index="${slotIndex}"]`)?.getBoundingClientRect());
+  const flights = [];
+
   completedRunCards.forEach((card, slotIndex) => {
-    const slotEl = completeRunSlotsEl.querySelector(`.run-slot[data-slot-index="${slotIndex}"]`);
-    if (!slotEl) return;
-    const slotRect = slotEl.getBoundingClientRect();
+    const slotRect = slotRects[slotIndex];
+    if (!slotRect) return;
     const initialLeft = slotRect.left + (slotRect.width - cardWidth) / 2;
     const initialTop = slotRect.top + (slotRect.height - cardHeight) / 2;
 
@@ -1727,9 +1693,7 @@ function playCelebration(completedRunCards, options = {}) {
       const durationMs = Math.max(8, Math.round(720 * scale));
 
       document.body.appendChild(flyer);
-      void flyer.offsetHeight; // commit initial position before transitioning
-
-      window.requestAnimationFrame(() => {
+      flights.push(() => {
         flyer.style.transition = `transform ${durationMs}ms cubic-bezier(0.18, 0.85, 0.24, 1) ${delayMs}ms`;
         flyer.style.transform = `translate(${dx}px, ${dy}px) rotate(${rot}deg)`;
       });
@@ -1748,6 +1712,9 @@ function playCelebration(completedRunCards, options = {}) {
       latestEndMs = Math.max(latestEndMs, endMs);
     }
   });
+
+  void boardEl.offsetHeight; // commit initial positions before transitioning
+  window.requestAnimationFrame(() => flights.forEach((start) => start()));
 
   window.setTimeout(() => {
     // Hide the run-slot previews so they don't show behind the resting spread.
@@ -3002,13 +2969,8 @@ function persistProgression() {
   progressionRevision += 1;
   statsDialogRenderKey = "";
   try {
-    if (typeof window.spiderApi.saveProgression === 'function') {
-      window.spiderApi.saveProgression({ stats: progressionState.byMode, lastGame: progressionState.lastGame, achievements: progressionState.achievements });
-    } else {
-      // Fallback for builds where the combined channel is not yet available
-      if (typeof window.spiderApi.saveStats === 'function') window.spiderApi.saveStats({ byMode: progressionState.byMode, lastGame: progressionState.lastGame });
-      if (typeof window.spiderApi.saveAchievements === 'function') window.spiderApi.saveAchievements(progressionState.achievements);
-    }
+    window.spiderApi.saveStats({ byMode: progressionState.byMode, lastGame: progressionState.lastGame });
+    window.spiderApi.saveAchievements(progressionState.achievements);
   } catch (err) {
     console.warn('[persistence] persistProgression failed:', err);
   }
@@ -3367,9 +3329,7 @@ async function restoreFromPersistence() {
     window.spiderApi.loadAchievements()
   ]);
 
-  if (window.spiderProgression && window.spiderProgression.createDefaultProgression) {
-    progressionState = window.spiderProgression.createDefaultProgression();
-  }
+  progressionState = createDefaultProgression();
   if (savedStats) {
     // Older saves stored the byMode map directly; newer saves wrap it as
     // { byMode, lastGame }. Support both.
@@ -3441,6 +3401,9 @@ async function restoreFromPersistence() {
   victoryAnimationRequested = state.status === 'won';
   if (savedGame.theme) {
     themeSelectEl.value = savedGame.theme;
+    // A theme that is no longer offered leaves the select blank.
+    if (!themeSelectEl.value) themeSelectEl.value = 'midnight';
+    document.documentElement.dataset.theme = themeSelectEl.value;
   }
   if (savedGame.cardFrontSet !== undefined) {
     CARD_ASSET_SET = savedGame.cardFrontSet === 'builtin' ? null : savedGame.cardFrontSet;
@@ -3564,7 +3527,6 @@ function onCardActivate(column, index) {
       }
 
       let bestMove = initialLegal[0];
-      let bestContinuation = computeContinuation(bestMove);
       if (RENDERER_DEBUG) {
         for (let i = 0; i < initialLegal.length; i += 1) {
           const m = initialLegal[i];
@@ -3614,7 +3576,6 @@ function onCardActivate(column, index) {
           (contObj.continuation === bestContObj.continuation && contObj.destSuffixCount === bestContObj.destSuffixCount && contObj.movedSameSuitPrefix === bestContObj.movedSameSuitPrefix && destSameSuitTotal > bestDestSameSuitTotal) ||
           (contObj.continuation === bestContObj.continuation && contObj.destSuffixCount === bestContObj.destSuffixCount && contObj.movedSameSuitPrefix === bestContObj.movedSameSuitPrefix && destSameSuitTotal === bestDestSameSuitTotal && (thisRank > bestRank || (thisRank === bestRank && dstTopRank > bestDstTopRank)))
         ) {
-          bestContinuation = contObj.continuation;
           bestMove = m;
         }
       }
@@ -4192,6 +4153,7 @@ function handleWindowResize() {
     optimizeCardSizing();
     // reposition overlay after sizing changes
     positionBottomControls();
+    updateFullscreenButtonState();
   }, 150);
 }
 
@@ -4660,7 +4622,6 @@ function renderTopLane() {
 
 function updateFullscreenButtonState() {
   (async () => {
-    let inFullscreen = Boolean(document.fullscreenElement);
     let isMaximized = false;
     let isFullScreen = false;
     try {
@@ -4668,15 +4629,9 @@ function updateFullscreenButtonState() {
         const st = await window.spiderApi.getWindowState();
         isMaximized = Boolean(st && st.isMaximized);
         isFullScreen = Boolean(st && st.isFullScreen);
-        inFullscreen = isFullScreen || Boolean(document.fullscreenElement);
-      } else {
-        inFullscreen = Boolean(document.fullscreenElement);
       }
-    } catch (e) {
-      inFullscreen = Boolean(document.fullscreenElement);
-    }
+    } catch (e) { void e; }
 
-    document.body.classList.toggle("fullscreen-active", inFullscreen);
     if (!fullscreenButtonEl) return;
     const iconHost = fullscreenButtonEl.querySelector('.btn-icon');
     const expandSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/></svg>';
@@ -4885,18 +4840,7 @@ function wireControls() {
       try {
         const ok = window.confirm('Clear all statistics? This cannot be undone.');
         if (!ok) return;
-        if (window.spiderProgression && window.spiderProgression.createDefaultProgression) {
-          progressionState = window.spiderProgression.createDefaultProgression();
-        } else {
-          progressionState = {
-            byMode: {
-              1: { completedGames: 0, wins: 0, losses: 0, totalPoints: 0, totalMoves: 0, totalElapsedMs: 0, currentWinStreak: 0, currentLossStreak: 0, bestWinStreak: 0, bestLossStreak: 0, highScores: { bestPoints: [], fastestTime: [], leastMoves: [] } },
-              2: { completedGames: 0, wins: 0, losses: 0, totalPoints: 0, totalMoves: 0, totalElapsedMs: 0, currentWinStreak: 0, currentLossStreak: 0, bestWinStreak: 0, bestLossStreak: 0, highScores: { bestPoints: [], fastestTime: [], leastMoves: [] } },
-              4: { completedGames: 0, wins: 0, losses: 0, totalPoints: 0, totalMoves: 0, totalElapsedMs: 0, currentWinStreak: 0, currentLossStreak: 0, bestWinStreak: 0, bestLossStreak: 0, highScores: { bestPoints: [], fastestTime: [], leastMoves: [] } }
-            },
-            achievements: { wins10: false, wins100: false, elite95After20: false }
-          };
-        }
+        progressionState = createDefaultProgression();
         // Clear recorded seed tracking; a loss-revert snapshot would restore
         // the pre-reset stats.
         lastLossRevertState = null;
@@ -4914,7 +4858,6 @@ function wireControls() {
       toggleFullscreen();
     });
     document.addEventListener("fullscreenchange", updateFullscreenButtonState);
-    window.addEventListener("resize", updateFullscreenButtonState);
     updateFullscreenButtonState();
   }
   stockPileEl.addEventListener("click", handleDealStock);
@@ -5513,7 +5456,7 @@ function enhanceSelects(rootEl) {
     }
 
     button.addEventListener('click', () => {
-      if (menu.style.display === 'none' || menu.style.display === '') {
+      if (menu.style.display === 'none') {
         openMenu();
       } else {
         closeMenu();
@@ -5632,21 +5575,6 @@ async function bootstrap() {
     try { positionBottomControls(); } catch (e) { void e; }
     revealTable();
   }, 1000);
-
-  // Card set chooser hookup (if present in the DOM)
-  const cardSetSelectEl = document.getElementById('cardSetSelect');
-  if (cardSetSelectEl) {
-    cardSetSelectEl.value = CARD_ASSET_SET || 'builtin';
-    cardSetSelectEl.addEventListener('change', () => {
-      const v = cardSetSelectEl.value;
-      if (v === 'builtin' || v === 'none') {
-        CARD_ASSET_SET = null;
-      } else {
-        CARD_ASSET_SET = v;
-      }
-      render();
-    });
-  }
 
   wireControls();
   wirePointer();

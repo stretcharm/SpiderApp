@@ -50,12 +50,9 @@ declare global {
   interface SpiderEngine {
     createInitialState(opts: { mode: number; seed?: string }): GameState;
     applyCommand(state: GameState, command: Command): ApplyCommandResult;
-    enumerateLegalMoves(state: GameState): any[];
     stateHash(state: GameState): string;
-    legalStockDeal(state: GameState): boolean;
     getRankedMoves(state: GameState): any[];
     getRankedHints(state: GameState): any[];
-    getBestHint(state: GameState): any | null;
     analyzeWinnability(state: GameState): any;
     findWinnableSeed(mode: number, maxAttempts?: number): any | null;
     findAutoFinishPlan(state: GameState, options?: { maxNodes?: number }): MoveCommand[] | null;
@@ -65,7 +62,6 @@ declare global {
   }
 
   interface SpiderProgression {
-    createDefaultProgression(): any;
     recordGameResult(progression: any, result: any): any;
   }
 
