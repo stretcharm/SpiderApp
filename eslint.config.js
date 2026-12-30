@@ -3,7 +3,7 @@ const js = require("@eslint/js");
 module.exports = [
   js.configs.recommended,
   {
-    ignores: ["dist/**", "tmpdist/**", "tmp/**", ".claude/**"]
+    ignores: ["dist/**", "dist-web/**", "tmpdist/**", "tmp/**", ".claude/**"]
   },
   {
     files: ["**/*.js"],

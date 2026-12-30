@@ -195,6 +195,22 @@ npm run package
 
 Creates distribution-ready app installers for Windows, macOS, and Linux in the `dist/` folder.
 
+### Web version (Vercel)
+
+```bash
+npm run build:web
+```
+
+Builds a static site into `dist-web/`. It runs the same renderer and engine as the
+desktop app; `src/web/bridge.ts` stands in for the Electron preload script.
+`vercel.json` holds the build settings, so importing the repository in Vercel (or
+running `npx vercel`) needs no further configuration.
+
+Saves, statistics and preferences are kept in the browser's `localStorage`. They
+are separate from the desktop app's and do not sync between browsers or devices.
+
+When adding a member to `src/preload/preload.ts`, add it to `src/web/bridge.ts` too.
+
 ## Common Development Tasks
 
 ### Adding a New IPC Channel

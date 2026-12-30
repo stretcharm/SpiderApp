@@ -21,6 +21,7 @@
     "build:ts": "tsc -p tsconfig.build.json",
     "build:renderer": "rollup -c rollup.config.mjs",
     "build": "npm run build:ts && npm run build:renderer && node scripts/copy-renderer.js",
+    "build:web": "rollup -c rollup.config.web.mjs",
     "build:watch": "tsc -p tsconfig.build.json -w",
     "build:renderer:watch": "rollup -c rollup.config.mjs -w",
     "package:dir": "npm run build && electron-builder --win dir",
