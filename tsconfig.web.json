@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.build.json",
+  "compilerOptions": {
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "outDir": "dist-web"
+  },
+  "include": ["src/web/**/*", "src/renderer/**/*", "src/engine/**/*", "src/shared/**/*"],
+  "exclude": ["node_modules"]
+}
